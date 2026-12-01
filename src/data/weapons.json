@@ -1,0 +1,69 @@
+[
+  {
+    "id": "wpn-sea-cutlass",
+    "name": "Suncrest Cutlass",
+    "kind": "melee",
+    "damageDice": "1d8+3",
+    "range": 3.0,
+    "attackBonus": 3,
+    "staminaCost": 8,
+    "fuseSlotItemId": null,
+    "description": "A balanced curved deck blade with a brass basket guard. Accepts one fuse attachment."
+  },
+  {
+    "id": "wpn-twin-sabre",
+    "name": "Tide-Twin Sabre",
+    "kind": "melee",
+    "damageDice": "1d10+3",
+    "range": 3.2,
+    "attackBonus": 4,
+    "staminaCost": 10,
+    "fuseSlotItemId": null,
+    "description": "Kaelen's tempered coastal steel forged for sweeping counter-strikes."
+  },
+  {
+    "id": "wpn-flintlock",
+    "name": "Brass Sea-Flintlock",
+    "kind": "ranged",
+    "damageDice": "1d8+2",
+    "range": 9.0,
+    "attackBonus": 3,
+    "staminaCost": 10,
+    "fuseSlotItemId": null,
+    "craftRecipe": [
+      { "itemId": "iron-ore", "qty": 2 },
+      { "itemId": "driftwood", "qty": 2 }
+    ],
+    "description": "Long-barreled maritime pistol effective from high ground and crow's nests."
+  },
+  {
+    "id": "wpn-storm-staff",
+    "name": "Barometer Gale-Staff",
+    "kind": "ranged",
+    "damageDice": "1d8+3",
+    "range": 8.0,
+    "attackBonus": 3,
+    "staminaCost": 10,
+    "fuseSlotItemId": null,
+    "craftRecipe": [
+      { "itemId": "driftwood", "qty": 3 },
+      { "itemId": "shock-coil", "qty": 1 }
+    ],
+    "description": "A brass-ringed navigator's rod that channels pressure fronts into crackling arcs."
+  },
+  {
+    "id": "wpn-rivet-halberd",
+    "name": "Keel-Breaker Halberd",
+    "kind": "heavy",
+    "damageDice": "2d6+4",
+    "range": 3.6,
+    "attackBonus": 3,
+    "staminaCost": 14,
+    "fuseSlotItemId": null,
+    "craftRecipe": [
+      { "itemId": "iron-ore", "qty": 3 },
+      { "itemId": "driftwood", "qty": 2 }
+    ],
+    "description": "Heavy shipyard poleaxe capable of cleaving timber barricades and armor plates."
+  }
+]

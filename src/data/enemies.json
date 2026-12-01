@@ -1,0 +1,150 @@
+[
+  {
+    "id": "enemy-navy-ensign",
+    "name": "Navy Levy Ensign",
+    "factionId": "grand-navy",
+    "archetype": "rusher",
+    "dangerTier": 1,
+    "stats": {
+      "hp": 26,
+      "maxHp": 26,
+      "stamina": 60,
+      "maxStamina": 60,
+      "strength": 13,
+      "speed": 12,
+      "defense": 12,
+      "willpower": 10,
+      "powerMastery": 8,
+      "bounty": 0
+    },
+    "attackDice": "1d6+2",
+    "attackRange": 2.8,
+    "bountyIncrease": 250000,
+    "xpReward": 45,
+    "goldDrop": 45,
+    "lootTable": [
+      { "itemId": "iron-ore", "qty": 1 },
+      { "itemId": "driftwood", "qty": 1 }
+    ],
+    "coatColor": "#e7ecf2",
+    "accentColor": "#2563a8"
+  },
+  {
+    "id": "enemy-navy-marksman",
+    "name": "Navy Deck Marksman",
+    "factionId": "grand-navy",
+    "archetype": "ranged",
+    "dangerTier": 2,
+    "stats": {
+      "hp": 22,
+      "maxHp": 22,
+      "stamina": 70,
+      "maxStamina": 70,
+      "strength": 11,
+      "speed": 14,
+      "defense": 11,
+      "willpower": 12,
+      "powerMastery": 10,
+      "bounty": 0
+    },
+    "attackDice": "1d8+2",
+    "attackRange": 8.5,
+    "bountyIncrease": 350000,
+    "xpReward": 55,
+    "goldDrop": 55,
+    "lootTable": [
+      { "itemId": "shock-coil", "qty": 1 }
+    ],
+    "coatColor": "#d7e3f0",
+    "accentColor": "#1d4f8a"
+  },
+  {
+    "id": "enemy-navy-commander",
+    "name": "Commander Vane",
+    "factionId": "grand-navy",
+    "archetype": "commander",
+    "dangerTier": 3,
+    "stats": {
+      "hp": 54,
+      "maxHp": 54,
+      "stamina": 100,
+      "maxStamina": 100,
+      "strength": 16,
+      "speed": 13,
+      "defense": 15,
+      "willpower": 16,
+      "powerMastery": 14,
+      "bounty": 0
+    },
+    "attackDice": "1d10+4",
+    "attackRange": 3.2,
+    "bountyIncrease": 1200000,
+    "xpReward": 140,
+    "goldDrop": 180,
+    "lootTable": [
+      { "itemId": "iron-spike", "qty": 1 },
+      { "itemId": "sailcloth", "qty": 2 }
+    ],
+    "coatColor": "#f4f6f9",
+    "accentColor": "#d4a24c"
+  },
+  {
+    "id": "enemy-rival-marauder",
+    "name": "Crimson Wake Marauder",
+    "factionId": "crimson-wake",
+    "archetype": "flanker",
+    "dangerTier": 2,
+    "stats": {
+      "hp": 32,
+      "maxHp": 32,
+      "stamina": 80,
+      "maxStamina": 80,
+      "strength": 15,
+      "speed": 16,
+      "defense": 13,
+      "willpower": 12,
+      "powerMastery": 11,
+      "bounty": 0
+    },
+    "attackDice": "1d8+3",
+    "attackRange": 2.8,
+    "bountyIncrease": 400000,
+    "xpReward": 65,
+    "goldDrop": 70,
+    "lootTable": [
+      { "itemId": "flame-stone", "qty": 1 }
+    ],
+    "coatColor": "#7f2b22",
+    "accentColor": "#d97b2b"
+  },
+  {
+    "id": "enemy-sea-brute",
+    "name": "Iron-Hook Sea Brute",
+    "factionId": "crimson-wake",
+    "archetype": "bruiser",
+    "dangerTier": 3,
+    "stats": {
+      "hp": 46,
+      "maxHp": 46,
+      "stamina": 75,
+      "maxStamina": 75,
+      "strength": 18,
+      "speed": 10,
+      "defense": 14,
+      "willpower": 11,
+      "powerMastery": 9,
+      "bounty": 0
+    },
+    "attackDice": "2d6+3",
+    "attackRange": 3.0,
+    "bountyIncrease": 650000,
+    "xpReward": 95,
+    "goldDrop": 110,
+    "lootTable": [
+      { "itemId": "iron-ore", "qty": 2 },
+      { "itemId": "iron-spike", "qty": 1 }
+    ],
+    "coatColor": "#3e2e36",
+    "accentColor": "#c84236"
+  }
+]

@@ -1,0 +1,51 @@
+[
+  {
+    "id": "enc-windward-skirmish",
+    "name": "Windward Tax Patrol",
+    "islandId": "windward-cay",
+    "description": "A pair of Navy levy collectors attempting to impound fishing boats along Windward Cay's northern ridge.",
+    "enemyIds": ["enemy-navy-ensign", "enemy-navy-marksman"],
+    "victoryControlShift": "allied",
+    "victoryReputationGain": 30,
+    "bountyReward": 650000
+  },
+  {
+    "id": "enc-saltspire-garrison",
+    "name": "Saltspire Garrison Clash",
+    "islandId": "saltspire-outpost",
+    "description": "Navy troopers holding the high stone terrace above Saltspire Outpost. Defeat them to break the Navy blockade.",
+    "enemyIds": ["enemy-navy-ensign", "enemy-navy-marksman", "enemy-navy-ensign"],
+    "victoryControlShift": "pirate-held",
+    "victoryReputationGain": 45,
+    "bountyReward": 1400000
+  },
+  {
+    "id": "enc-cinderwake-raiders",
+    "name": "Crimson Wake Ambush",
+    "islandId": "cinderwake-reef",
+    "description": "Rival raiders defending their volcanic salvage hoard beneath the Obsidian Arch.",
+    "enemyIds": ["enemy-rival-marauder", "enemy-sea-brute"],
+    "victoryControlShift": "contested",
+    "victoryReputationGain": 35,
+    "bountyReward": 1600000
+  },
+  {
+    "id": "enc-bastion-commander",
+    "name": "Bastion Citadel Showdown",
+    "islandId": "bastion-shoal",
+    "description": "Commander Vane and his elite marksmen guard the limestone sea-gate.",
+    "enemyIds": ["enemy-navy-commander", "enemy-navy-marksman", "enemy-navy-ensign"],
+    "victoryControlShift": "contested",
+    "victoryReputationGain": 65,
+    "bountyReward": 3200000
+  },
+  {
+    "id": "enc-navy-patrol-sea",
+    "name": "Navy Patrol Interception",
+    "islandId": "windward-cay",
+    "description": "A patrolling Grand Navy cutter has intercepted your sloop on the open Suncrest Sea!",
+    "enemyIds": ["enemy-navy-ensign", "enemy-navy-marksman"],
+    "victoryReputationGain": 15,
+    "bountyReward": 900000
+  }
+]

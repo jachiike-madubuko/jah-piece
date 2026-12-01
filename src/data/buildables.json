@@ -1,0 +1,111 @@
+{
+  "buildables": [
+    {
+      "id": "ramp",
+      "name": "Timber Launch Ramp",
+      "description": "Angled wooden ramp for scaling ledges or launching your glider.",
+      "size": { "x": 3.2, "y": 1.6, "z": 4.2 },
+      "floatsOnWater": false,
+      "grantsCover": true,
+      "cost": [{ "itemId": "driftwood", "qty": 2 }],
+      "color": "#a87643"
+    },
+    {
+      "id": "bridge",
+      "name": "Plank Span Bridge",
+      "description": "Long timber walkway bridging gaps, piers, or shallow tidepools.",
+      "size": { "x": 2.4, "y": 0.4, "z": 6.0 },
+      "floatsOnWater": true,
+      "grantsCover": false,
+      "cost": [{ "itemId": "driftwood", "qty": 3 }],
+      "color": "#946537"
+    },
+    {
+      "id": "raft",
+      "name": "Buoyant Sea Raft",
+      "description": "Lashed driftwood raft with cork floats that rides ocean swells.",
+      "size": { "x": 3.4, "y": 0.5, "z": 3.4 },
+      "floatsOnWater": true,
+      "grantsCover": false,
+      "cost": [
+        { "itemId": "driftwood", "qty": 3 },
+        { "itemId": "sailcloth", "qty": 1 }
+      ],
+      "color": "#b8864c"
+    },
+    {
+      "id": "barricade",
+      "name": "Fortified Cover Wall",
+      "description": "Iron-banded timber shield wall granting +3 Cover Defense in tactical combat.",
+      "size": { "x": 3.0, "y": 1.8, "z": 0.8 },
+      "floatsOnWater": false,
+      "grantsCover": true,
+      "cost": [
+        { "itemId": "driftwood", "qty": 2 },
+        { "itemId": "iron-ore", "qty": 1 }
+      ],
+      "color": "#6f5438"
+    },
+    {
+      "id": "trap",
+      "name": "Iron Spike Snare",
+      "description": "Coastal defense trap that wounds and slows pursuing enemies.",
+      "size": { "x": 2.0, "y": 0.7, "z": 2.0 },
+      "floatsOnWater": false,
+      "grantsCover": false,
+      "cost": [
+        { "itemId": "iron-ore", "qty": 1 },
+        { "itemId": "driftwood", "qty": 1 }
+      ],
+      "color": "#5d646e"
+    },
+    {
+      "id": "tower",
+      "name": "Lookout Scaffolding",
+      "description": "Elevated timber platform granting Height Advantage (+2 Attack/Damage) and glide launch height.",
+      "size": { "x": 2.8, "y": 3.4, "z": 2.8 },
+      "floatsOnWater": false,
+      "grantsCover": true,
+      "cost": [
+        { "itemId": "driftwood", "qty": 4 },
+        { "itemId": "iron-ore", "qty": 1 }
+      ],
+      "color": "#8b5e34"
+    }
+  ],
+  "shipUpgrades": [
+    {
+      "id": "upg-reinforced-hull",
+      "name": "Iron-Ribbed Hull",
+      "slot": "hull",
+      "bonusValue": 50,
+      "description": "Reinforces the Dawnbreaker's ribs (+50 Max Hull HP).",
+      "cost": [
+        { "itemId": "driftwood", "qty": 4 },
+        { "itemId": "iron-ore", "qty": 2 }
+      ]
+    },
+    {
+      "id": "upg-storm-sails",
+      "name": "Suncrest Storm Sails",
+      "slot": "sails",
+      "bonusValue": 5,
+      "description": "High-camber hemp sails (+5 knots top sailing speed).",
+      "cost": [
+        { "itemId": "sailcloth", "qty": 2 },
+        { "itemId": "driftwood", "qty": 2 }
+      ]
+    },
+    {
+      "id": "upg-bronze-cannons",
+      "name": "Twin Brass Broadside",
+      "slot": "cannons",
+      "bonusValue": 8,
+      "description": "Upgrades deck artillery (+8 Ship Broadside power and unlocks naval bombardment bonus).",
+      "cost": [
+        { "itemId": "iron-ore", "qty": 3 },
+        { "itemId": "flame-stone", "qty": 1 }
+      ]
+    }
+  ]
+}

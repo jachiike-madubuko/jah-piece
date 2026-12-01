@@ -1,0 +1,298 @@
+[
+  {
+    "id": "capt-rowan",
+    "name": "Rowan Drift",
+    "epithet": "Gale-Strider",
+    "role": "captain",
+    "recruited": true,
+    "homeIslandId": "windward-cay",
+    "recruitCostGold": 0,
+    "level": 1,
+    "xp": 0,
+    "loyalty": 100,
+    "stats": {
+      "hp": 48,
+      "maxHp": 48,
+      "stamina": 100,
+      "maxStamina": 100,
+      "strength": 15,
+      "speed": 14,
+      "defense": 13,
+      "willpower": 15,
+      "powerMastery": 14,
+      "bounty": 1500000
+    },
+    "weaponId": "wpn-sea-cutlass",
+    "skills": ["pwr-gale-palm", "pwr-iron-will", "pwr-rising-slash", "pwr-broadside-sync"],
+    "shipBonus": {
+      "label": "+10% Crew Morale",
+      "stat": "morale",
+      "value": 10
+    },
+    "appearance": {
+      "coatColor": "#c84236",
+      "accentColor": "#e7be5d",
+      "hatStyle": "straw"
+    },
+    "bio": "An ambitious free-sea captain who awakened wind-channeling fruit arts and dreams of charting every horizon."
+  },
+  {
+    "id": "kaelen-voss",
+    "name": "Kaelen Voss",
+    "epithet": "Twin-Tide Blade",
+    "role": "swordsman",
+    "recruited": false,
+    "homeIslandId": "windward-cay",
+    "recruitCostGold": 0,
+    "level": 1,
+    "xp": 0,
+    "loyalty": 72,
+    "stats": {
+      "hp": 52,
+      "maxHp": 52,
+      "stamina": 90,
+      "maxStamina": 90,
+      "strength": 17,
+      "speed": 15,
+      "defense": 14,
+      "willpower": 13,
+      "powerMastery": 11,
+      "bounty": 850000
+    },
+    "weaponId": "wpn-twin-sabre",
+    "skills": ["pwr-rising-slash", "pwr-iron-will", "pwr-broadside-sync"],
+    "shipBonus": {
+      "label": "+15% Boarding & Cannon Power",
+      "stat": "cannon",
+      "value": 15
+    },
+    "appearance": {
+      "coatColor": "#265947",
+      "accentColor": "#d9d2c5",
+      "hatStyle": "bandana"
+    },
+    "bio": "A disciplined coastal duelist waiting by Windward Cay's tavern pier for a captain bold enough to challenge the Navy."
+  },
+  {
+    "id": "mira-solis",
+    "name": "Mira Solis",
+    "epithet": "Star-Chart Seer",
+    "role": "navigator",
+    "recruited": false,
+    "homeIslandId": "saltspire-outpost",
+    "recruitCostGold": 120,
+    "level": 2,
+    "xp": 40,
+    "loyalty": 68,
+    "stats": {
+      "hp": 40,
+      "maxHp": 40,
+      "stamina": 105,
+      "maxStamina": 105,
+      "strength": 11,
+      "speed": 17,
+      "defense": 12,
+      "willpower": 16,
+      "powerMastery": 16,
+      "bounty": 600000
+    },
+    "weaponId": "wpn-storm-staff",
+    "skills": ["pwr-squall-bolt", "pwr-foresight-step", "pwr-broadside-sync"],
+    "shipBonus": {
+      "label": "+20% Sailing Speed",
+      "stat": "speed",
+      "value": 20
+    },
+    "appearance": {
+      "coatColor": "#245c8a",
+      "accentColor": "#f0c869",
+      "hatStyle": "tricorn"
+    },
+    "bio": "Master cartographer who reads barometric shifts before clouds even form."
+  },
+  {
+    "id": "tomas-galley",
+    "name": "Tomas Kettle",
+    "epithet": "Iron-Skillet",
+    "role": "cook",
+    "recruited": false,
+    "homeIslandId": "coralhaven-atoll",
+    "recruitCostGold": 100,
+    "level": 2,
+    "xp": 20,
+    "loyalty": 78,
+    "stats": {
+      "hp": 46,
+      "maxHp": 46,
+      "stamina": 110,
+      "maxStamina": 110,
+      "strength": 15,
+      "speed": 16,
+      "defense": 13,
+      "willpower": 14,
+      "powerMastery": 12,
+      "bounty": 420000
+    },
+    "weaponId": "wpn-sea-cutlass",
+    "skills": ["pwr-ember-kick", "pwr-galley-tonic"],
+    "shipBonus": {
+      "label": "+25% Meal Healing & Loyalty",
+      "stat": "heal",
+      "value": 25
+    },
+    "appearance": {
+      "coatColor": "#222938",
+      "accentColor": "#e37b3d",
+      "hatStyle": "cap"
+    },
+    "bio": "A Coralhaven sea-chef whose blazing kicks are matched only by his restorative stews."
+  },
+  {
+    "id": "orrin-keel",
+    "name": "Orrin Keel",
+    "epithet": "Hull-Forger",
+    "role": "shipwright",
+    "recruited": false,
+    "homeIslandId": "cinderwake-reef",
+    "recruitCostGold": 160,
+    "level": 3,
+    "xp": 60,
+    "loyalty": 70,
+    "stats": {
+      "hp": 58,
+      "maxHp": 58,
+      "stamina": 95,
+      "maxStamina": 95,
+      "strength": 18,
+      "speed": 11,
+      "defense": 16,
+      "willpower": 14,
+      "powerMastery": 13,
+      "bounty": 950000
+    },
+    "weaponId": "wpn-rivet-halberd",
+    "skills": ["pwr-hull-breaker", "pwr-iron-will"],
+    "shipBonus": {
+      "label": "+35 Max Ship Hull",
+      "stat": "hull",
+      "value": 35
+    },
+    "appearance": {
+      "coatColor": "#7c4228",
+      "accentColor": "#d9a441",
+      "hatStyle": "goggles"
+    },
+    "bio": "Volcanic-timber shipwright able to patch a shattered keel mid-storm."
+  },
+  {
+    "id": "sable-lin",
+    "name": "Dr. Sable Lin",
+    "epithet": "Tide-Mender",
+    "role": "doctor",
+    "recruited": false,
+    "homeIslandId": "coralhaven-atoll",
+    "recruitCostGold": 150,
+    "level": 2,
+    "xp": 30,
+    "loyalty": 80,
+    "stats": {
+      "hp": 42,
+      "maxHp": 42,
+      "stamina": 100,
+      "maxStamina": 100,
+      "strength": 10,
+      "speed": 14,
+      "defense": 12,
+      "willpower": 17,
+      "powerMastery": 15,
+      "bounty": 350000
+    },
+    "weaponId": "wpn-flintlock",
+    "skills": ["pwr-galley-tonic", "pwr-foresight-step"],
+    "shipBonus": {
+      "label": "+15% Resource & Herb Yield",
+      "stat": "yield",
+      "value": 15
+    },
+    "appearance": {
+      "coatColor": "#e2ded4",
+      "accentColor": "#2aa89c",
+      "hatStyle": "cap"
+    },
+    "bio": "Field apothecary and herbalist traveling the lagoon islands."
+  },
+  {
+    "id": "flint-hawk",
+    "name": "Flint Hawkeye",
+    "epithet": "Crow's Nest",
+    "role": "sniper",
+    "recruited": false,
+    "homeIslandId": "saltspire-outpost",
+    "recruitCostGold": 140,
+    "level": 2,
+    "xp": 35,
+    "loyalty": 66,
+    "stats": {
+      "hp": 40,
+      "maxHp": 40,
+      "stamina": 100,
+      "maxStamina": 100,
+      "strength": 12,
+      "speed": 18,
+      "defense": 12,
+      "willpower": 15,
+      "powerMastery": 14,
+      "bounty": 720000
+    },
+    "weaponId": "wpn-flintlock",
+    "skills": ["pwr-pinpoint-shot", "pwr-foresight-step"],
+    "shipBonus": {
+      "label": "+12% Cannon Accuracy",
+      "stat": "cannon",
+      "value": 12
+    },
+    "appearance": {
+      "coatColor": "#534666",
+      "accentColor": "#e5b84b",
+      "hatStyle": "goggles"
+    },
+    "bio": "A sharp-eyed marksman who can clip a halyard rope from three hundred paces."
+  },
+  {
+    "id": "lyra-chord",
+    "name": "Lyra Chord",
+    "epithet": "Shanty-Weaver",
+    "role": "musician",
+    "recruited": false,
+    "homeIslandId": "windward-cay",
+    "recruitCostGold": 110,
+    "level": 1,
+    "xp": 15,
+    "loyalty": 84,
+    "stats": {
+      "hp": 42,
+      "maxHp": 42,
+      "stamina": 105,
+      "maxStamina": 105,
+      "strength": 11,
+      "speed": 16,
+      "defense": 12,
+      "willpower": 16,
+      "powerMastery": 15,
+      "bounty": 300000
+    },
+    "weaponId": "wpn-sea-cutlass",
+    "skills": ["pwr-shanty-rally", "pwr-gale-palm"],
+    "shipBonus": {
+      "label": "+20% Crew Loyalty Gain",
+      "stat": "morale",
+      "value": 20
+    },
+    "appearance": {
+      "coatColor": "#8c2f5b",
+      "accentColor": "#f4d37a",
+      "hatStyle": "tricorn"
+    },
+    "bio": "A wandering concertina virtuoso whose sea shanties bolster crew willpower under cannon fire."
+  }
+]

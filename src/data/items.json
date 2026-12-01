@@ -1,0 +1,105 @@
+[
+  {
+    "id": "driftwood",
+    "name": "Seasoned Driftwood",
+    "category": "material",
+    "description": "Salt-cured planks used for crafting weapons, repairing ship hulls, and building structures.",
+    "value": 12
+  },
+  {
+    "id": "iron-ore",
+    "name": "Coastal Iron Ore",
+    "category": "material",
+    "description": "Dense metallic ore smelted into blades, cannons, and hull plating.",
+    "value": 24
+  },
+  {
+    "id": "sea-herb",
+    "name": "Suncrest Sea Herb",
+    "category": "material",
+    "description": "Aromatic coastal botanical prized for restorative tonics and stews.",
+    "value": 14
+  },
+  {
+    "id": "sea-bass",
+    "name": "Fresh Sea Bass",
+    "category": "material",
+    "description": "Silvery tidepool catch ready for the galley cooking pot.",
+    "value": 18
+  },
+  {
+    "id": "sailcloth",
+    "name": "Woven Sailcloth",
+    "category": "ship-part",
+    "description": "Reinforced hemp canvas for upgrading sails and gliders.",
+    "value": 35
+  },
+  {
+    "id": "flame-stone",
+    "name": "Ember Flame-Stone",
+    "category": "fuse",
+    "description": "Volcanic ember mineral. Fuse to any weapon for +4 bonus fire damage and Burning status.",
+    "value": 65,
+    "fuseDamageBonus": 4,
+    "fuseStatus": "burning"
+  },
+  {
+    "id": "shock-coil",
+    "name": "Storm Shock-Coil",
+    "category": "fuse",
+    "description": "Copper marine inductor. Fuse to any weapon for +3 bonus shock damage and Stunned chance.",
+    "value": 70,
+    "fuseDamageBonus": 3,
+    "fuseStatus": "stunned"
+  },
+  {
+    "id": "iron-spike",
+    "name": "Barbed Iron Spike",
+    "category": "fuse",
+    "description": "Heavy shipwright rivet. Fuse to any weapon for +3 piercing damage and Bleeding status.",
+    "value": 55,
+    "fuseDamageBonus": 3,
+    "fuseStatus": "bleeding"
+  },
+  {
+    "id": "meal-grilled-bass",
+    "name": "Herb-Grilled Sea Bass",
+    "category": "food",
+    "description": "Savory island skewer restoring 22 HP, 45 Stamina, and boosting crew loyalty by +6.",
+    "value": 45,
+    "healHp": 22,
+    "restoreStamina": 45,
+    "loyaltyBonus": 6,
+    "cookRecipe": [
+      { "itemId": "sea-bass", "qty": 1 },
+      { "itemId": "sea-herb", "qty": 1 }
+    ]
+  },
+  {
+    "id": "meal-citrus-tonic",
+    "name": "Suncrest Herbal Tonic",
+    "category": "food",
+    "description": "Bright galley brew restoring 16 HP, 60 Stamina, and +4 crew loyalty.",
+    "value": 32,
+    "healHp": 16,
+    "restoreStamina": 60,
+    "loyaltyBonus": 4,
+    "cookRecipe": [
+      { "itemId": "sea-herb", "qty": 2 }
+    ]
+  },
+  {
+    "id": "meal-captains-feast",
+    "name": "Captain's Grand Feast",
+    "category": "food",
+    "description": "Hearty celebratory platter restoring 40 HP, 80 Stamina, and +12 crew loyalty.",
+    "value": 95,
+    "healHp": 40,
+    "restoreStamina": 80,
+    "loyaltyBonus": 12,
+    "cookRecipe": [
+      { "itemId": "sea-bass", "qty": 2 },
+      { "itemId": "sea-herb", "qty": 2 }
+    ]
+  }
+]

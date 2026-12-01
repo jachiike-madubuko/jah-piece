@@ -1,0 +1,62 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Cinzel', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: var(--font-sans);
+    background-color: #0c1a27;
+    color: #f5ebd6;
+    touch-action: none;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-text-shadow {
+  text-shadow: 0 2px 4px rgba(7, 16, 26, 0.92), 0 0 1px rgba(7, 16, 26, 0.95);
+}
+
+/* Nautical brass & deep-sea panel surface — solid rgba, zero backdrop-filter for crisp WebGL FPS */
+.nautical-panel {
+  background-color: rgba(14, 26, 39, 0.94);
+  border: 1px solid rgba(212, 162, 76, 0.45);
+  box-shadow: 0 12px 32px rgba(4, 10, 18, 0.65), inset 0 1px 0 rgba(245, 235, 214, 0.12);
+}
+
+.nautical-card {
+  background-color: rgba(20, 36, 53, 0.94);
+  border: 1px solid rgba(212, 162, 76, 0.28);
+}
+
+.nautical-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.nautical-scroll::-webkit-scrollbar-track {
+  background: rgba(10, 20, 31, 0.8);
+}
+
+.nautical-scroll::-webkit-scrollbar-thumb {
+  background: rgba(212, 162, 76, 0.45);
+  border-radius: 3px;
+}

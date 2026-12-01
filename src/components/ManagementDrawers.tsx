@@ -1,0 +1,1020 @@
+import React, { useState } from 'react';
+import {
+  Anchor,
+  CheckCircle2,
+  CloudRain,
+  Compass,
+  Download,
+  Flame,
+  Hammer,
+  Lock,
+  Save,
+  Shield,
+  Sparkles,
+  Sun,
+  Swords,
+  Trash2,
+  Upload,
+  Users,
+  Wrench,
+  X,
+} from 'lucide-react';
+import { IslandControlState, WeatherState } from '../data/schema';
+import { computeCrewShipBonuses, getCurrentBountyTier, useGameStore } from '../game/store';
+import { simWorld } from '../game/simState';
+import { computeDodgeProfile } from '../game/openWorldCombat';
+
+export function ManagementDrawers() {
+  const phase = useGameStore((s) => s.phase);
+  const activePanel = useGameStore((s) => s.activePanel);
+  const setActivePanel = useGameStore((s) => s.setActivePanel);
+
+  const db = useGameStore((s) => s.db);
+  const gold = useGameStore((s) => s.gold);
+  const bounty = useGameStore((s) => s.bounty);
+  const inventory = useGameStore((s) => s.inventory);
+  const unlockedIslands = useGameStore((s) => s.unlockedIslands);
+  const discoveredLandmarks = useGameStore((s) => s.discoveredLandmarks);
+  const clearedEncounters = useGameStore((s) => s.clearedEncounters);
+  const placedBuilds = useGameStore((s) => s.placedBuilds);
+  const selectedBuildBlueprintId = useGameStore((s) => s.selectedBuildBlueprintId);
+  const ship = useGameStore((s) => s.ship);
+  const currentIslandId = useGameStore((s) => s.currentIslandId);
+  const timeOfDay = useGameStore((s) => s.timeOfDay);
+  const weather = useGameStore((s) => s.weather);
+  const timePaused = useGameStore((s) => s.timePaused);
+  const hasSave = useGameStore((s) => s.hasSave);
+
+  const activeCrewId = useGameStore((s) => s.activeCrewId);
+  const setActiveCrewMember = useGameStore((s) => s.setActiveCrewMember);
+  const recruitCrewMember = useGameStore((s) => s.recruitCrewMember);
+  const feedCrewMember = useGameStore((s) => s.feedCrewMember);
+  const equipWeapon = useGameStore((s) => s.equipWeapon);
+  const craftWeapon = useGameStore((s) => s.craftWeapon);
+  const fuseItemToWeapon = useGameStore((s) => s.fuseItemToWeapon);
+  const cookMeal = useGameStore((s) => s.cookMeal);
+  const repairShipHull = useGameStore((s) => s.repairShipHull);
+  const installShipUpgrade = useGameStore((s) => s.installShipUpgrade);
+  const selectBuildBlueprint = useGameStore((s) => s.selectBuildBlueprint);
+  const placeBuildObject = useGameStore((s) => s.placeBuildObject);
+  const clearBuiltObjects = useGameStore((s) => s.clearBuiltObjects);
+  const fastTravelToIsland = useGameStore((s) => s.fastTravelToIsland);
+  const startCombatEncounter = useGameStore((s) => s.startCombatEncounter);
+  const acceptQuest = useGameStore((s) => s.acceptQuest);
+  const changeIslandControl = useGameStore((s) => s.changeIslandControl);
+  const saveGame = useGameStore((s) => s.saveGame);
+  const loadGame = useGameStore((s) => s.loadGame);
+  const resetNewVoyage = useGameStore((s) => s.resetNewVoyage);
+  const exportDatabaseJson = useGameStore((s) => s.exportDatabaseJson);
+  const importDatabaseJson = useGameStore((s) => s.importDatabaseJson);
+  const setTimeOfDay = useGameStore((s) => s.setTimeOfDay);
+  const setWeather = useGameStore((s) => s.setWeather);
+  const toggleTimePaused = useGameStore((s) => s.toggleTimePaused);
+  const debugAdjustBounty = useGameStore((s) => s.debugAdjustBounty);
+  const debugGrantMaterials = useGameStore((s) => s.debugGrantMaterials);
+  const gatherResourceNode = useGameStore((s) => s.gatherResourceNode);
+  const gatheredNodes = useGameStore((s) => s.gatheredNodes);
+
+  const [selectedWeaponForFuse, setSelectedWeaponForFuse] = useState('wpn-sea-cutlass');
+  const [jsonBuffer, setJsonBuffer] = useState('');
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+
+  if (phase !== 'playing' || !activePanel) return null;
+
+  const bonuses = computeCrewShipBonuses(db);
+  const bountyTier = getCurrentBountyTier(db, bounty);
+  const foodItems = db.items.filter((i) => i.category === 'food');
+  const fuseItems = db.items.filter((i) => i.category === 'fuse');
+
+  const panelTitles: Record<Exclude<typeof activePanel, null>, string> = {
+    crew: 'Crew Roster & Ship Bonuses',
+    inventory: 'Sea Chest & Editable Powers',
+    craft: 'Harbor Crafting, Weapon Fusing & Ship Refit',
+    cook: 'Galley Cooking Pot',
+    build: 'Physics Structure Builder',
+    map: `${db.seaRegionName} — Interactive World Chart`,
+    quests: 'Captain’s Quest Log',
+    islands: 'Island Control & Faction Standings',
+    data: 'Save / Load & JSON Database Import',
+    debug: 'Developer & World Debug Panel',
+  };
+
+  return (
+    <div className="fixed inset-0 z-30 bg-[#06101a]/65 flex items-center justify-center p-3 sm:p-5">
+      <div
+        role="dialog"
+        aria-label={panelTitles[activePanel]}
+        className="nautical-panel rounded-xl w-full max-w-4xl max-h-[82vh] flex flex-col overflow-hidden"
+      >
+        {/* Modal Header */}
+        <div className="flex items-center justify-between px-4 py-3 border-b border-[#d4a24c]/35 bg-[#0e1c2b]">
+          <div>
+            <h2 className="font-display font-bold text-base sm:text-lg text-[#f7eed9] tracking-wide">
+              {panelTitles[activePanel]}
+            </h2>
+            <p className="text-[11px] text-[#9ec7d8]">
+              Gold: <span className="font-mono-num text-[#f2cf72] font-semibold">{gold}G</span> · Bounty:{' '}
+              <span className="font-mono-num text-[#f28479] font-semibold">฿{bounty.toLocaleString()}</span> ({bountyTier.title})
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Close panel"
+            onClick={() => setActivePanel(null)}
+            className="w-8 h-8 rounded-md bg-[#182e45] hover:bg-[#244363] text-[#f5ebd6] flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="p-4 overflow-y-auto nautical-scroll space-y-4 text-xs sm:text-sm">
+          {/* ===================== CREW PANEL ===================== */}
+          {activePanel === 'crew' && (
+            <>
+              <div className="nautical-card rounded-lg p-3 flex flex-wrap gap-3 items-center justify-between text-xs">
+                <div className="flex items-center gap-2 font-semibold text-[#f4c96b]">
+                  <Users className="w-4 h-4" />
+                  Active Ship Bonuses:
+                </div>
+                <div className="flex flex-wrap gap-2 font-mono-num text-[11px]">
+                  <span className="px-2 py-0.5 rounded bg-[#152d42] text-[#4fd1c5]">Speed +{bonuses.speedPct}%</span>
+                  <span className="px-2 py-0.5 rounded bg-[#152d42] text-[#f2cf72]">Hull +{bonuses.extraHull}</span>
+                  <span className="px-2 py-0.5 rounded bg-[#152d42] text-[#f28479]">Cannon +{bonuses.cannonBonus}%</span>
+                  <span className="px-2 py-0.5 rounded bg-[#152d42] text-[#a7f3d0]">Heal +{bonuses.healPct}%</span>
+                  <span className="px-2 py-0.5 rounded bg-[#152d42] text-[#e7be5d]">Morale +{bonuses.moralePct}%</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {db.crew.map((member) => {
+                  const home = db.islands.find((i) => i.id === member.homeIslandId);
+                  const unlockedHome = unlockedIslands.includes(member.homeIslandId);
+                  const mealAvailable = foodItems.find((f) => (inventory[f.id] ?? 0) > 0);
+                  return (
+                    <div key={member.id} className="nautical-card rounded-lg p-3 flex flex-col justify-between gap-2.5">
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-display font-bold text-sm text-[#f7eed9]">
+                              {member.name}{' '}
+                              <span className="text-[11px] font-sans text-[#d4a24c]">“{member.epithet}”</span>
+                            </div>
+                            <div className="text-[11px] text-[#9ec7d8] uppercase tracking-wider">
+                              {member.role} · Lv.{member.level} · Loyalty {member.loyalty}% · XP {member.xp}
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              member.recruited
+                                ? 'bg-[#1d544c] text-[#9ef7ea]'
+                                : 'bg-[#36291a] text-[#f2cf72]'
+                            }`}
+                          >
+                            {member.recruited ? 'Recruited' : home?.name ?? 'At Sea'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#c7d6e3] mt-1.5">{member.bio}</p>
+
+                        {/* One Piece / RPG Stat Block */}
+                        <div className="grid grid-cols-4 gap-1.5 mt-2 font-mono-num text-[10px]">
+                          <div className="bg-[#0e1c2b] rounded px-1.5 py-1">HP {member.stats.hp}/{member.stats.maxHp}</div>
+                          <div className="bg-[#0e1c2b] rounded px-1.5 py-1">STA {member.stats.stamina}</div>
+                          <div className="bg-[#0e1c2b] rounded px-1.5 py-1">STR {member.stats.strength}</div>
+                          <div className="bg-[#0e1c2b] rounded px-1.5 py-1">SPD {member.stats.speed}</div>
+                          <div className="bg-[#0e1c2b] rounded px-1.5 py-1">DEF {member.stats.defense}</div>
+                          <div className="bg-[#0e1c2b] rounded px-1.5 py-1">WIL {member.stats.willpower}</div>
+                          <div className="bg-[#0e1c2b] rounded px-1.5 py-1">PWR {member.stats.powerMastery}</div>
+                          <div className="bg-[#0e1c2b] rounded px-1.5 py-1 text-[#f2cf72]">
+                            ฿{(member.stats.bounty / 1000).toFixed(0)}k
+                          </div>
+                        </div>
+
+                        <div className="text-[11px] text-[#4fd1c5] mt-2">
+                          Ship Passive: <strong>{member.shipBonus.label}</strong>
+                        </div>
+                        {(() => {
+                          const dp = computeDodgeProfile(member.stats.speed);
+                          return (
+                            <div className="text-[11px] text-[#f4c96b] mt-1 font-mono-num">
+                              Open-World Dodge: <strong>{dp.maxCharges} Charges</strong> · {dp.cooldownSeconds}s CD (SPD {member.stats.speed})
+                            </div>
+                          );
+                        })()}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#d4a24c]/20">
+                        {member.recruited ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setActiveCrewMember(member.id)}
+                              className={`px-2.5 py-1 rounded text-xs font-bold cursor-pointer border ${
+                                activeCrewId === member.id
+                                  ? 'bg-[#c84236] text-[#fff6e5] border-[#f4c96b]'
+                                  : 'bg-[#1a344c] hover:bg-[#244869] text-[#f5ebd6] border-[#d4a24c]/40'
+                              }`}
+                            >
+                              {activeCrewId === member.id ? 'Active Fighter' : 'Set Active Fighter'}
+                            </button>
+                            <select
+                              aria-label={`Weapon for ${member.name}`}
+                              value={member.weaponId}
+                              onChange={(e) => equipWeapon(member.id, e.target.value)}
+                              className="bg-[#0d1b29] border border-[#d4a24c]/40 rounded px-2 py-1 text-xs text-[#f5ebd6]"
+                            >
+                              {db.weapons.map((w) => (
+                                <option key={w.id} value={w.id}>
+                                  {w.name} ({w.damageDice})
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={!mealAvailable}
+                              onClick={() => mealAvailable && feedCrewMember(member.id, mealAvailable.id)}
+                              className="px-2.5 py-1 rounded text-xs font-semibold bg-[#204c42] hover:bg-[#2a6356] disabled:opacity-40 text-[#d6fff5] cursor-pointer"
+                            >
+                              {mealAvailable ? `Feed ${mealAvailable.name}` : 'Cook Meal to Feed'}
+                            </button>
+                          </>
+                        ) : unlockedHome ? (
+                          <button
+                            type="button"
+                            onClick={() => recruitCrewMember(member.id)}
+                            className="w-full py-1.5 rounded text-xs font-bold uppercase tracking-wider bg-[#c84236] hover:bg-[#dc5144] text-[#fff6e5] border border-[#f2cf72] cursor-pointer"
+                          >
+                            Recruit {member.name} ({member.recruitCostGold > 0 ? `${member.recruitCostGold}G` : 'Free'})
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled
+                            className="w-full py-1.5 rounded text-xs font-semibold bg-[#132232] text-[#7b92a8] border border-[#3a4f63] flex items-center justify-center gap-1.5"
+                          >
+                            <Lock className="w-3.5 h-3.5" /> Sail to {home?.name} to unlock recruit
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {/* ===================== BAG & POWERS PANEL ===================== */}
+          {activePanel === 'inventory' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <h3 className="font-display font-bold text-sm text-[#f4c96b] mb-2">Sea Chest Inventory</h3>
+                <div className="space-y-2">
+                  {db.items.map((item) => {
+                    const qty = inventory[item.id] ?? 0;
+                    return (
+                      <div key={item.id} className="nautical-card rounded-md p-2.5 flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-semibold text-[#f7eed9] text-xs">
+                            {item.name}{' '}
+                            <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-[#142a40] text-[#9ec7d8]">
+                              {item.category}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[#b4c8d8]">{item.description}</div>
+                        </div>
+                        <div className="font-mono-num text-sm font-bold text-[#f2cf72] shrink-0">x{qty}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <h3 className="font-display font-bold text-sm text-[#4fd1c5] mb-2">
+                  Editable Power Slots (Fruit · Willpower · Tech · Crew Combo)
+                </h3>
+                <div className="space-y-2">
+                  {db.powers.map((pwr) => (
+                    <div key={pwr.id} className="nautical-card rounded-md p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-xs text-[#f7eed9] flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-[#f2cf72]" /> {pwr.name}
+                        </span>
+                        <span className="text-[10px] uppercase font-mono-num px-1.5 py-0.5 rounded bg-[#1a334a] text-[#4fd1c5]">
+                          {pwr.category} · {pwr.actionType}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#b4c8d8] mt-1">{pwr.description}</p>
+                      <div className="text-[10px] font-mono-num text-[#d4a24c] mt-1">
+                        Dice: {pwr.damageDice} · Range: {pwr.range}m · Cost: {pwr.staminaCost} STA
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ===================== CRAFTING, FUSING & SHIP REFIT ===================== */}
+          {activePanel === 'craft' && (
+            <div className="space-y-4">
+              {/* Weapon Fusing (Zelda TotK style!) */}
+              <div className="nautical-card rounded-lg p-3.5">
+                <h3 className="font-display font-bold text-sm text-[#f4c96b] flex items-center gap-1.5 mb-2">
+                  <Sparkles className="w-4 h-4" /> Fuse Elemental Attachment onto Weapon
+                </h3>
+                <div className="flex flex-wrap items-center gap-2 mb-3">
+                  <label htmlFor="fuse-weapon-select" className="text-xs text-[#c7d6e3]">
+                    Target Weapon:
+                  </label>
+                  <select
+                    id="fuse-weapon-select"
+                    value={selectedWeaponForFuse}
+                    onChange={(e) => setSelectedWeaponForFuse(e.target.value)}
+                    className="bg-[#0d1b29] border border-[#d4a24c]/50 rounded px-2.5 py-1.5 text-xs text-[#f5ebd6]"
+                  >
+                    {db.weapons.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name} ({w.damageDice}
+                        {w.fusedBonusDamage ? ` +${w.fusedBonusDamage} ${w.fusedStatus}` : ''})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {fuseItems.map((fi) => {
+                    const count = inventory[fi.id] ?? 0;
+                    return (
+                      <div key={fi.id} className="bg-[#0f1f30] border border-[#d4a24c]/25 rounded-md p-2.5 flex flex-col justify-between gap-2">
+                        <div>
+                          <div className="font-semibold text-xs text-[#f7eed9]">
+                            {fi.name} <span className="font-mono-num text-[#f2cf72]">(x{count})</span>
+                          </div>
+                          <div className="text-[11px] text-[#b4c8d8] mt-0.5">{fi.description}</div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={count <= 0}
+                          onClick={() => fuseItemToWeapon(selectedWeaponForFuse, fi.id)}
+                          className="w-full py-1.5 rounded text-xs font-bold bg-[#c84236] hover:bg-[#dc5144] disabled:opacity-40 text-[#fff6e5] cursor-pointer"
+                        >
+                          Fuse to Weapon
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Craftable Weapons */}
+              <div className="nautical-card rounded-lg p-3.5">
+                <h3 className="font-display font-bold text-sm text-[#4fd1c5] flex items-center gap-1.5 mb-2">
+                  <Hammer className="w-4 h-4" /> Forge Weapons
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {db.weapons
+                    .filter((w) => w.craftRecipe)
+                    .map((w) => (
+                      <div key={w.id} className="bg-[#0f1f30] border border-[#d4a24c]/25 rounded-md p-2.5 flex flex-col justify-between gap-2">
+                        <div>
+                          <div className="font-semibold text-xs text-[#f7eed9]">{w.name}</div>
+                          <div className="text-[10px] font-mono-num text-[#4fd1c5]">
+                            {w.damageDice} · Range {w.range}m
+                          </div>
+                          <div className="text-[11px] text-[#b4c8d8] mt-1">
+                            Requires:{' '}
+                            {w.craftRecipe!.map((r) => `${r.qty}x ${r.itemId} (have ${inventory[r.itemId] ?? 0})`).join(', ')}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => craftWeapon(w.id)}
+                          className="w-full py-1.5 rounded text-xs font-bold bg-[#1d4a66] hover:bg-[#276085] text-[#fff6e5] border border-[#4fd1c5]/40 cursor-pointer"
+                        >
+                          Craft & Equip
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              </div>
+
+              {/* Ship Repair & Upgrades */}
+              <div className="nautical-card rounded-lg p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                  <h3 className="font-display font-bold text-sm text-[#f4c96b] flex items-center gap-1.5">
+                    <Anchor className="w-4 h-4" /> {ship.name} Shipwright Refit (Hull {ship.hull}/{ship.maxHull})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => repairShipHull()}
+                    className="px-3 py-1.5 rounded text-xs font-bold bg-[#20544a] hover:bg-[#2a6c5f] text-[#d6fff5] cursor-pointer"
+                  >
+                    Repair Hull (+45 HP · 2 Driftwood)
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {db.shipUpgrades.map((upg) => {
+                    const installed = ship.upgradesInstalled.includes(upg.id);
+                    return (
+                      <div key={upg.id} className="bg-[#0f1f30] border border-[#d4a24c]/25 rounded-md p-2.5 flex flex-col justify-between gap-2">
+                        <div>
+                          <div className="font-semibold text-xs text-[#f7eed9]">{upg.name}</div>
+                          <div className="text-[11px] text-[#b4c8d8] mt-0.5">{upg.description}</div>
+                          <div className="text-[10px] font-mono-num text-[#d4a24c] mt-1">
+                            {upg.cost.map((c) => `${c.qty}x ${c.itemId} (${inventory[c.itemId] ?? 0})`).join(' · ')}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={installed}
+                          onClick={() => installShipUpgrade(upg.id)}
+                          className={`w-full py-1.5 rounded text-xs font-bold cursor-pointer ${
+                            installed
+                              ? 'bg-[#1c3d35] text-[#8ef2df]'
+                              : 'bg-[#d4a24c] hover:bg-[#e5b660] text-[#0c1a27]'
+                          }`}
+                        >
+                          {installed ? 'Installed' : 'Install Upgrade'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ===================== COOKING POT PANEL ===================== */}
+          {activePanel === 'cook' && (
+            <div className="space-y-3">
+              <p className="text-xs text-[#b4c8d8]">
+                Cook fresh island ingredients into galley meals. Cooked meals can be eaten as a Bonus Action in tactical combat or shared with crew members to boost loyalty.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {foodItems.map((food) => {
+                  const owned = inventory[food.id] ?? 0;
+                  return (
+                    <div key={food.id} className="nautical-card rounded-lg p-3 flex flex-col justify-between gap-2.5">
+                      <div>
+                        <div className="flex items-center justify-between">
+                          <span className="font-display font-bold text-sm text-[#f7eed9]">{food.name}</span>
+                          <span className="font-mono-num text-xs text-[#f2cf72]">Owned: {owned}</span>
+                        </div>
+                        <p className="text-[11px] text-[#b4c8d8] mt-1">{food.description}</p>
+                        {food.cookRecipe && (
+                          <div className="text-[10px] font-mono-num text-[#4fd1c5] mt-2">
+                            Recipe:{' '}
+                            {food.cookRecipe
+                              .map((r) => `${r.qty}x ${r.itemId} (have ${inventory[r.itemId] ?? 0})`)
+                              .join(' + ')}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => cookMeal(food.id)}
+                        className="w-full py-2 rounded text-xs font-bold uppercase tracking-wider bg-[#c84236] hover:bg-[#dc5144] text-[#fff6e5] border border-[#f2cf72] flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Flame className="w-3.5 h-3.5" /> Cook Meal
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* ===================== PHYSICS BUILD MENU ===================== */}
+          {activePanel === 'build' && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-[#b4c8d8]">
+                  Place physics-enabled ramps, bridges, buoyant rafts, spike traps, cover barricades, and elevated lookout towers right in front of your captain.
+                </p>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-mono-num text-[#f2cf72]">
+                    Placed: {placedBuilds.length}
+                  </span>
+                  {placedBuilds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => clearBuiltObjects()}
+                      className="px-2.5 py-1 rounded text-xs font-semibold bg-[#3d1c22] hover:bg-[#52242d] text-[#ffd4d0] flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Clear All
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {db.buildables.map((bp) => {
+                  const selected = selectedBuildBlueprintId === bp.id;
+                  return (
+                    <div
+                      key={bp.id}
+                      className={`nautical-card rounded-lg p-3 flex flex-col justify-between gap-2 border ${
+                        selected ? 'border-[#f4c96b]' : 'border-[#d4a24c]/25'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-display font-bold text-sm text-[#f7eed9]">{bp.name}</span>
+                          {bp.floatsOnWater && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#184152] text-[#7be8dc]">Buoyant</span>
+                          )}
+                          {bp.grantsCover && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#364729] text-[#d6f5c9]">Cover</span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[#b4c8d8] mt-1">{bp.description}</p>
+                        <div className="text-[10px] font-mono-num text-[#d4a24c] mt-1.5">
+                          Cost: {bp.cost.map((c) => `${c.qty}x ${c.itemId} (${inventory[c.itemId] ?? 0})`).join(', ')}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectBuildBlueprint(bp.id);
+                          placeBuildObject(bp.id);
+                        }}
+                        className="w-full py-1.5 rounded text-xs font-bold uppercase tracking-wider bg-[#d4a24c] hover:bg-[#e5b660] text-[#0c1a27] flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Wrench className="w-3.5 h-3.5" /> Build Here
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* ===================== WORLD MAP & FAST TRAVEL ===================== */}
+          {activePanel === 'map' && (
+            <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
+              {/* Interactive Sea Chart SVG */}
+              <div className="lg:col-span-2 nautical-card rounded-lg p-3 flex flex-col items-center justify-center">
+                <svg viewBox="-190 -245 380 325" className="w-full max-w-[340px] h-auto rounded bg-[#0c2135] border border-[#d4a24c]/35">
+                  {/* Chart latitude/longitude grid */}
+                  {[-140, -70, 0, 70, 140].map((x) => (
+                    <line key={`vx-${x}`} x1={x} y1="-245" x2={x} y2="80" stroke="rgba(212,162,76,0.12)" strokeWidth="1" />
+                  ))}
+                  {[-200, -140, -80, -20, 40].map((y) => (
+                    <line key={`hy-${y}`} x1="-190" y1={y} x2="190" y2={y} stroke="rgba(212,162,76,0.12)" strokeWidth="1" />
+                  ))}
+
+                  {/* Islands */}
+                  {db.islands.map((isl) => {
+                    const unlocked = unlockedIslands.includes(isl.id);
+                    const col =
+                      isl.factionControl === 'pirate-held'
+                        ? '#c84236'
+                        : isl.factionControl === 'allied'
+                          ? '#2aa89c'
+                          : isl.factionControl === 'navy-held'
+                            ? '#3b82c4'
+                            : isl.factionControl === 'contested'
+                              ? '#e38c2b'
+                              : '#d4a24c';
+                    return (
+                      <g key={isl.id}>
+                        <circle
+                          cx={isl.travelPosition.x}
+                          cy={isl.travelPosition.z}
+                          r={16}
+                          fill={col}
+                          fillOpacity={unlocked ? 0.9 : 0.45}
+                          stroke={isl.id === currentIslandId ? '#ffffff' : '#0b1724'}
+                          strokeWidth={isl.id === currentIslandId ? 3 : 1.5}
+                        />
+                        <text
+                          x={isl.travelPosition.x}
+                          y={isl.travelPosition.z + 28}
+                          textAnchor="middle"
+                          fill="#f5ebd6"
+                          fontSize="11"
+                          fontWeight="700"
+                        >
+                          {isl.name}
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  {/* Navy Patrol marker */}
+                  <rect
+                    x={simWorld.patrolPos.x - 5}
+                    y={simWorld.patrolPos.z - 5}
+                    width="10"
+                    height="10"
+                    fill="#55aef7"
+                    stroke="#ffffff"
+                    strokeWidth="1.5"
+                  />
+
+                  {/* Player Ship marker */}
+                  <circle cx={simWorld.shipPos.x} cy={simWorld.shipPos.z} r="6" fill="#f4c96b" stroke="#0c1a27" strokeWidth="1.5" />
+                </svg>
+                <div className="flex flex-wrap justify-center gap-2 mt-2 text-[10px] text-[#9ec7d8]">
+                  <span>● Gold: Your Ship</span>
+                  <span>■ Blue: Navy Patrol</span>
+                  <span>○ White Ring: Current Island</span>
+                </div>
+              </div>
+
+              {/* Island Cards List */}
+              <div className="lg:col-span-3 space-y-2.5">
+                {db.islands.map((isl) => {
+                  const unlocked = unlockedIslands.includes(isl.id);
+                  const cleared = Boolean(isl.encounterId && clearedEncounters.includes(isl.encounterId));
+                  return (
+                    <div key={isl.id} className="nautical-card rounded-lg p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-display font-bold text-sm text-[#f7eed9]">{isl.name}</span>
+                          <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-[#142c42] text-[#e7be5d]">
+                            Danger {isl.dangerLevel} · {isl.biome}
+                          </span>
+                          <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-[#1a2938] text-[#4fd1c5]">
+                            {isl.factionControl}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#b4c8d8] mt-1">{isl.description}</p>
+                        <div className="text-[10px] text-[#9eb4c7] mt-1">
+                          Landmarks:{' '}
+                          {isl.landmarks
+                            .map((l) => `${l.name} ${discoveredLandmarks.includes(l.id) ? '✓' : '(Undiscovered)'}`)
+                            .join(', ')}
+                        </div>
+                      </div>
+
+                      <div className="flex sm:flex-col gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={!unlocked}
+                          onClick={() => fastTravelToIsland(isl.id)}
+                          className={`px-3 py-1.5 rounded text-xs font-bold flex items-center justify-center gap-1 ${
+                            unlocked
+                              ? 'bg-[#2aa89c] hover:bg-[#35bfb2] text-[#091926] cursor-pointer'
+                              : 'bg-[#132232] text-[#7b92a8] border border-[#3a4f63]'
+                          }`}
+                        >
+                          {unlocked ? <Compass className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                          {unlocked ? 'Fast Travel' : 'Sail to Unlock'}
+                        </button>
+
+                        {isl.encounterId && !cleared && (
+                          <button
+                            type="button"
+                            onClick={() => startCombatEncounter(isl.encounterId!)}
+                            className="px-3 py-1.5 rounded text-xs font-bold bg-[#c84236] hover:bg-[#dc5144] text-[#fff6e5] flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <Swords className="w-3.5 h-3.5" /> Engage Combat
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* ===================== QUESTS PANEL ===================== */}
+          {activePanel === 'quests' && (
+            <div className="space-y-3">
+              {db.quests.map((q) => (
+                <div key={q.id} className="nautical-card rounded-lg p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-display font-bold text-sm text-[#f7eed9]">{q.title}</span>
+                      <span className="ml-2 text-[11px] text-[#9ec7d8]">Giver: {q.giver}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                          q.status === 'completed'
+                            ? 'bg-[#1d544c] text-[#9ef7ea]'
+                            : q.status === 'active'
+                              ? 'bg-[#4f3918] text-[#ffe1a6]'
+                              : 'bg-[#192f45] text-[#9ec7d8]'
+                        }`}
+                      >
+                        {q.status}
+                      </span>
+                      {q.status === 'available' && (
+                        <button
+                          type="button"
+                          onClick={() => acceptQuest(q.id)}
+                          className="px-2.5 py-1 rounded text-xs font-bold bg-[#d4a24c] hover:bg-[#e5b660] text-[#0c1a27] cursor-pointer"
+                        >
+                          Accept Quest
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <p className="text-xs text-[#b4c8d8] mt-1">{q.description}</p>
+                  <div className="mt-2.5 space-y-1">
+                    {q.objectives.map((o) => {
+                      const done = o.currentCount >= o.requiredCount;
+                      return (
+                        <div key={o.id} className="flex items-center justify-between text-xs bg-[#0f1f30] rounded px-2.5 py-1.5">
+                          <span className={done ? 'text-[#4fd1c5] line-through' : 'text-[#f5ebd6]'}>
+                            {done && <CheckCircle2 className="w-3.5 h-3.5 inline mr-1" />}
+                            {o.label}
+                          </span>
+                          <span className="font-mono-num text-[11px] text-[#f2cf72]">
+                            {o.currentCount}/{o.requiredCount}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="text-[11px] font-mono-num text-[#d4a24c] mt-2">
+                    Rewards: +{q.rewards.gold}G · +{q.rewards.xp} XP · +฿{q.rewards.bounty.toLocaleString()} Bounty
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* ===================== ISLAND CONTROL & FACTIONS ===================== */}
+          {activePanel === 'islands' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {db.islands.map((isl) => {
+                  const controls: IslandControlState[] = [
+                    'neutral',
+                    'allied',
+                    'contested',
+                    'pirate-held',
+                    'navy-held',
+                  ];
+                  return (
+                    <div key={isl.id} className="nautical-card rounded-lg p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="font-display font-bold text-sm text-[#f7eed9]">{isl.name}</div>
+                          <div className="text-[11px] text-[#9ec7d8]">
+                            Rep: <strong className="font-mono-num text-[#f2cf72]">{isl.reputation}</strong> · Tax:{' '}
+                            <strong className="font-mono-num">{isl.taxRate}%</strong> · Danger {isl.dangerLevel}
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-[#1a334a] text-[#4fd1c5]">
+                          {isl.factionControl}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {controls.map((st) => (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => changeIslandControl(isl.id, st, 'Captain Decree')}
+                            className={`px-2 py-1 rounded text-[10px] font-bold uppercase cursor-pointer border ${
+                              isl.factionControl === st
+                                ? 'bg-[#c84236] text-[#fff6e5] border-[#f2cf72]'
+                                : 'bg-[#0f1f30] hover:bg-[#1a334a] text-[#c7d6e3] border-[#d4a24c]/25'
+                            }`}
+                          >
+                            {st}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {isl.encounterId && (
+                          <button
+                            type="button"
+                            onClick={() => startCombatEncounter(isl.encounterId!)}
+                            className="px-2.5 py-1 rounded text-[11px] font-bold bg-[#1d3e59] hover:bg-[#275375] text-[#f5ebd6] flex items-center gap-1 cursor-pointer"
+                          >
+                            <Swords className="w-3 h-3" /> Challenge Garrison
+                          </button>
+                        )}
+                        {/* Quick gather nearby starter resources for testing/convenience */}
+                        {isl.id === currentIslandId &&
+                          isl.resources.some((r) => !gatheredNodes.includes(r.id)) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const firstAvail = isl.resources.find((r) => !gatheredNodes.includes(r.id));
+                                if (firstAvail) gatherResourceNode(isl.id, firstAvail.id);
+                              }}
+                              className="px-2.5 py-1 rounded text-[11px] font-bold bg-[#1f4d43] hover:bg-[#2a6658] text-[#d6fff5] cursor-pointer"
+                            >
+                              Collect Harbor Tribute
+                            </button>
+                          )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div>
+                <h3 className="font-display font-bold text-sm text-[#f4c96b] mb-2">Regional Factions</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {db.factions.map((fac) => (
+                    <div key={fac.id} className="nautical-card rounded-md p-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-xs text-[#f7eed9]">{fac.name}</span>
+                        <span className="font-mono-num text-xs text-[#f2cf72]">
+                          {fac.standing >= 0 ? `+${fac.standing}` : fac.standing}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#b4c8d8] mt-1">{fac.description}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ===================== SAVE / LOAD & JSON DATABASE IMPORT ===================== */}
+          {activePanel === 'data' && (
+            <div className="space-y-4">
+              <div className="nautical-card rounded-lg p-3.5 flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => saveGame()}
+                  className="px-4 py-2 rounded-md text-xs font-bold uppercase tracking-wider bg-[#2aa89c] hover:bg-[#35bfb2] text-[#091926] flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Save className="w-4 h-4" /> Save Progress (localStorage)
+                </button>
+                <button
+                  type="button"
+                  disabled={!hasSave}
+                  onClick={() => loadGame()}
+                  className="px-4 py-2 rounded-md text-xs font-bold uppercase tracking-wider bg-[#1d3b54] hover:bg-[#274e70] disabled:opacity-40 text-[#f5ebd6] border border-[#d4a24c]/40 cursor-pointer"
+                >
+                  Load Saved Voyage
+                </button>
+                <button
+                  type="button"
+                  onClick={() => resetNewVoyage()}
+                  className="px-4 py-2 rounded-md text-xs font-bold uppercase tracking-wider bg-[#472026] hover:bg-[#5e2932] text-[#ffd7d2] cursor-pointer"
+                >
+                  Reset Seed Data
+                </button>
+              </div>
+
+              <div className="nautical-card rounded-lg p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-display font-bold text-sm text-[#f4c96b]">
+                      Editable JSON Database Export / Import
+                    </h3>
+                    <p className="text-[11px] text-[#b4c8d8]">
+                      Export the active islands, crew, factions, weapons, items, powers, quests & bounties JSON, or paste a custom JSON database to replace seed data live.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setJsonBuffer(exportDatabaseJson());
+                        setImportStatus('Loaded active database JSON into editor below.');
+                      }}
+                      className="px-3 py-1.5 rounded text-xs font-bold bg-[#1a344c] hover:bg-[#234666] text-[#f5ebd6] flex items-center gap-1 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Export Current JSON
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const res = importDatabaseJson(jsonBuffer);
+                        setImportStatus(res.ok ? 'Database JSON imported successfully!' : `Error: ${res.error}`);
+                      }}
+                      className="px-3 py-1.5 rounded text-xs font-bold bg-[#d4a24c] hover:bg-[#e5b660] text-[#0c1a27] flex items-center gap-1 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5" /> Import JSON Database
+                    </button>
+                  </div>
+                </div>
+
+                {importStatus && (
+                  <div className="text-xs font-mono-num text-[#4fd1c5] bg-[#0d1c2b] px-2.5 py-1.5 rounded">
+                    {importStatus}
+                  </div>
+                )}
+
+                <textarea
+                  aria-label="Game Database JSON"
+                  value={jsonBuffer}
+                  onChange={(e) => setJsonBuffer(e.target.value)}
+                  placeholder='Click "Export Current JSON" to inspect or paste an exported GameDatabase JSON payload here...'
+                  rows={9}
+                  className="w-full rounded bg-[#0a1624] border border-[#d4a24c]/35 p-2.5 font-mono-num text-[11px] text-[#e5eef7] focus:outline-none focus:border-[#f4c96b]"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* ===================== DEBUG PANEL ===================== */}
+          {activePanel === 'debug' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {/* Atmosphere & Time Controls */}
+              <div className="nautical-card rounded-lg p-3.5 space-y-3">
+                <h3 className="font-display font-bold text-sm text-[#f4c96b] flex items-center gap-1.5">
+                  <Sun className="w-4 h-4" /> Day/Night & Weather Simulation
+                </h3>
+                <div>
+                  <label htmlFor="time-slider" className="flex justify-between text-xs mb-1">
+                    <span>Time of Day</span>
+                    <span className="font-mono-num text-[#4fd1c5]">{timeOfDay.toFixed(1)}h</span>
+                  </label>
+                  <input
+                    id="time-slider"
+                    type="range"
+                    min={0}
+                    max={23.9}
+                    step={0.5}
+                    value={timeOfDay}
+                    onChange={(e) => setTimeOfDay(Number(e.target.value))}
+                    className="w-full accent-[#d4a24c]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => toggleTimePaused()}
+                    className="mt-2 px-3 py-1 rounded text-xs font-semibold bg-[#183148] hover:bg-[#234463] text-[#f5ebd6] cursor-pointer"
+                  >
+                    {timePaused ? 'Resume Day/Night Cycle' : 'Pause Day/Night Cycle'}
+                  </button>
+                </div>
+
+                <div>
+                  <div className="text-xs mb-1.5 flex items-center gap-1">
+                    <CloudRain className="w-3.5 h-3.5 text-[#4fd1c5]" /> Weather State
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(['clear', 'breezy', 'squall', 'fog'] as WeatherState[]).map((w) => (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() => setWeather(w)}
+                        className={`px-2.5 py-1 rounded text-xs font-bold uppercase cursor-pointer ${
+                          weather === w
+                            ? 'bg-[#2aa89c] text-[#091926]'
+                            : 'bg-[#0f1f30] text-[#c7d6e3] hover:bg-[#1a334a]'
+                        }`}
+                      >
+                        {w}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Bounty, Materials & Encounter Testing */}
+              <div className="nautical-card rounded-lg p-3.5 space-y-3">
+                <h3 className="font-display font-bold text-sm text-[#f28479] flex items-center gap-1.5">
+                  <Shield className="w-4 h-4" /> Gameplay & Encounter Triggers
+                </h3>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => debugAdjustBounty(2000000)}
+                    className="px-3 py-1.5 rounded text-xs font-bold bg-[#c84236] hover:bg-[#dc5144] text-[#fff6e5] cursor-pointer"
+                  >
+                    +฿2M Bounty (Raise Navy Aggro)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => debugGrantMaterials()}
+                    className="px-3 py-1.5 rounded text-xs font-bold bg-[#d4a24c] hover:bg-[#e5b660] text-[#0c1a27] cursor-pointer"
+                  >
+                    +Materials & 300G Kit
+                  </button>
+                </div>
+
+                <div className="pt-2 border-t border-[#d4a24c]/20 space-y-1.5">
+                  <div className="text-xs text-[#9ec7d8]">Instant Tactical Combat Test:</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {db.encounters.map((enc) => (
+                      <button
+                        key={enc.id}
+                        type="button"
+                        onClick={() => startCombatEncounter(enc.id)}
+                        className="px-2.5 py-1 rounded text-[11px] font-semibold bg-[#183148] hover:bg-[#254969] text-[#f5ebd6] border border-[#d4a24c]/30 cursor-pointer"
+                      >
+                        {enc.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="text-[11px] font-mono-num text-[#9eb4c7] pt-1">
+                  Player: ({simWorld.playerPos.x.toFixed(1)}, {simWorld.playerPos.y.toFixed(1)},{' '}
+                  {simWorld.playerPos.z.toFixed(1)}) · Navy Patrol Chasing: {simWorld.patrolChasing ? 'YES' : 'NO'}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

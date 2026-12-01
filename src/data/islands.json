@@ -1,0 +1,328 @@
+[
+  {
+    "id": "windward-cay",
+    "name": "Windward Cay",
+    "seaRegion": "Suncrest Sea",
+    "biome": "tropical-cove",
+    "dangerLevel": 1,
+    "factionControl": "neutral",
+    "controllingFactionId": "island-civilians",
+    "reputation": 25,
+    "taxRate": 5,
+    "seed": 1047,
+    "radius": 32,
+    "maxElevation": 8.5,
+    "travelPosition": { "x": 0, "y": 0, "z": 0 },
+    "dockOffset": { "x": 0, "z": 31, "yaw": 0 },
+    "landingZoneOffset": { "x": 0, "z": 24 },
+    "hasCraftingBench": true,
+    "craftingOffset": { "x": -7, "z": 12 },
+    "hasCookingPot": true,
+    "cookingOffset": { "x": 7, "z": 12 },
+    "hasBuildZone": true,
+    "buildZoneOffset": { "x": 14, "z": 4, "radius": 8 },
+    "recruitableCrewId": "kaelen-voss",
+    "recruitOffset": { "x": -10, "z": 18 },
+    "encounterId": "enc-windward-skirmish",
+    "enemySpawnOffset": { "x": -16, "z": -10 },
+    "description": "A sunlit crescent cove where drifters repair sloops beneath the tall Windward Beacon. Safe harbor for launching your voyage.",
+    "palette": {
+      "sand": "#e6cf98",
+      "grass": "#4e9a51",
+      "rock": "#7a7770",
+      "foliage": "#2e7d47",
+      "accent": "#d4a24c"
+    },
+    "landmarks": [
+      {
+        "id": "lm-windward-beacon",
+        "name": "Windward Beacon Lighthouse",
+        "type": "lighthouse",
+        "description": "An octagonal brass-topped coastal lighthouse visible across the Suncrest Sea.",
+        "offsetX": 0,
+        "offsetZ": -6,
+        "xpReward": 60
+      }
+    ],
+    "buildings": [
+      { "id": "b-wc-tavern", "name": "Driftwood Tavern", "kind": "tavern", "offsetX": -12, "offsetZ": 13, "rotationY": 0.4 },
+      { "id": "b-wc-workshop", "name": "Harbor Smithy", "kind": "workshop", "offsetX": -8, "offsetZ": 8, "rotationY": 0.2 },
+      { "id": "b-wc-cottage", "name": "Keeper Cottage", "kind": "house", "offsetX": 10, "offsetZ": 10, "rotationY": -0.5 }
+    ],
+    "resources": [
+      { "id": "res-wc-wood-1", "itemId": "driftwood", "label": "Seasoned Driftwood", "offsetX": 12, "offsetZ": 16, "yieldQty": 3 },
+      { "id": "res-wc-ore-1", "itemId": "iron-ore", "label": "Coastal Iron Vein", "offsetX": -14, "offsetZ": 2, "yieldQty": 2 },
+      { "id": "res-wc-herb-1", "itemId": "sea-herb", "label": "Suncrest Sea Herbs", "offsetX": 8, "offsetZ": -12, "yieldQty": 3 },
+      { "id": "res-wc-fish-1", "itemId": "sea-bass", "label": "Tidepool Catch", "offsetX": 18, "offsetZ": 14, "yieldQty": 2 },
+      { "id": "res-wc-flame-1", "itemId": "flame-stone", "label": "Warm Ember Pebble", "offsetX": -4, "offsetZ": -16, "yieldQty": 1 }
+    ],
+    "chests": [
+      {
+        "id": "chest-wc-1",
+        "name": "Lighthouse Keeper's Strongbox",
+        "offsetX": 5,
+        "offsetZ": -11,
+        "loot": [
+          { "itemId": "sailcloth", "qty": 2 },
+          { "itemId": "shock-coil", "qty": 1 }
+        ],
+        "goldReward": 120
+      }
+    ],
+    "questHooks": ["q-recruit-kaelen", "q-forge-and-feast", "q-claim-saltspire"]
+  },
+  {
+    "id": "saltspire-outpost",
+    "name": "Saltspire Outpost",
+    "seaRegion": "Suncrest Sea",
+    "biome": "craggy-outpost",
+    "dangerLevel": 2,
+    "factionControl": "contested",
+    "controllingFactionId": "grand-navy",
+    "reputation": -10,
+    "taxRate": 18,
+    "seed": 2089,
+    "radius": 34,
+    "maxElevation": 12,
+    "travelPosition": { "x": 118, "y": 0, "z": -64 },
+    "dockOffset": { "x": -29, "z": 16, "yaw": -1.1 },
+    "landingZoneOffset": { "x": -22, "z": 12 },
+    "hasCraftingBench": true,
+    "craftingOffset": { "x": -10, "z": 10 },
+    "hasBuildZone": true,
+    "buildZoneOffset": { "x": 8, "z": 12, "radius": 8 },
+    "recruitableCrewId": "mira-solis",
+    "recruitOffset": { "x": -15, "z": 6 },
+    "encounterId": "enc-saltspire-garrison",
+    "enemySpawnOffset": { "x": 6, "z": -4 },
+    "description": "A jagged basalt sea-stack where Navy levies clash with local fishermen. Breaking the garrison flips control of the harbor.",
+    "palette": {
+      "sand": "#d3c49d",
+      "grass": "#5a8248",
+      "rock": "#616873",
+      "foliage": "#3b6645",
+      "accent": "#2d6ea3"
+    },
+    "landmarks": [
+      {
+        "id": "lm-saltspire-tower",
+        "name": "Saltspire Signal Tower",
+        "type": "watchtower",
+        "description": "A timber-and-stone Navy watchtower commanding views of the eastern currents.",
+        "offsetX": 4,
+        "offsetZ": -8,
+        "xpReward": 90
+      }
+    ],
+    "buildings": [
+      { "id": "b-ss-barracks", "name": "Navy Levy Barracks", "kind": "barracks", "offsetX": 10, "offsetZ": -2, "rotationY": -0.7 },
+      { "id": "b-ss-house", "name": "Salt-Smoker Hut", "kind": "house", "offsetX": -12, "offsetZ": 4, "rotationY": 0.9 }
+    ],
+    "resources": [
+      { "id": "res-ss-ore-1", "itemId": "iron-ore", "label": "Saltspire Iron Seam", "offsetX": -6, "offsetZ": -14, "yieldQty": 3 },
+      { "id": "res-ss-wood-1", "itemId": "driftwood", "label": "Storm-Cast Timbers", "offsetX": 16, "offsetZ": 8, "yieldQty": 3 },
+      { "id": "res-ss-coil-1", "itemId": "shock-coil", "label": "Salvaged Signal Coil", "offsetX": 12, "offsetZ": -12, "yieldQty": 1 }
+    ],
+    "chests": [
+      {
+        "id": "chest-ss-1",
+        "name": "Garrison Pay Chest",
+        "offsetX": 12,
+        "offsetZ": -6,
+        "loot": [
+          { "itemId": "iron-ore", "qty": 3 },
+          { "itemId": "flame-stone", "qty": 1 }
+        ],
+        "goldReward": 220
+      }
+    ],
+    "questHooks": ["q-claim-saltspire"]
+  },
+  {
+    "id": "coralhaven-atoll",
+    "name": "Coralhaven Atoll",
+    "seaRegion": "Suncrest Sea",
+    "biome": "coral-atoll",
+    "dangerLevel": 1,
+    "factionControl": "allied",
+    "controllingFactionId": "free-merchants",
+    "reputation": 65,
+    "taxRate": 3,
+    "seed": 3119,
+    "radius": 33,
+    "maxElevation": 7,
+    "travelPosition": { "x": -112, "y": 0, "z": -72 },
+    "dockOffset": { "x": 28, "z": 16, "yaw": 1.05 },
+    "landingZoneOffset": { "x": 20, "z": 12 },
+    "hasCraftingBench": true,
+    "craftingOffset": { "x": 10, "z": 4 },
+    "hasCookingPot": true,
+    "cookingOffset": { "x": 4, "z": 10 },
+    "recruitableCrewId": "tomas-galley",
+    "recruitOffset": { "x": -4, "z": 11 },
+    "description": "An allied turquoise lagoon bustling with spice merchants, shipwright drydocks, and warm hospitality for free captains.",
+    "palette": {
+      "sand": "#f2dfb5",
+      "grass": "#4ea86d",
+      "rock": "#8b7d7b",
+      "foliage": "#2b9468",
+      "accent": "#2aa89c"
+    },
+    "landmarks": [
+      {
+        "id": "lm-coral-drydock",
+        "name": "Grand Coral Drydock",
+        "type": "drydock",
+        "description": "Twin timber gantries that refit hulls for every free merchant of the Suncrest Sea.",
+        "offsetX": -2,
+        "offsetZ": -6,
+        "xpReward": 75
+      }
+    ],
+    "buildings": [
+      { "id": "b-ch-market", "name": "Sun-Sail Bazaar", "kind": "market", "offsetX": 6, "offsetZ": -4, "rotationY": -0.3 },
+      { "id": "b-ch-tavern", "name": "The Coral Kettle", "kind": "tavern", "offsetX": -10, "offsetZ": 8, "rotationY": 0.6 }
+    ],
+    "resources": [
+      { "id": "res-ch-spice-1", "itemId": "sea-herb", "label": "Lagoon Spice Bush", "offsetX": -14, "offsetZ": -6, "yieldQty": 3 },
+      { "id": "res-ch-sail-1", "itemId": "sailcloth", "label": "Woven Flax Bale", "offsetX": 14, "offsetZ": -10, "yieldQty": 2 },
+      { "id": "res-ch-fish-1", "itemId": "sea-bass", "label": "Reef Snapper Shoal", "offsetX": -16, "offsetZ": 14, "yieldQty": 3 }
+    ],
+    "chests": [
+      {
+        "id": "chest-ch-1",
+        "name": "Merchant Guild Gift Crate",
+        "offsetX": -12,
+        "offsetZ": -12,
+        "loot": [
+          { "itemId": "sailcloth", "qty": 2 },
+          { "itemId": "driftwood", "qty": 4 }
+        ],
+        "goldReward": 180
+      }
+    ],
+    "questHooks": ["q-trade-escort"]
+  },
+  {
+    "id": "cinderwake-reef",
+    "name": "Cinderwake Reef",
+    "seaRegion": "Suncrest Sea",
+    "biome": "volcanic-reef",
+    "dangerLevel": 3,
+    "factionControl": "pirate-held",
+    "controllingFactionId": "crimson-wake",
+    "reputation": -25,
+    "taxRate": 12,
+    "seed": 4217,
+    "radius": 35,
+    "maxElevation": 14,
+    "travelPosition": { "x": -82, "y": 0, "z": -192 },
+    "dockOffset": { "x": 14, "z": 31, "yaw": 0.4 },
+    "landingZoneOffset": { "x": 10, "z": 22 },
+    "recruitableCrewId": "orrin-keel",
+    "recruitOffset": { "x": 14, "z": 12 },
+    "encounterId": "enc-cinderwake-raiders",
+    "enemySpawnOffset": { "x": -6, "z": -2 },
+    "description": "A smoldering volcanic reef claimed by the Crimson Wake crew. Rich in rare flame stones and daring recruits.",
+    "palette": {
+      "sand": "#70625a",
+      "grass": "#6d5b42",
+      "rock": "#3c363a",
+      "foliage": "#8c4a2b",
+      "accent": "#d95b2b"
+    },
+    "landmarks": [
+      {
+        "id": "lm-obsidian-arch",
+        "name": "Obsidian Sea-Arch",
+        "type": "obsidian-arch",
+        "description": "A towering arch of cooled lava glowing faintly with trapped ember veins.",
+        "offsetX": 0,
+        "offsetZ": -10,
+        "xpReward": 110
+      }
+    ],
+    "buildings": [
+      { "id": "b-cw-tavern", "name": "Cinder Den", "kind": "tavern", "offsetX": -12, "offsetZ": 10, "rotationY": 0.8 },
+      { "id": "b-cw-workshop", "name": "Forge Shack", "kind": "workshop", "offsetX": 12, "offsetZ": -2, "rotationY": -0.6 }
+    ],
+    "resources": [
+      { "id": "res-cw-flame-1", "itemId": "flame-stone", "label": "Ember Crystal Cluster", "offsetX": -12, "offsetZ": -14, "yieldQty": 2 },
+      { "id": "res-cw-ore-1", "itemId": "iron-ore", "label": "Basalt Iron Lode", "offsetX": 15, "offsetZ": -12, "yieldQty": 3 }
+    ],
+    "chests": [
+      {
+        "id": "chest-cw-1",
+        "name": "Crimson Wake Plunder Trunk",
+        "offsetX": 2,
+        "offsetZ": -16,
+        "loot": [
+          { "itemId": "flame-stone", "qty": 2 },
+          { "itemId": "iron-spike", "qty": 2 }
+        ],
+        "goldReward": 320
+      }
+    ],
+    "questHooks": ["q-rival-challenge"]
+  },
+  {
+    "id": "bastion-shoal",
+    "name": "Bastion Shoal",
+    "seaRegion": "Suncrest Sea",
+    "biome": "limestone-fortress",
+    "dangerLevel": 4,
+    "factionControl": "navy-held",
+    "controllingFactionId": "grand-navy",
+    "reputation": -55,
+    "taxRate": 25,
+    "seed": 5303,
+    "radius": 38,
+    "maxElevation": 15,
+    "travelPosition": { "x": 96, "y": 0, "z": -198 },
+    "dockOffset": { "x": -18, "z": 32, "yaw": -0.5 },
+    "landingZoneOffset": { "x": -14, "z": 24 },
+    "encounterId": "enc-bastion-commander",
+    "enemySpawnOffset": { "x": 4, "z": -6 },
+    "description": "The Grand Navy's white-limestone regional citadel. Heavily fortified with high ground, stone battlements, and Commander Vane's elite guard.",
+    "palette": {
+      "sand": "#dfd7c3",
+      "grass": "#5c8c58",
+      "rock": "#9da3a8",
+      "foliage": "#356642",
+      "accent": "#1e4f8a"
+    },
+    "landmarks": [
+      {
+        "id": "lm-bastion-gate",
+        "name": "Grand Sea-Gate Citadel",
+        "type": "sea-gate",
+        "description": "Twin limestone bastions bearing the gilded anchor crest of the Grand Navy.",
+        "offsetX": 0,
+        "offsetZ": -10,
+        "xpReward": 150
+      }
+    ],
+    "buildings": [
+      { "id": "b-bs-barracks-1", "name": "East Garrison Hall", "kind": "barracks", "offsetX": 14, "offsetZ": 2, "rotationY": -0.8 },
+      { "id": "b-bs-barracks-2", "name": "West Quartermaster", "kind": "barracks", "offsetX": -14, "offsetZ": 0, "rotationY": 0.8 }
+    ],
+    "resources": [
+      { "id": "res-bs-ore-1", "itemId": "iron-ore", "label": "Fortress Munitions Crate", "offsetX": -16, "offsetZ": -12, "yieldQty": 4 },
+      { "id": "res-bs-coil-1", "itemId": "shock-coil", "label": "Storm Capacitor", "offsetX": 16, "offsetZ": -12, "yieldQty": 2 }
+    ],
+    "chests": [
+      {
+        "id": "chest-bs-1",
+        "name": "Admiral's Sealed Vault",
+        "offsetX": 0,
+        "offsetZ": -18,
+        "loot": [
+          { "itemId": "shock-coil", "qty": 2 },
+          { "itemId": "flame-stone", "qty": 2 }
+        ],
+        "goldReward": 500
+      }
+    ],
+    "questHooks": ["q-break-bastion"]
+  }
+]

@@ -1,0 +1,38 @@
+[
+  {
+    "id": "tier-drifter",
+    "title": "Harbor Drifter",
+    "minBounty": 0,
+    "patrolAggroRadius": 22,
+    "patrolSpeedMultiplier": 0.9,
+    "navyReinforcements": 0,
+    "description": "Navy cutters monitor you cautiously but rarely pursue beyond coastal lanes."
+  },
+  {
+    "id": "tier-corsair",
+    "title": "Suncrest Corsair",
+    "minBounty": 2000000,
+    "patrolAggroRadius": 36,
+    "patrolSpeedMultiplier": 1.15,
+    "navyReinforcements": 1,
+    "description": "Your wanted poster circulates in taverns; Navy patrols actively turn to intercept."
+  },
+  {
+    "id": "tier-supernova",
+    "title": "Rising Supernova",
+    "minBounty": 5000000,
+    "patrolAggroRadius": 52,
+    "patrolSpeedMultiplier": 1.35,
+    "navyReinforcements": 1,
+    "description": "High-priority Navy pursuit across the Suncrest Sea with elite garrison alerts."
+  },
+  {
+    "id": "tier-warlord",
+    "title": "Sovereign of the Horizon",
+    "minBounty": 10000000,
+    "patrolAggroRadius": 68,
+    "patrolSpeedMultiplier": 1.55,
+    "navyReinforcements": 2,
+    "description": "Commanders rally entire squadrons at the sight of your sails."
+  }
+]

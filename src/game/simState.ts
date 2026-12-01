@@ -1,0 +1,112 @@
+/**
+ * High-frequency mutable 3D simulation state read/written inside the R3F frame loop.
+ * Decoupled from React/Zustand so 60Hz kinematics never trigger React reconciliation.
+ */
+
+export type MovementMode = 'walk' | 'run' | 'jump' | 'climb' | 'glide' | 'swim' | 'sail';
+
+export type CompanionBehavior = 'roam' | 'gather' | 'combat' | 'deck' | 'ko';
+
+export interface CompanionSimState {
+  crewId: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  walkDistance: number;
+  behavior: CompanionBehavior;
+  wanderAngle: number;
+  wanderTimer: number;
+  gatherTargetNodeId: string | null;
+  gatherTimer: number;
+  attackCooldown: number;
+  hitFlashTimer: number;
+  lungeTimer: number;
+}
+
+export interface SimWorldState {
+  playerPos: { x: number; y: number; z: number };
+  playerVel: { x: number; y: number; z: number };
+  playerYaw: number;
+  playerMode: MovementMode;
+  playerGrounded: boolean;
+  coyoteTimer: number;
+  jumpBufferTimer: number;
+  walkDistance: number;
+
+  shipPos: { x: number; y: number; z: number };
+  shipYaw: number;
+  shipSpeed: number;
+  shipPitch: number;
+  shipRoll: number;
+  sailOpen: boolean;
+
+  patrolPos: { x: number; y: number; z: number };
+  patrolYaw: number;
+  patrolPhase: number;
+  patrolChasing: boolean;
+
+  cameraYaw: number;
+  cameraPitch: number;
+  cameraZoom: number;
+  cameraShake: number;
+
+  staminaLive: number;
+  maxStaminaLive: number;
+  elapsedTime: number;
+
+  // High-speed DBZ dodge dash state
+  dodgeDashTimer: number;
+  dodgeDirX: number;
+  dodgeDirZ: number;
+  dodgeDashSpeed: number;
+
+  // Live 3D roaming & combat crew companions (keyed by CrewMemberData.id)
+  companions: Record<string, CompanionSimState>;
+}
+
+export function createInitialSimState(): SimWorldState {
+  return {
+    // Spawn on Windward Cay clear landing zone facing inland toward the tall Lighthouse landmark
+    playerPos: { x: 0, y: 1.2, z: 22 },
+    playerVel: { x: 0, y: 0, z: 0 },
+    playerYaw: Math.PI, // facing -Z (north toward Windward Beacon Lighthouse)
+    playerMode: 'walk',
+    playerGrounded: true,
+    coyoteTimer: 0,
+    jumpBufferTimer: 0,
+    walkDistance: 0,
+
+    // Ship moored cleanly on the starboard side of Windward Cay timber dock
+    shipPos: { x: 7.2, y: 0.25, z: 34.5 },
+    shipYaw: -0.35,
+    shipSpeed: 0,
+    shipPitch: 0,
+    shipRoll: 0,
+    sailOpen: false,
+
+    // Navy Patrol Cutter cruising east-northeast sea lane between Windward Cay and Saltspire Outpost
+    patrolPos: { x: 56, y: 0.25, z: -26 },
+    patrolYaw: 0.8,
+    patrolPhase: 0,
+    patrolChasing: false,
+
+    cameraYaw: 0,
+    cameraPitch: 0.28,
+    cameraZoom: 12.0,
+    cameraShake: 0,
+
+    staminaLive: 100,
+    maxStaminaLive: 100,
+    elapsedTime: 0,
+
+    dodgeDashTimer: 0,
+    dodgeDirX: 0,
+    dodgeDirZ: -1,
+    dodgeDashSpeed: 24,
+
+    companions: {},
+  };
+}
+
+export const simWorld: SimWorldState = createInitialSimState();

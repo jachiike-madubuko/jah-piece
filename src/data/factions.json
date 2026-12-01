@@ -1,0 +1,52 @@
+[
+  {
+    "id": "dawn-crew",
+    "name": "Dawnbreaker Crew",
+    "type": "pirates",
+    "color": "#c84236",
+    "bannerSymbol": "sun-compass",
+    "standing": 100,
+    "taxModifier": 0,
+    "description": "Your own rising pirate banner sailing under the Dawnbreaker emblem."
+  },
+  {
+    "id": "grand-navy",
+    "name": "Grand Sea Navy",
+    "type": "navy",
+    "color": "#2563a8",
+    "bannerSymbol": "iron-anchor",
+    "standing": -20,
+    "taxModifier": 15,
+    "description": "The disciplined maritime fleet enforcing sea lanes and hunting rising bounties."
+  },
+  {
+    "id": "island-civilians",
+    "name": "Suncrest Islanders",
+    "type": "civilians",
+    "color": "#d4a24c",
+    "bannerSymbol": "olive-wave",
+    "standing": 35,
+    "taxModifier": 5,
+    "description": "Fishermen, lighthouse keepers, and townsfolk hoping for fair seas and low levies."
+  },
+  {
+    "id": "free-merchants",
+    "name": "Free Merchants Guild",
+    "type": "merchants",
+    "color": "#2aa89c",
+    "bannerSymbol": "twin-scales",
+    "standing": 60,
+    "taxModifier": 3,
+    "description": "Independent spice traders and shipwrights allied to captains who keep lanes clear."
+  },
+  {
+    "id": "crimson-wake",
+    "name": "Crimson Wake Fleet",
+    "type": "rival-crew",
+    "color": "#c25927",
+    "bannerSymbol": "crossed-hooks",
+    "standing": -35,
+    "taxModifier": 12,
+    "description": "A fierce rival pirate armada contesting volcanic reefs and plunder routes."
+  }
+]

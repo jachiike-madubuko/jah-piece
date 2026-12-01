@@ -1,0 +1,150 @@
+[
+  {
+    "id": "q-recruit-kaelen",
+    "title": "First Mate of Windward Cay",
+    "islandId": "windward-cay",
+    "giver": "Harbor Keeper",
+    "status": "active",
+    "description": "Speak with Kaelen Voss near Driftwood Tavern on Windward Cay and recruit him to your crew.",
+    "objectives": [
+      {
+        "id": "obj-recruit-kaelen",
+        "label": "Recruit Kaelen Voss",
+        "type": "recruit",
+        "targetId": "kaelen-voss",
+        "requiredCount": 1,
+        "currentCount": 0
+      }
+    ],
+    "rewards": {
+      "gold": 120,
+      "xp": 80,
+      "bounty": 350000,
+      "reputation": 15
+    }
+  },
+  {
+    "id": "q-forge-and-feast",
+    "title": "Ready the Dawnbreaker",
+    "islandId": "windward-cay",
+    "giver": "Shipwright Bench",
+    "status": "active",
+    "description": "Gather island resources, fuse or craft at the Harbor Bench, cook a meal at the Galley Pot, and build a structure in the Build Zone.",
+    "objectives": [
+      {
+        "id": "obj-gather-any",
+        "label": "Gather island resources",
+        "type": "gather",
+        "requiredCount": 2,
+        "currentCount": 0
+      },
+      {
+        "id": "obj-craft-fuse",
+        "label": "Craft or Fuse a weapon",
+        "type": "craft",
+        "requiredCount": 1,
+        "currentCount": 0
+      },
+      {
+        "id": "obj-cook-meal",
+        "label": "Cook a meal at the Cooking Pot",
+        "type": "cook",
+        "requiredCount": 1,
+        "currentCount": 0
+      },
+      {
+        "id": "obj-build-struct",
+        "label": "Build a physics structure",
+        "type": "build",
+        "requiredCount": 1,
+        "currentCount": 0
+      }
+    ],
+    "rewards": {
+      "gold": 200,
+      "xp": 140,
+      "bounty": 500000,
+      "reputation": 25
+    }
+  },
+  {
+    "id": "q-claim-saltspire",
+    "title": "Break the Saltspire Levy",
+    "islandId": "saltspire-outpost",
+    "giver": "Suncrest Islanders",
+    "status": "active",
+    "description": "Sail east to Saltspire Outpost and defeat the Navy Garrison in turn-based combat to flip island control.",
+    "objectives": [
+      {
+        "id": "obj-win-saltspire",
+        "label": "Win combat at Saltspire Outpost",
+        "type": "combat",
+        "targetId": "enc-saltspire-garrison",
+        "requiredCount": 1,
+        "currentCount": 0
+      },
+      {
+        "id": "obj-control-saltspire",
+        "label": "Flip Saltspire Outpost control",
+        "type": "control",
+        "targetId": "saltspire-outpost",
+        "requiredCount": 1,
+        "currentCount": 0
+      }
+    ],
+    "rewards": {
+      "gold": 350,
+      "xp": 220,
+      "bounty": 1500000,
+      "reputation": 40
+    }
+  },
+  {
+    "id": "q-trade-escort",
+    "title": "Charter of Coralhaven",
+    "islandId": "coralhaven-atoll",
+    "giver": "Free Merchants Guild",
+    "status": "available",
+    "description": "Discover the Grand Coral Drydock on Coralhaven Atoll and strengthen ties with the Free Merchants.",
+    "objectives": [
+      {
+        "id": "obj-disc-drydock",
+        "label": "Discover Grand Coral Drydock",
+        "type": "discover",
+        "targetId": "lm-coral-drydock",
+        "requiredCount": 1,
+        "currentCount": 0
+      }
+    ],
+    "rewards": {
+      "gold": 240,
+      "xp": 120,
+      "bounty": 400000,
+      "reputation": 30
+    }
+  },
+  {
+    "id": "q-break-bastion",
+    "title": "Challenge Commander Vane",
+    "islandId": "bastion-shoal",
+    "giver": "Suncrest Horizon",
+    "status": "available",
+    "description": "Sail north to Bastion Shoal and confront Commander Vane at the Grand Sea-Gate Citadel.",
+    "objectives": [
+      {
+        "id": "obj-win-bastion",
+        "label": "Defeat Commander Vane",
+        "type": "combat",
+        "targetId": "enc-bastion-commander",
+        "requiredCount": 1,
+        "currentCount": 0
+      }
+    ],
+    "rewards": {
+      "gold": 650,
+      "xp": 400,
+      "bounty": 3500000,
+      "reputation": 60
+    }
+  }
+]

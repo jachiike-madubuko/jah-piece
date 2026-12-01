@@ -1,0 +1,6 @@
+{
+  "name": "Azure Horizon: Grand Sea Chronicles",
+  "description": "A 3D pirate RPG foundation combining open-sea sailing, island exploration, crafting, weapon fusing, physics building, crew recruitment, island control, and turn-based tactical combat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
