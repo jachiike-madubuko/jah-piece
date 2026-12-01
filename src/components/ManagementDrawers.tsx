@@ -23,6 +23,8 @@ import { IslandControlState, WeatherState } from '../data/schema';
 import { computeCrewShipBonuses, getCurrentBountyTier, useGameStore } from '../game/store';
 import { simWorld } from '../game/simState';
 import { computeDodgeProfile } from '../game/openWorldCombat';
+import { evaluateRouteGate, validateStoryReferences } from '../game/storyEngine';
+import schemaV4Sql from '../data/schema-v4.sql?raw';
 
 export function ManagementDrawers() {
   const phase = useGameStore((s) => s.phase);
@@ -75,18 +77,20 @@ export function ManagementDrawers() {
   const gatherResourceNode = useGameStore((s) => s.gatherResourceNode);
   const gatheredNodes = useGameStore((s) => s.gatheredNodes);
 
+  const story = useGameStore((s) => s.story);
   const [selectedWeaponForFuse, setSelectedWeaponForFuse] = useState('wpn-sea-cutlass');
   const [jsonBuffer, setJsonBuffer] = useState('');
   const [importStatus, setImportStatus] = useState<string | null>(null);
 
-  if (phase !== 'playing' || !activePanel) return null;
+  if (phase !== 'playing' || !activePanel || activePanel === 'story') return null;
 
   const bonuses = computeCrewShipBonuses(db);
   const bountyTier = getCurrentBountyTier(db, bounty);
+  const storyValidation = validateStoryReferences(db);
   const foodItems = db.items.filter((i) => i.category === 'food');
   const fuseItems = db.items.filter((i) => i.category === 'fuse');
 
-  const panelTitles: Record<Exclude<typeof activePanel, null>, string> = {
+  const panelTitles: Record<Exclude<typeof activePanel, null | 'story'>, string> = {
     crew: 'Crew Roster & Ship Bonuses',
     inventory: 'Sea Chest & Editable Powers',
     craft: 'Harbor Crafting, Weapon Fusing & Ship Refit',
@@ -95,7 +99,7 @@ export function ManagementDrawers() {
     map: `${db.seaRegionName} — Interactive World Chart`,
     quests: 'Captain’s Quest Log',
     islands: 'Island Control & Faction Standings',
-    data: 'Save / Load & JSON Database Import',
+    data: 'Save / Load, JSON Database & Schema v4',
     debug: 'Developer & World Debug Panel',
   };
 
@@ -564,6 +568,27 @@ export function ManagementDrawers() {
                     <line key={`hy-${y}`} x1="-190" y1={y} x2="190" y2={y} stroke="rgba(212,162,76,0.12)" strokeWidth="1" />
                   ))}
 
+                  {/* Sea Route Connections (Open = teal solid, Gated = gold dashed) */}
+                  {(db.story?.seaRoutes ?? []).map((route) => {
+                    const fromIsl = db.islands.find((i) => i.id === route.fromIslandId);
+                    const toIsl = db.islands.find((i) => i.id === route.toIslandId);
+                    if (!fromIsl || !toIsl) return null;
+                    const open = evaluateRouteGate(route.id, db, story).canTraverse;
+                    return (
+                      <line
+                        key={route.id}
+                        x1={fromIsl.travelPosition.x}
+                        y1={fromIsl.travelPosition.z}
+                        x2={toIsl.travelPosition.x}
+                        y2={toIsl.travelPosition.z}
+                        stroke={open ? '#4fd1c5' : '#d4a24c'}
+                        strokeOpacity={open ? 0.65 : 0.38}
+                        strokeWidth={open ? 2.5 : 1.8}
+                        strokeDasharray={open ? undefined : '5 5'}
+                      />
+                    );
+                  })}
+
                   {/* Islands */}
                   {db.islands.map((isl) => {
                     const unlocked = unlockedIslands.includes(isl.id);
@@ -870,16 +895,28 @@ export function ManagementDrawers() {
                       Export the active islands, crew, factions, weapons, items, powers, quests & bounties JSON, or paste a custom JSON database to replace seed data live.
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => {
                         setJsonBuffer(exportDatabaseJson());
-                        setImportStatus('Loaded active database JSON into editor below.');
+                        setImportStatus(
+                          `Loaded active v${db.version} JSON (${storyValidation.summary.arcs} arcs, ${storyValidation.summary.beats} beats, ${storyValidation.errors.length} broken targets).`,
+                        );
                       }}
-                      className="px-3 py-1.5 rounded text-xs font-bold bg-[#1a344c] hover:bg-[#234666] text-[#f5ebd6] flex items-center gap-1 cursor-pointer"
+                      className="px-3 py-1.5 rounded text-xs font-bold bg-[#1a344c] hover:bg-[#234666] text-[#f5ebd6] flex items-center gap-1 whitespace-nowrap cursor-pointer"
                     >
-                      <Download className="w-3.5 h-3.5" /> Export Current JSON
+                      <Download className="w-3.5 h-3.5" /> Export JSON
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setJsonBuffer(schemaV4Sql);
+                        setImportStatus('Loaded unified Postgres Schema v4 SQL reference into viewer below.');
+                      }}
+                      className="px-3 py-1.5 rounded text-xs font-bold bg-[#173a42] hover:bg-[#1f4d57] text-[#a7f3ea] flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" /> View Schema v4 SQL
                     </button>
                     <button
                       type="button"
@@ -887,11 +924,17 @@ export function ManagementDrawers() {
                         const res = importDatabaseJson(jsonBuffer);
                         setImportStatus(res.ok ? 'Database JSON imported successfully!' : `Error: ${res.error}`);
                       }}
-                      className="px-3 py-1.5 rounded text-xs font-bold bg-[#d4a24c] hover:bg-[#e5b660] text-[#0c1a27] flex items-center gap-1 cursor-pointer"
+                      className="px-3 py-1.5 rounded text-xs font-bold bg-[#d4a24c] hover:bg-[#e5b660] text-[#0c1a27] flex items-center gap-1 whitespace-nowrap cursor-pointer"
                     >
-                      <Upload className="w-3.5 h-3.5" /> Import JSON Database
+                      <Upload className="w-3.5 h-3.5" /> Import JSON
                     </button>
                   </div>
+                </div>
+
+                <div className="text-[11px] font-mono-num text-[#9ec7d8]">
+                  Story Layer Integrity: {storyValidation.ok ? 'PASS' : 'ERRORS'} · {storyValidation.summary.arcs} Arcs ·{' '}
+                  {storyValidation.summary.phases} Oda Phases · {storyValidation.summary.beats} Beats ·{' '}
+                  {storyValidation.summary.clues} Poneglyph Clues · {storyValidation.summary.routes} Sea Routes
                 </div>
 
                 {importStatus && (

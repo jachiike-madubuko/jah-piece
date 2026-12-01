@@ -4,6 +4,8 @@ import { TitleOverlay } from './components/TitleOverlay';
 import { GameHud } from './components/GameHud';
 import { CombatHud } from './components/CombatHud';
 import { ManagementDrawers } from './components/ManagementDrawers';
+import { CampaignDrawer } from './components/CampaignDrawer';
+import { StoryBeatModal } from './components/StoryBeatModal';
 import { PauseModal } from './components/PauseModal';
 import { useGameStore } from './game/store';
 import { inputController } from './game/input';
@@ -12,7 +14,7 @@ export default function App() {
   const phase = useGameStore((s) => s.phase);
   const startGame = useGameStore((s) => s.startGame);
 
-  // Attach unified input listeners + handle ?autostart=1 query param + global Esc/M/Tab shortcuts
+  // Attach unified input listeners + handle ?autostart=1 query param + global Esc/M/B/C/Tab shortcuts
   useEffect(() => {
     inputController.attach();
 
@@ -33,7 +35,9 @@ export default function App() {
 
       const st = useGameStore.getState();
       if (e.code === 'Escape') {
-        if (st.activePanel) {
+        if (st.activeStoryBeatModalId) {
+          st.closeStoryBeatModal();
+        } else if (st.activePanel) {
           st.setActivePanel(null);
         } else if (st.phase === 'playing') {
           st.setPhase('paused');
@@ -44,6 +48,8 @@ export default function App() {
         st.setActivePanel('map');
       } else if (e.code === 'KeyB' && st.phase === 'playing') {
         st.setActivePanel('build');
+      } else if (e.code === 'KeyC' && st.phase === 'playing' && !st.openWorldFight) {
+        st.setActivePanel('story');
       } else if (e.code === 'Tab' && st.phase === 'playing') {
         e.preventDefault();
         st.toggleTargetLock();
@@ -67,11 +73,13 @@ export default function App() {
       {/* Isolated full-bleed 3D WebGL Ocean World */}
       <OceanWorld />
 
-      {/* Title Screen -> Playing HUD -> Tactical Combat HUD -> Management Drawers -> Pause */}
+      {/* Title Screen -> Playing HUD -> Tactical Combat HUD -> Campaign & Management Drawers -> Story Scene -> Pause */}
       <TitleOverlay />
       <GameHud />
       <CombatHud />
       <ManagementDrawers />
+      <CampaignDrawer />
+      <StoryBeatModal />
       <PauseModal />
     </main>
   );

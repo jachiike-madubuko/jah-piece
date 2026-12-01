@@ -9,6 +9,7 @@ import powersJson from './powers.json';
 import questsJson from './quests.json';
 import bountiesJson from './bounties.json';
 import buildablesJson from './buildables.json';
+import storyJson from './story.json';
 import {
   BuildableBlueprint,
   BountyTierData,
@@ -22,21 +23,18 @@ import {
   PowerData,
   QuestData,
   ShipUpgradeData,
+  StoryDatabase,
   WeaponData,
   validateGameDatabase,
 } from './schema';
 
 /**
  * Default seed database compiled from the editable JSON files in /src/data/.
- * To add new islands, crew, powers, weapons, quests, or factions permanently,
- * edit the corresponding JSON file in /src/data/.
- *
- * To replace the seed data dynamically at runtime with an exported database JSON,
- * use `importGameDatabaseJson(jsonText)` or the in-game Data/Save panel.
+ * Version 2.0.0 includes the full Oda-Pattern Campaign & Story Layer (story.json).
  */
 export function createSeedDatabase(): GameDatabase {
   return structuredClone({
-    version: '1.0.0',
+    version: '2.0.0',
     seaRegionName: 'Suncrest Sea',
     islands: islandsJson as IslandData[],
     factions: factionsJson as FactionData[],
@@ -50,6 +48,7 @@ export function createSeedDatabase(): GameDatabase {
     bounties: bountiesJson as BountyTierData[],
     buildables: buildablesJson.buildables as BuildableBlueprint[],
     shipUpgrades: buildablesJson.shipUpgrades as ShipUpgradeData[],
+    story: storyJson as unknown as StoryDatabase,
   });
 }
 
@@ -64,7 +63,6 @@ export function importGameDatabaseJson(
     const parsed = JSON.parse(jsonString);
     const result = validateGameDatabase(parsed);
     if (!result.ok) return result;
-    // Backfill optional arrays if user omitted buildables/shipUpgrades in a custom export
     const seed = createSeedDatabase();
     return {
       ok: true,
@@ -73,6 +71,7 @@ export function importGameDatabaseJson(
         ...result.data,
         buildables: Array.isArray(result.data.buildables) ? result.data.buildables : seed.buildables,
         shipUpgrades: Array.isArray(result.data.shipUpgrades) ? result.data.shipUpgrades : seed.shipUpgrades,
+        story: result.data.story ?? seed.story,
       },
     };
   } catch (err) {

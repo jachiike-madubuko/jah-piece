@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1320" viewBox="0 0 2000 1320">
+<rect width="2000" height="1320" fill="#f7faff"/>
+<defs><marker id="arr" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="#2563eb"/></marker></defs>
+<text x="80" y="76" font-family="Arial" font-size="46" font-weight="800" fill="#0b1220">Story Layer + <tspan fill="#2563eb">Oda Loop</tspan></text>
+<text x="80" y="112" font-family="Arial" font-size="21" fill="#5b6b82">Saga sets goal. Arc runs Oda loop. Beats and questlines drive phases. Outcomes write save state.</text>
+<text x="80" y="150" font-family="Arial" font-size="18" font-weight="800" fill="#2563eb">STORY STACK</text>
+<text x="80" y="430" font-family="Arial" font-size="18" font-weight="800" fill="#2563eb">ODA ARC LOOP</text>
+<text x="80" y="920" font-family="Arial" font-size="18" font-weight="800" fill="#2563eb">SYSTEMS + SAVE</text>
+<rect x="80" y="180" width="300" height="118" rx="18" fill="white" stroke="#d7e3f8"/>
+<path d="M80 198 Q80 180 98 180 H362 Q380 180 380 198 V226 H80 Z" fill="#2563eb"/>
+<text x="100" y="211" font-family="Arial" font-size="23" font-weight="800" fill="white">Saga</text>
+<text x="100" y="262" font-family="Arial" font-size="17" fill="#334155">goal / enemy</text>
+<rect x="435" y="180" width="300" height="118" rx="18" fill="white" stroke="#d7e3f8"/>
+<path d="M435 198 Q435 180 453 180 H717 Q735 180 735 198 V226 H435 Z" fill="#2563eb"/>
+<text x="455" y="211" font-family="Arial" font-size="23" font-weight="800" fill="white">Arc</text>
+<text x="455" y="262" font-family="Arial" font-size="17" fill="#334155">island problem</text>
+<rect x="790" y="180" width="300" height="118" rx="18" fill="white" stroke="#d7e3f8"/>
+<path d="M790 198 Q790 180 808 180 H1072 Q1090 180 1090 198 V226 H790 Z" fill="#2563eb"/>
+<text x="810" y="211" font-family="Arial" font-size="23" font-weight="800" fill="white">Beat</text>
+<text x="810" y="262" font-family="Arial" font-size="17" fill="#334155">meet / choice / battle</text>
+<rect x="1145" y="180" width="300" height="118" rx="18" fill="white" stroke="#d7e3f8"/>
+<path d="M1145 198 Q1145 180 1163 180 H1427 Q1445 180 1445 198 V226 H1145 Z" fill="#2563eb"/>
+<text x="1165" y="211" font-family="Arial" font-size="23" font-weight="800" fill="white">Questline</text>
+<text x="1165" y="262" font-family="Arial" font-size="17" fill="#334155">main + side chains</text>
+<rect x="1500" y="180" width="300" height="118" rx="18" fill="white" stroke="#d7e3f8"/>
+<path d="M1500 198 Q1500 180 1518 180 H1782 Q1800 180 1800 198 V226 H1500 Z" fill="#2563eb"/>
+<text x="1520" y="211" font-family="Arial" font-size="23" font-weight="800" fill="white">Outcome</text>
+<text x="1520" y="262" font-family="Arial" font-size="17" fill="#334155">liberate / ally / escape</text>
+<line x1="380" y1="239" x2="435" y2="239" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<line x1="735" y1="239" x2="790" y2="239" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<line x1="1090" y1="239" x2="1145" y2="239" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<line x1="1445" y1="239" x2="1500" y2="239" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<rect x="80" y="470" width="255" height="104" rx="16" fill="white" stroke="#d7e3f8"/>
+<path d="M80 486 Q80 470 96 470 H319 Q335 470 335 486 V512 H80 Z" fill="#0ea5e9"/>
+<text x="96" y="498" font-family="Arial" font-size="19" font-weight="800" fill="white">1. Land</text>
+<text x="96" y="542" font-family="Arial" font-size="15" fill="#334155">arc starts</text>
+<rect x="377" y="470" width="255" height="104" rx="16" fill="white" stroke="#d7e3f8"/>
+<path d="M377 486 Q377 470 393 470 H616 Q632 470 632 486 V512 H377 Z" fill="#0ea5e9"/>
+<text x="393" y="498" font-family="Arial" font-size="19" font-weight="800" fill="white">2. Explore</text>
+<text x="393" y="542" font-family="Arial" font-size="15" fill="#334155">island rules</text>
+<rect x="674" y="470" width="255" height="104" rx="16" fill="white" stroke="#d7e3f8"/>
+<path d="M674 486 Q674 470 690 470 H913 Q929 470 929 486 V512 H674 Z" fill="#0ea5e9"/>
+<text x="690" y="498" font-family="Arial" font-size="19" font-weight="800" fill="white">3. Meet cast</text>
+<text x="690" y="542" font-family="Arial" font-size="15" fill="#334155">wound shown</text>
+<rect x="971" y="470" width="255" height="104" rx="16" fill="white" stroke="#d7e3f8"/>
+<path d="M971 486 Q971 470 987 470 H1210 Q1226 470 1226 486 V512 H971 Z" fill="#0ea5e9"/>
+<text x="987" y="498" font-family="Arial" font-size="19" font-weight="800" fill="white">4. Bond</text>
+<text x="987" y="542" font-family="Arial" font-size="15" fill="#334155">food / help / risk</text>
+<rect x="1268" y="470" width="255" height="104" rx="16" fill="white" stroke="#d7e3f8"/>
+<path d="M1268 486 Q1268 470 1284 470 H1507 Q1523 470 1523 486 V512 H1268 Z" fill="#0ea5e9"/>
+<text x="1284" y="498" font-family="Arial" font-size="19" font-weight="800" fill="white">5. Split</text>
+<text x="1284" y="542" font-family="Arial" font-size="15" fill="#334155">crew groups</text>
+<rect x="1565" y="470" width="255" height="104" rx="16" fill="white" stroke="#d7e3f8"/>
+<path d="M1565 486 Q1565 470 1581 470 H1804 Q1820 470 1820 486 V512 H1565 Z" fill="#0ea5e9"/>
+<text x="1581" y="498" font-family="Arial" font-size="19" font-weight="800" fill="white">6. First loss</text>
+<text x="1581" y="542" font-family="Arial" font-size="15" fill="#334155">rule learned</text>
+<rect x="80" y="640" width="255" height="104" rx="16" fill="white" stroke="#d7e3f8"/>
+<path d="M80 656 Q80 640 96 640 H319 Q335 640 335 656 V682 H80 Z" fill="#0ea5e9"/>
+<text x="96" y="668" font-family="Arial" font-size="19" font-weight="800" fill="white">7. Flashback</text>
+<text x="96" y="712" font-family="Arial" font-size="15" fill="#334155">dream / wound</text>
+<rect x="377" y="640" width="255" height="104" rx="16" fill="white" stroke="#d7e3f8"/>
+<path d="M377 656 Q377 640 393 640 H616 Q632 640 632 656 V682 H377 Z" fill="#0ea5e9"/>
+<text x="393" y="668" font-family="Arial" font-size="19" font-weight="800" fill="white">8. Regroup</text>
+<text x="393" y="712" font-family="Arial" font-size="15" fill="#334155">new truth</text>
+<rect x="674" y="640" width="255" height="104" rx="16" fill="white" stroke="#d7e3f8"/>
+<path d="M674 656 Q674 640 690 640 H913 Q929 640 929 656 V682 H674 Z" fill="#0ea5e9"/>
+<text x="690" y="668" font-family="Arial" font-size="19" font-weight="800" fill="white">9. Parallel fights</text>
+<text x="690" y="712" font-family="Arial" font-size="15" fill="#334155">role matches</text>
+<rect x="971" y="640" width="255" height="104" rx="16" fill="white" stroke="#d7e3f8"/>
+<path d="M971 656 Q971 640 987 640 H1210 Q1226 640 1226 656 V682 H971 Z" fill="#0ea5e9"/>
+<text x="987" y="668" font-family="Arial" font-size="19" font-weight="800" fill="white">10. Captain fight</text>
+<text x="987" y="712" font-family="Arial" font-size="15" fill="#334155">ideology clash</text>
+<rect x="1268" y="640" width="255" height="104" rx="16" fill="white" stroke="#d7e3f8"/>
+<path d="M1268 656 Q1268 640 1284 640 H1507 Q1523 640 1523 656 V682 H1268 Z" fill="#0ea5e9"/>
+<text x="1284" y="668" font-family="Arial" font-size="19" font-weight="800" fill="white">11. Feast</text>
+<text x="1284" y="712" font-family="Arial" font-size="15" fill="#334155">release</text>
+<rect x="1565" y="640" width="255" height="104" rx="16" fill="white" stroke="#d7e3f8"/>
+<path d="M1565 656 Q1565 640 1581 640 H1804 Q1820 640 1820 656 V682 H1565 Z" fill="#0ea5e9"/>
+<text x="1581" y="668" font-family="Arial" font-size="19" font-weight="800" fill="white">12. World reacts</text>
+<text x="1581" y="712" font-family="Arial" font-size="15" fill="#334155">bounty / factions</text>
+<line x1="335" y1="522" x2="377" y2="522" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<line x1="632" y1="522" x2="674" y2="522" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<line x1="929" y1="522" x2="971" y2="522" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<line x1="1226" y1="522" x2="1268" y2="522" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<line x1="1523" y1="522" x2="1565" y2="522" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<path d="M1692 574 V606 H207 V640" fill="none" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<line x1="335" y1="692" x2="377" y2="692" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<line x1="632" y1="692" x2="674" y2="692" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<line x1="929" y1="692" x2="971" y2="692" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<line x1="1226" y1="692" x2="1268" y2="692" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<line x1="1523" y1="692" x2="1565" y2="692" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<path d="M585 298 V470" fill="none" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<path d="M1295 298 V436 H1098 V470" fill="none" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<rect x="80" y="960" width="300" height="118" rx="18" fill="white" stroke="#d7e3f8"/>
+<path d="M80 978 Q80 960 98 960 H362 Q380 960 380 978 V1006 H80 Z" fill="#2563eb"/>
+<text x="100" y="991" font-family="Arial" font-size="22" font-weight="800" fill="white">Bonds + Recruit</text>
+<text x="100" y="1042" font-family="Arial" font-size="17" fill="#334155">wound + trust</text>
+<rect x="435" y="960" width="300" height="118" rx="18" fill="white" stroke="#d7e3f8"/>
+<path d="M435 978 Q435 960 453 960 H717 Q735 960 735 978 V1006 H435 Z" fill="#2563eb"/>
+<text x="455" y="991" font-family="Arial" font-size="22" font-weight="800" fill="white">Rival + Navy</text>
+<text x="455" y="1042" font-family="Arial" font-size="17" fill="#334155">pressure scales</text>
+<rect x="790" y="960" width="300" height="118" rx="18" fill="white" stroke="#d7e3f8"/>
+<path d="M790 978 Q790 960 808 960 H1072 Q1090 960 1090 978 V1006 H790 Z" fill="#2563eb"/>
+<text x="810" y="991" font-family="Arial" font-size="22" font-weight="800" fill="white">Routes + Clues</text>
+<text x="810" y="1042" font-family="Arial" font-size="17" fill="#334155">poneglyph gates</text>
+<rect x="1145" y="960" width="300" height="118" rx="18" fill="white" stroke="#d7e3f8"/>
+<path d="M1145 978 Q1145 960 1163 960 H1427 Q1445 960 1445 978 V1006 H1145 Z" fill="#2563eb"/>
+<text x="1165" y="991" font-family="Arial" font-size="22" font-weight="800" fill="white">Gates</text>
+<text x="1165" y="1042" font-family="Arial" font-size="17" fill="#334155">bounty / skill / ship</text>
+<rect x="1500" y="960" width="300" height="118" rx="18" fill="white" stroke="#d7e3f8"/>
+<path d="M1500 978 Q1500 960 1518 960 H1782 Q1800 960 1800 978 V1006 H1500 Z" fill="#2563eb"/>
+<text x="1520" y="991" font-family="Arial" font-size="22" font-weight="800" fill="white">Save State</text>
+<text x="1520" y="1042" font-family="Arial" font-size="17" fill="#334155">phase / rep / rivalry</text>
+<line x1="380" y1="1019" x2="435" y2="1019" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<line x1="735" y1="1019" x2="790" y2="1019" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<line x1="1090" y1="1019" x2="1145" y2="1019" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<line x1="1445" y1="1019" x2="1500" y2="1019" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<path d="M1692 744 V926 H1650 V960" fill="none" stroke="#2563eb" stroke-width="4" marker-end="url(#arr)"/>
+<path d="M1650 298 V890 H1650" fill="none" stroke="#2563eb" stroke-width="3" stroke-dasharray="8 7"/>
+<path d="M1650 1078 V1210 H585 V316" fill="none" stroke="#2563eb" stroke-width="4" stroke-dasharray="10 8" marker-end="url(#arr)"/>
+<text x="80" y="1270" font-family="Arial" font-size="19" fill="#64748b">Arc ends on departure. Save state feeds next arc.</text>
+</svg>

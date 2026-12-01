@@ -32,6 +32,15 @@ import {
   tickOpenWorldTimers,
   triggerOpenWorldDodge,
 } from './openWorldCombat';
+import {
+  advanceStoryBeat,
+  computeRecruitmentReadiness,
+  createInitialStorySaveState,
+  decipherPoneglyphClue,
+  evaluateRouteGate,
+  handleCombatStoryWriteback,
+  validateStoryReferences,
+} from './storyEngine';
 
 test('seed database loads 5 islands, 5 factions, 8 crew roles, and passes JSON export/import round-trip', () => {
   const db = createSeedDatabase();
@@ -402,4 +411,193 @@ test('J/K/L/I attack slot mapping, Team Combo scaling, AI ally combat/healing, l
     assert.equal(afterKo.activeCrewId, 'capt-rowan', 'KO of active fighter should auto-handoff to standing ally');
     assert.ok(afterKo.openWorldFight !== null, 'Team battle should continue while an ally still stands');
   }
+});
+
+test('v2 story database passes full polymorphic target & FK validation with 0 broken references', () => {
+  const db = createSeedDatabase();
+  const res = validateStoryReferences(db);
+  assert.equal(res.ok, true, `Expected 0 story validation errors, got: ${res.errors.join('; ')}`);
+  assert.equal(res.summary.sagas, 1);
+  assert.equal(res.summary.arcs, 3);
+  assert.ok(res.summary.phases >= 30);
+  assert.ok(res.summary.beats >= 15);
+  assert.equal(res.summary.clues, 3);
+  assert.equal(res.summary.routes, 4);
+
+  // Backward compatibility: importing a legacy v1 JSON without `story` backfills default campaign
+  const legacyPayload = JSON.stringify({ ...db, story: undefined });
+  const imported = importGameDatabaseJson(legacyPayload);
+  assert.equal(imported.ok, true);
+  if (imported.ok) {
+    assert.ok(imported.data.story && imported.data.story.arcs.length === 3);
+  }
+});
+
+test('Arc I Oda walkthrough enforces Crew Split, First-Loss weakness clue, Flashback wound resolution, combat write-back, 3-way resolution & Departure rule', () => {
+  const db = createSeedDatabase();
+  let story = createInitialStorySaveState(db);
+  const inv: Record<string, number> = {};
+  let unlocked = ['windward-cay', 'coralhaven-atoll'];
+  const cleared: string[] = [];
+
+  // Kaelen starts not_ready before wound & trust/respect
+  const beforeRec = computeRecruitmentReadiness('kaelen-voss', db, story);
+  assert.equal(beforeRec.readiness, 'not_ready');
+  assert.equal(beforeRec.woundResolved, false);
+
+  // Beat 1: Landfall
+  const b1 = advanceStoryBeat({
+    db, story, beatId: 'beat-wc-land', choiceId: 'ch-wc-land-tavern',
+    bounty: 1500000, unlockedIslands: unlocked, clearedEncounters: cleared, inventory: inv,
+  });
+  assert.equal(b1.ok, true);
+  story = b1.story;
+
+  // Beat 2: Learn Moral Wound & Align Dream
+  const b2 = advanceStoryBeat({
+    db, story, beatId: 'beat-wc-meet-wound', choiceId: 'ch-wc-vow',
+    bounty: 1500000, unlockedIslands: unlocked, clearedEncounters: cleared, inventory: inv,
+  });
+  assert.equal(b2.ok, true);
+  story = b2.story;
+  assert.equal(story.recruitmentStates['kaelen-voss'].dreamAligned, true);
+
+  // Beat 3: First-Loss Setback via combat defeat write-back unlocks weakness flag!
+  const lossRes = handleCombatStoryWriteback({
+    db, story, encounterId: 'enc-windward-skirmish', outcome: 'lost',
+    bounty: 1500000, unlockedIslands: unlocked, clearedEncounters: cleared, inventory: inv,
+  });
+  assert.equal(lossRes.ok, true);
+  story = lossRes.story;
+  assert.equal(story.worldFlags.wc_marrow_weakness_known, true, 'First loss must expose villain weakness');
+  assert.equal(story.beatStates['beat-wc-flashback'].status, 'available');
+
+  // Beat 4: Flashback resolves Kaelen's Wound -> recruitment readiness becomes 'ready'!
+  const b4 = advanceStoryBeat({
+    db, story, beatId: 'beat-wc-flashback', choiceId: 'ch-wc-walk',
+    bounty: 1500000, unlockedIslands: unlocked, clearedEncounters: cleared, inventory: inv,
+  });
+  assert.equal(b4.ok, true);
+  story = b4.story;
+  const afterRec = computeRecruitmentReadiness('kaelen-voss', db, story);
+  assert.equal(afterRec.woundResolved, true);
+  assert.equal(afterRec.readiness, 'ready', 'Resolving wound + trust/respect must flip Kaelen readiness to ready');
+
+  // Beat 5: Captain Fight completes automatically via atomic combat victory write-back!
+  const winRes = handleCombatStoryWriteback({
+    db, story, encounterId: 'enc-windward-skirmish', outcome: 'won',
+    bounty: 1500000, unlockedIslands: unlocked, clearedEncounters: ['enc-windward-skirmish'], inventory: inv,
+  });
+  assert.equal(winRes.ok, true);
+  story = winRes.story;
+  assert.equal(story.beatStates['beat-wc-captain-fight'].status, 'completed');
+  assert.equal(story.beatStates['beat-wc-resolution'].status, 'available');
+
+  // Compare branching Resolution choices: Liberate vs Occupy produce distinct control, bounty, and fear!
+  const liberateBranch = advanceStoryBeat({
+    db, story, beatId: 'beat-wc-resolution', choiceId: 'ch-wc-liberate',
+    bounty: 1500000, unlockedIslands: unlocked, clearedEncounters: ['enc-windward-skirmish'], inventory: inv,
+  });
+  const occupyBranch = advanceStoryBeat({
+    db, story, beatId: 'beat-wc-resolution', choiceId: 'ch-wc-occupy',
+    bounty: 1500000, unlockedIslands: unlocked, clearedEncounters: ['enc-windward-skirmish'], inventory: inv,
+  });
+  assert.equal(liberateBranch.islandControlChanges[0]?.control, 'allied');
+  assert.equal(occupyBranch.islandControlChanges[0]?.control, 'pirate-held');
+  assert.ok(occupyBranch.bountyDelta > liberateBranch.bountyDelta);
+  assert.ok(occupyBranch.story.relationships['kaelen-voss'].fear > liberateBranch.story.relationships['kaelen-voss'].fear);
+
+  // Oda Departure Rule: after Resolution + Feast, arc is 'resolved' (NOT 'departed') until Departure completes
+  story = liberateBranch.story;
+  assert.equal(story.islandStoryStates['windward-cay'].status, 'resolved');
+  const b7 = advanceStoryBeat({
+    db, story, beatId: 'beat-wc-feast-react', choiceId: 'ch-wc-toast',
+    bounty: 1900000, unlockedIslands: unlocked, clearedEncounters: ['enc-windward-skirmish'], inventory: inv,
+  });
+  story = b7.story;
+  assert.equal(story.islandStoryStates['windward-cay'].status, 'resolved');
+  assert.ok(story.discoveredClues.includes('clue-windward-rubbing'));
+  assert.equal(evaluateRouteGate('route-windward-saltspire', db, story).canTraverse, false);
+
+  // Beat 8: Departure marks Arc I 'departed', unlocks East Levy Strait & activates Arc II!
+  const b8 = advanceStoryBeat({
+    db, story, beatId: 'beat-wc-departure', choiceId: 'ch-wc-depart',
+    bounty: 1900000, unlockedIslands: unlocked, clearedEncounters: ['enc-windward-skirmish'], inventory: inv,
+  });
+  story = b8.story;
+  unlocked = [...unlocked, ...b8.unlockIslands];
+  assert.equal(story.islandStoryStates['windward-cay'].status, 'departed');
+  assert.equal(story.activeArcId, 'arc-saltspire-ashes');
+  assert.equal(evaluateRouteGate('route-windward-saltspire', db, story).canTraverse, true);
+  assert.equal(story.beatStates['beat-ss-land'].status, 'available');
+});
+
+test('Poneglyph clue deciphering enforces reader crew role/power and unlocks the gated Bastion Shoal Sea Route', () => {
+  const db = createSeedDatabase();
+  let story = createInitialStorySaveState(db);
+
+  // Simulate having discovered the Saltspire Tide-Cipher Poneglyph
+  story = {
+    ...story,
+    discoveredClues: ['clue-saltspire-cipher'],
+  };
+
+  // Bastion route is gated initially
+  assert.equal(evaluateRouteGate('route-saltspire-bastion', db, story).canTraverse, false);
+
+  // Without a Navigator or Horizon Sight recruited, deciphering must fail cleanly
+  const failRes = decipherPoneglyphClue({
+    clueId: 'clue-saltspire-cipher',
+    db,
+    story,
+    bounty: 2500000,
+    unlockedIslands: ['windward-cay', 'saltspire-outpost'],
+    clearedEncounters: [],
+  });
+  assert.equal(failRes.ok, false);
+  assert.equal(evaluateRouteGate('route-saltspire-bastion', db, failRes.story).canTraverse, false);
+
+  // Recruit Mira Solis (navigator) -> deciphering succeeds and unlocks Hidden Tide-Cipher Channel!
+  const dbWithMira = {
+    ...db,
+    crew: db.crew.map((c) => (c.id === 'mira-solis' ? { ...c, recruited: true } : c)),
+  };
+  const passRes = decipherPoneglyphClue({
+    clueId: 'clue-saltspire-cipher',
+    db: dbWithMira,
+    story,
+    bounty: 2500000,
+    unlockedIslands: ['windward-cay', 'saltspire-outpost'],
+    clearedEncounters: [],
+  });
+  assert.equal(passRes.ok, true);
+  assert.equal(passRes.unlockedRouteId, 'route-saltspire-bastion');
+  assert.equal(passRes.unlockedIslandId, 'bastion-shoal');
+  assert.equal(evaluateRouteGate('route-saltspire-bastion', dbWithMira, passRes.story).canTraverse, true);
+});
+
+test('Rival crew rivalry memory persists wins/losses and store completes campaign beats end-to-end', () => {
+  const db = createSeedDatabase();
+  const story = createInitialStorySaveState(db);
+  const initialScore = story.rivalryStates['rival-crimson-wake'].rivalryScore;
+
+  const afterWin = handleCombatStoryWriteback({
+    db,
+    story,
+    encounterId: 'enc-cinderwake-raiders',
+    outcome: 'won',
+    bounty: 2000000,
+    unlockedIslands: ['windward-cay', 'cinderwake-reef'],
+    clearedEncounters: ['enc-cinderwake-raiders'],
+    inventory: {},
+  });
+  assert.equal(afterWin.story.rivalryStates['rival-crimson-wake'].wins, 1);
+  assert.ok(afterWin.story.rivalryStates['rival-crimson-wake'].rivalryScore > initialScore);
+
+  // Store integration check
+  useGameStore.getState().resetNewVoyage();
+  const ok = useGameStore.getState().completeStoryBeat('beat-wc-land', 'ch-wc-land-tavern');
+  assert.equal(ok, true);
+  assert.equal(useGameStore.getState().story.beatStates['beat-wc-land'].status, 'completed');
+  assert.equal(useGameStore.getState().story.beatStates['beat-wc-meet-wound'].status, 'available');
 });

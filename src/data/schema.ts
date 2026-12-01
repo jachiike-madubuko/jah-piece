@@ -329,6 +329,436 @@ export interface ShipUpgradeData {
   cost: Array<{ itemId: string; qty: number }>;
 }
 
+export type OdaPhaseKind =
+  | 'land'
+  | 'explore'
+  | 'meet_core_cast'
+  | 'learn_wound'
+  | 'bond'
+  | 'villain_targets_crew'
+  | 'crew_split'
+  | 'first_loss'
+  | 'flashback'
+  | 'regroup'
+  | 'parallel_fights'
+  | 'captain_fight'
+  | 'resolution'
+  | 'feast'
+  | 'world_reaction'
+  | 'departure';
+
+export type StoryTargetKind =
+  | 'island'
+  | 'faction'
+  | 'character'
+  | 'encounter'
+  | 'quest'
+  | 'power'
+  | 'item'
+  | 'sea_route'
+  | 'poneglyph_clue'
+  | 'arc'
+  | 'beat'
+  | 'flag'
+  | 'rival_crew'
+  | 'ship_upgrade';
+
+export type StoryConditionKind =
+  | 'beat_done'
+  | 'flag_set'
+  | 'crew_recruited'
+  | 'encounter_cleared'
+  | 'island_visited'
+  | 'bounty_min'
+  | 'clue_deciphered'
+  | 'wound_resolved'
+  | 'relationship_min'
+  | 'arc_outcome';
+
+export interface BeatCondition {
+  id: string;
+  kind: StoryConditionKind;
+  targetKind: StoryTargetKind;
+  targetId: string;
+  minValue?: number;
+  label: string;
+}
+
+export type StoryEffectKind =
+  | 'set_flag'
+  | 'relationship_delta'
+  | 'reputation_delta'
+  | 'bounty_delta'
+  | 'gold_delta'
+  | 'unlock_route'
+  | 'unlock_island'
+  | 'island_control'
+  | 'start_quest'
+  | 'start_questline'
+  | 'spawn_encounter'
+  | 'arc_outcome'
+  | 'resolve_wound'
+  | 'align_dream'
+  | 'payoff_foreshadow'
+  | 'grant_clue'
+  | 'rivalry_delta';
+
+export interface BeatEffect {
+  id: string;
+  kind: StoryEffectKind;
+  targetKind: StoryTargetKind;
+  targetId: string;
+  value?: number;
+  stringValue?: string;
+  axis?: 'trust' | 'respect' | 'loyalty' | 'rivalry' | 'fear';
+  label: string;
+}
+
+export interface StoryTargetKindEntry {
+  kind: StoryTargetKind;
+  tableName: string;
+  description: string;
+}
+
+export interface StorySagaData {
+  id: string;
+  title: string;
+  subtitle: string;
+  goalKind: 'form_crew' | 'liberate_region' | 'find_poneglyph' | 'confront_emperor';
+  primaryEnemyFactionId: string;
+  primaryEnemyName: string;
+  destinationIslandId: string;
+  theme: string;
+  summary: string;
+}
+
+export interface ArcPhaseData {
+  id: string;
+  arcId: string;
+  phaseKind: OdaPhaseKind;
+  order: number;
+  title: string;
+  summary: string;
+  required: boolean;
+}
+
+export interface StoryChoiceData {
+  id: string;
+  label: string;
+  tagline: string;
+  consequenceSummary: string;
+  tone: 'liberate' | 'ally' | 'occupy' | 'bold' | 'tactical';
+  requiredCrewRole?: CrewRole;
+  requiredPowerId?: string;
+  requiredItemId?: string;
+  effects: BeatEffect[];
+}
+
+export interface StoryBeatData {
+  id: string;
+  arcId: string;
+  phaseId: string;
+  phaseKind: OdaPhaseKind;
+  order: number;
+  title: string;
+  speaker: string;
+  speakerRole: string;
+  locationIslandId: string;
+  narrative: string;
+  subtext?: string;
+  encounterId?: string;
+  allowFirstLossAdvance?: boolean;
+  firstLossFlagId?: string;
+  firstLossClueNote?: string;
+  woundId?: string;
+  crewSplitGroupIds?: string[];
+  matchupIds?: string[];
+  conditions: BeatCondition[];
+  effects: BeatEffect[];
+  choices: StoryChoiceData[];
+}
+
+export interface ArcAntagonistData {
+  id: string;
+  arcId: string;
+  name: string;
+  epithet: string;
+  factionId: string;
+  rank: 'arc_boss' | 'lieutenant' | 'enforcer' | 'rival_captain';
+  ideology: string;
+  weaknessHint: string;
+  encounterId?: string;
+}
+
+export interface ArcFightMatchupData {
+  id: string;
+  arcId: string;
+  crewCharacterId: string;
+  crewRole: CrewRole;
+  antagonistId: string;
+  arenaLabel: string;
+  themeNote: string;
+  fightKind: 'parallel' | 'captain_duel';
+}
+
+export interface CrewSplitGroupData {
+  id: string;
+  arcId: string;
+  name: string;
+  objective: string;
+  assignedCrewIds: string[];
+  locationLabel: string;
+}
+
+export interface CharacterWoundData {
+  id: string;
+  characterId: string;
+  arcId: string;
+  title: string;
+  originSummary: string;
+  flashbackQuote: string;
+  resolutionConditionLabel: string;
+}
+
+export interface DreamThreadData {
+  id: string;
+  characterId: string;
+  title: string;
+  dreamSummary: string;
+  horizonMilestone: string;
+}
+
+export interface ForeshadowThreadData {
+  id: string;
+  sagaId: string;
+  plantedInArcId: string;
+  payoffInArcId: string;
+  title: string;
+  clueText: string;
+  payoffText: string;
+  payoffFlagId: string;
+}
+
+export interface WorldReactionEventData {
+  id: string;
+  arcId: string;
+  characterId: string;
+  headline: string;
+  paperEdition: string;
+  bountyAfter: number;
+  reactionSummary: string;
+}
+
+export interface OffscreenEventData {
+  id: string;
+  sagaId: string;
+  triggerAfterArcId?: string;
+  triggerFlagId?: string;
+  factionId: string;
+  headline: string;
+  summary: string;
+}
+
+export interface RecruitmentStepData {
+  id: string;
+  order: number;
+  label: string;
+  beatId?: string;
+  flagId?: string;
+}
+
+export interface RecruitmentArcData {
+  id: string;
+  characterId: string;
+  arcId: string;
+  requiredTrust: number;
+  requiredRespect: number;
+  woundId: string;
+  dreamId: string;
+  captainHookQuote: string;
+  steps: RecruitmentStepData[];
+}
+
+export interface RivalCrewData {
+  id: string;
+  name: string;
+  captainName: string;
+  factionId: string;
+  homeIslandId: string;
+  shipName: string;
+  bounty: number;
+  goal: string;
+  encounterIds: string[];
+  members: Array<{ name: string; role: string; epithet: string }>;
+}
+
+export interface SeaRouteData {
+  id: string;
+  name: string;
+  fromIslandId: string;
+  toIslandId: string;
+  hazardLevel: number;
+  defaultUnlocked: boolean;
+  description: string;
+}
+
+export interface RouteGateData {
+  id: string;
+  routeId: string;
+  label: string;
+  requiredClueId?: string;
+  requiredArcId?: string;
+  requiredFlagId?: string;
+  requiredCrewRole?: CrewRole;
+  unlockHint: string;
+}
+
+export interface PoneglyphClueData {
+  id: string;
+  title: string;
+  islandId: string;
+  arcId: string;
+  inscription: string;
+  decipheredMeaning: string;
+  requiredCrewRole?: CrewRole;
+  requiredPowerId?: string;
+  requiredFlagId?: string;
+  unlocksRouteId?: string;
+}
+
+export interface ArcOutcomeData {
+  id: string;
+  arcId: string;
+  kind: 'liberated' | 'allied' | 'occupied' | 'escaped';
+  title: string;
+  summary: string;
+  islandId: string;
+  resultingControl: IslandControlState;
+  bountyCharacterId: string;
+  bountyDelta: number;
+}
+
+export interface QuestlineData {
+  id: string;
+  arcId: string;
+  title: string;
+  summary: string;
+  questIds: string[];
+}
+
+export interface StoryArcData {
+  id: string;
+  sagaId: string;
+  order: number;
+  title: string;
+  subtitle: string;
+  primaryIslandId: string;
+  islandIds: string[];
+  resolutionKind: 'liberation' | 'rescue' | 'alliance' | 'escape';
+  moralWound: string;
+  villainIdeology: string;
+  startsOnLanding: boolean;
+  endsOnDeparture: boolean;
+  requiresCrewSplit: boolean;
+  requiresFirstLoss: boolean;
+  requiresFeast: boolean;
+  unlockRequiresArcId?: string;
+  unlockRequiresRouteId?: string;
+}
+
+export interface StoryDatabase {
+  schemaVersion: string;
+  targetKinds: StoryTargetKindEntry[];
+  sagas: StorySagaData[];
+  arcs: StoryArcData[];
+  phases: ArcPhaseData[];
+  beats: StoryBeatData[];
+  questlines: QuestlineData[];
+  antagonists: ArcAntagonistData[];
+  fightMatchups: ArcFightMatchupData[];
+  crewSplitGroups: CrewSplitGroupData[];
+  wounds: CharacterWoundData[];
+  dreams: DreamThreadData[];
+  foreshadowThreads: ForeshadowThreadData[];
+  worldReactions: WorldReactionEventData[];
+  offscreenEvents: OffscreenEventData[];
+  recruitmentArcs: RecruitmentArcData[];
+  rivalCrews: RivalCrewData[];
+  seaRoutes: SeaRouteData[];
+  routeGates: RouteGateData[];
+  poneglyphClues: PoneglyphClueData[];
+  arcOutcomes: ArcOutcomeData[];
+}
+
+// ---------- SAVE / RUNTIME STORY STATE (Separated from static StoryDatabase) ----------
+
+export type BeatRuntimeStatus = 'locked' | 'available' | 'completed';
+export type RecruitmentJoinState = 'met' | 'traveling' | 'unofficial' | 'official' | 'refused' | 'departed';
+
+export interface SaveBeatState {
+  status: BeatRuntimeStatus;
+  chosenChoiceId?: string;
+  completedAt?: string;
+}
+
+export interface SaveIslandStoryState {
+  arcId: string;
+  currentPhaseId: string;
+  status: 'locked' | 'active' | 'resolved' | 'departed';
+  outcomeId?: string;
+}
+
+export interface SaveRelationshipState {
+  characterId: string;
+  trust: number; // 0..100
+  respect: number; // 0..100
+  loyalty: number; // 0..100
+  rivalry: number; // 0..100
+  fear: number; // 0..100
+}
+
+export interface SaveRecruitmentState {
+  characterId: string;
+  joinState: RecruitmentJoinState;
+  woundResolved: boolean;
+  dreamAligned: boolean;
+  captainChoiceMade: boolean;
+}
+
+export interface SaveRivalryState {
+  rivalCrewId: string;
+  rivalryScore: number; // 0..100
+  wins: number;
+  losses: number;
+  status: 'unmet' | 'skirmished' | 'bitter_rivals' | 'truce' | 'defeated';
+}
+
+export interface StoryEventLogEntry {
+  id: string;
+  timestamp: string;
+  kind: 'beat' | 'choice' | 'combat' | 'wound' | 'recruitment' | 'poneglyph' | 'world_news' | 'route';
+  title: string;
+  detail: string;
+  arcId?: string;
+}
+
+export interface StorySaveState {
+  activeSagaId: string;
+  activeArcId: string;
+  beatStates: Record<string, SaveBeatState>;
+  questlineStates: Record<string, 'locked' | 'active' | 'completed'>;
+  islandStoryStates: Record<string, SaveIslandStoryState>;
+  relationships: Record<string, SaveRelationshipState>;
+  recruitmentStates: Record<string, SaveRecruitmentState>;
+  rivalryStates: Record<string, SaveRivalryState>;
+  arcOutcomes: Record<string, string>; // arcId -> outcomeId
+  worldFlags: Record<string, boolean | string | number>;
+  discoveredClues: string[];
+  decipheredClues: string[];
+  unlockedRoutes: string[];
+  eventLog: StoryEventLogEntry[];
+}
+
 export interface GameDatabase {
   version: string;
   seaRegionName: string;
@@ -344,6 +774,7 @@ export interface GameDatabase {
   bounties: BountyTierData[];
   buildables: BuildableBlueprint[];
   shipUpgrades: ShipUpgradeData[];
+  story?: StoryDatabase;
 }
 
 export function validateGameDatabase(raw: unknown): { ok: true; data: GameDatabase } | { ok: false; error: string } {

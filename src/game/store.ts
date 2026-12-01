@@ -7,6 +7,7 @@ import {
   GameDatabase,
   IslandControlState,
   IslandData,
+  StorySaveState,
   WeatherState,
 } from '../data/schema';
 import { createSeedDatabase, exportGameDatabaseJson, importGameDatabaseJson } from '../data/database';
@@ -42,6 +43,13 @@ import {
   tickOpenWorldTimers,
   triggerOpenWorldDodge,
 } from './openWorldCombat';
+import {
+  advanceStoryBeat,
+  createInitialStorySaveState,
+  decipherPoneglyphClue,
+  handleCombatStoryWriteback,
+  syncStoryAvailability,
+} from './storyEngine';
 
 export const SAVE_STORAGE_KEY = 'azure_horizon_pirate_rpg_save_v1';
 
@@ -50,6 +58,7 @@ export type CombatMode = 'open-world' | 'turn-based';
 
 export type ActivePanel =
   | null
+  | 'story'
   | 'crew'
   | 'inventory'
   | 'craft'
@@ -136,6 +145,7 @@ export interface PersistedSaveData {
   isSailing: boolean;
   combatMode?: CombatMode;
   activeCrewId?: string;
+  story?: StorySaveState;
 }
 
 export interface GameStoreState {
@@ -185,6 +195,10 @@ export interface GameStoreState {
   combat: CombatState | null;
   openWorldFight: OpenWorldFightState | null;
   lastOutcome: 'victory' | 'defeat' | null;
+
+  // Version 2 Story & Oda Campaign Runtime Save State
+  story: StorySaveState;
+  activeStoryBeatModalId: string | null;
 
   // Notifications
   toasts: ToastMessage[];
@@ -276,6 +290,15 @@ export interface GameStoreState {
   toggleTimePaused: () => void;
   debugAdjustBounty: (delta: number) => void;
   debugGrantMaterials: () => void;
+
+  // Version 2 Story & Campaign Actions
+  openStoryBeatModal: (beatId: string) => void;
+  closeStoryBeatModal: () => void;
+  setActiveCampaignArc: (arcId: string) => void;
+  completeStoryBeat: (beatId: string, choiceId?: string) => boolean;
+  decipherPoneglyph: (clueId: string) => boolean;
+  launchStoryBeatEncounter: (beatId: string) => void;
+  applyStoryCombatOutcome: (encounterId: string, outcome: 'won' | 'lost') => void;
 
   // Save / Load / JSON Database Import-Export
   saveGame: () => boolean;
@@ -380,6 +403,7 @@ function placeCompanionsNearPlayer(db: GameDatabase, activeCrewId: string) {
 }
 
 let toastSeq = 1;
+const INITIAL_SEED_DB = createSeedDatabase();
 
 export const useGameStore = create<GameStoreState>((set, get) => ({
   phase: 'title',
@@ -388,7 +412,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   muted: false,
   hasSave: hasSavedStorage(),
 
-  db: createSeedDatabase(),
+  db: INITIAL_SEED_DB,
 
   gold: 180,
   bounty: 1500000,
@@ -423,6 +447,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   combat: null,
   openWorldFight: null,
   lastOutcome: null,
+  story: createInitialStorySaveState(INITIAL_SEED_DB),
+  activeStoryBeatModalId: null,
   toasts: [],
 
   startGame: (silent = false) => {
@@ -941,9 +967,62 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       lungeTimer: 0,
     };
 
+    const curRel = state.story.relationships[crewId] ?? {
+      characterId: crewId,
+      trust: 25,
+      respect: 25,
+      loyalty: member.loyalty,
+      rivalry: 5,
+      fear: 0,
+    };
+    const curRec = state.story.recruitmentStates[crewId] ?? {
+      characterId: crewId,
+      joinState: 'met' as const,
+      woundResolved: false,
+      dreamAligned: false,
+      captainChoiceMade: false,
+    };
+    const nextStory = syncStoryAvailability({
+      db: nextDb,
+      bounty: state.bounty,
+      unlockedIslands: state.unlockedIslands,
+      clearedEncounters: state.clearedEncounters,
+      story: {
+        ...state.story,
+        relationships: {
+          ...state.story.relationships,
+          [crewId]: {
+            ...curRel,
+            trust: Math.min(100, curRel.trust + 12),
+            respect: Math.min(100, curRel.respect + 10),
+            loyalty: Math.min(100, curRel.loyalty + 8),
+          },
+        },
+        recruitmentStates: {
+          ...state.story.recruitmentStates,
+          [crewId]: {
+            ...curRec,
+            joinState: 'official',
+            captainChoiceMade: true,
+          },
+        },
+        eventLog: [
+          {
+            id: `slog-rec-${Date.now()}`,
+            timestamp: new Date().toISOString(),
+            kind: 'recruitment' as const,
+            title: `Crew Joined: ${member.name}`,
+            detail: `${member.name} (${member.role}) officially joined the Dawnbreaker crew.`,
+          },
+          ...state.story.eventLog,
+        ].slice(0, 60),
+      },
+    });
+
     set({
       gold: state.gold - member.recruitCostGold,
       db: nextDb,
+      story: nextStory,
       companionStatuses: {
         ...state.companionStatuses,
         [crewId]: state.isSailing ? 'deck' : 'roam',
@@ -986,9 +1065,25 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       };
     });
 
+    const curRel = state.story.relationships[crewId];
+    const nextStory = curRel
+      ? {
+          ...state.story,
+          relationships: {
+            ...state.story.relationships,
+            [crewId]: {
+              ...curRel,
+              trust: Math.min(100, curRel.trust + 4),
+              loyalty: Math.min(100, curRel.loyalty + loyaltyGain),
+            },
+          },
+        }
+      : state.story;
+
     set({
       inventory: { ...state.inventory, [foodItemId]: qty - 1 },
       db: { ...state.db, crew: nextCrew },
+      story: nextStory,
     });
     soundFx.playCook();
     state.pushToast(`Shared ${item.name}: +${healAmt} HP & +${loyaltyGain} Loyalty!`, 'teal');
@@ -1562,6 +1657,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         if (encounter.victoryControlShift) {
           state.changeIslandControl(encounter.islandId, encounter.victoryControlShift, 'Garrison Defeated');
         }
+        get().applyStoryCombatOutcome(encounter.id, 'won');
       }
       return;
     }
@@ -1706,6 +1802,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         if (encounter.victoryControlShift) {
           state.changeIslandControl(encounter.islandId, encounter.victoryControlShift, 'Garrison Defeated');
         }
+        get().applyStoryCombatOutcome(encounter.id, 'won');
       }
       return;
     }
@@ -1921,6 +2018,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         const captain = recoveredCrew.find((c) => c.role === 'captain') ?? recoveredCrew[0];
         const nextDb = { ...state.db, crew: recoveredCrew };
         placeCompanionsNearPlayer(nextDb, captain.id);
+        const failedEncounterId = fight.encounterId;
         set({
           openWorldFight: null,
           lockedTargetId: null,
@@ -1931,6 +2029,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           db: nextDb,
         });
         state.pushToast('Entire squad defeated! Crew regrouped at Windward Cay harbor.', 'crimson');
+        get().applyStoryCombatOutcome(failedEncounterId, 'lost');
         return;
       }
     }
@@ -1991,6 +2090,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         if (encounter.victoryControlShift) {
           state.changeIslandControl(encounter.islandId, encounter.victoryControlShift, 'Garrison Defeated');
         }
+        get().applyStoryCombatOutcome(encounter.id, 'won');
       }
       return;
     }
@@ -2172,6 +2272,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       if (encounter.victoryControlShift) {
         state.changeIslandControl(encounter.islandId, encounter.victoryControlShift, 'Garrison Defeated');
       }
+      get().applyStoryCombatOutcome(encounter.id, 'won');
     } else {
       // Defeat -> recover at Windward Cay dock with partial hull & HP recovery
       const starter = state.db.islands[0];
@@ -2184,6 +2285,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           ? { ...c, stats: { ...c.stats, hp: Math.round(c.stats.maxHp * 0.75), stamina: c.stats.maxStamina } }
           : c,
       );
+      const lostEncounterId = combat.encounterId;
       set({
         phase: 'playing',
         combat: null,
@@ -2192,6 +2294,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         db: { ...state.db, crew: nextCrew },
       });
       state.pushToast('Crew regrouped at Windward Cay harbor to recover.', 'crimson');
+      get().applyStoryCombatOutcome(lostEncounterId, 'lost');
     }
   },
 
@@ -2220,6 +2323,132 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       },
     })),
 
+  openStoryBeatModal: (beatId) => set({ activeStoryBeatModalId: beatId }),
+
+  closeStoryBeatModal: () => set({ activeStoryBeatModalId: null }),
+
+  setActiveCampaignArc: (arcId) =>
+    set((s) => ({
+      story: { ...s.story, activeArcId: arcId },
+    })),
+
+  completeStoryBeat: (beatId, choiceId) => {
+    const state = get();
+    const res = advanceStoryBeat({
+      db: state.db,
+      story: state.story,
+      beatId,
+      choiceId,
+      bounty: state.bounty,
+      unlockedIslands: state.unlockedIslands,
+      clearedEncounters: state.clearedEncounters,
+      inventory: state.inventory,
+    });
+
+    if (!res.ok) {
+      state.pushToast(res.toastText, 'crimson');
+      return false;
+    }
+
+    let nextFactions = state.db.factions;
+    if (res.factionRepDeltas.length > 0) {
+      nextFactions = state.db.factions.map((f) => {
+        const delta = res.factionRepDeltas
+          .filter((d) => d.factionId === f.id)
+          .reduce((sum, d) => sum + d.delta, 0);
+        if (delta === 0) return f;
+        return { ...f, standing: Math.max(-100, Math.min(100, f.standing + delta)) };
+      });
+    }
+
+    const nextUnlockedIslands = Array.from(
+      new Set([...state.unlockedIslands, ...res.unlockIslands]),
+    );
+
+    set({
+      story: res.story,
+      gold: state.gold + res.goldDelta,
+      bounty: Math.max(0, state.bounty + res.bountyDelta),
+      unlockedIslands: nextUnlockedIslands,
+      db: { ...state.db, factions: nextFactions },
+      activeStoryBeatModalId: null,
+    });
+
+    for (const change of res.islandControlChanges) {
+      get().changeIslandControl(change.islandId, change.control, change.reason);
+    }
+
+    soundFx.playVictory();
+    state.pushToast(res.toastText, 'gold');
+    return true;
+  },
+
+  decipherPoneglyph: (clueId) => {
+    const state = get();
+    const res = decipherPoneglyphClue({
+      clueId,
+      db: state.db,
+      story: state.story,
+      bounty: state.bounty,
+      unlockedIslands: state.unlockedIslands,
+      clearedEncounters: state.clearedEncounters,
+    });
+    if (!res.ok) {
+      state.pushToast(res.toastText, 'crimson');
+      return false;
+    }
+
+    const nextUnlocked =
+      res.unlockedIslandId && !state.unlockedIslands.includes(res.unlockedIslandId)
+        ? [...state.unlockedIslands, res.unlockedIslandId]
+        : state.unlockedIslands;
+
+    set({
+      story: res.story,
+      unlockedIslands: nextUnlocked,
+    });
+    soundFx.playVictory();
+    state.pushToast(res.toastText, 'teal');
+    return true;
+  },
+
+  launchStoryBeatEncounter: (beatId) => {
+    const state = get();
+    const beat = state.db.story?.beats.find((b) => b.id === beatId);
+    if (!beat || !beat.encounterId) return;
+    set({ activeStoryBeatModalId: null, activePanel: null });
+    state.startCombatEncounter(beat.encounterId);
+  },
+
+  applyStoryCombatOutcome: (encounterId, outcome) => {
+    const state = get();
+    const res = handleCombatStoryWriteback({
+      db: state.db,
+      story: state.story,
+      encounterId,
+      outcome,
+      bounty: state.bounty,
+      unlockedIslands: state.unlockedIslands,
+      clearedEncounters: state.clearedEncounters,
+      inventory: state.inventory,
+    });
+
+    if (!res.ok) return;
+
+    const nextUnlockedIslands = Array.from(
+      new Set([...state.unlockedIslands, ...res.unlockIslands]),
+    );
+    set({
+      story: res.story,
+      gold: state.gold + res.goldDelta,
+      bounty: Math.max(0, state.bounty + res.bountyDelta),
+      unlockedIslands: nextUnlockedIslands,
+    });
+    if (res.toastText) {
+      state.pushToast(res.toastText, outcome === 'won' ? 'gold' : 'teal');
+    }
+  },
+
   saveGame: () => {
     const state = get();
     const payload: PersistedSaveData = {
@@ -2244,12 +2473,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       isSailing: state.isSailing,
       combatMode: state.combatMode,
       activeCrewId: state.activeCrewId,
+      story: state.story,
     };
     try {
       window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(payload));
       set({ hasSave: true });
       soundFx.playGather();
-      state.pushToast('Voyage saved to localStorage!', 'teal');
+      state.pushToast('Voyage & Campaign saved to localStorage!', 'teal');
       return true;
     } catch {
       state.pushToast('Unable to write save to localStorage.', 'crimson');
@@ -2264,15 +2494,25 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       const parsed = JSON.parse(raw) as PersistedSaveData;
       if (!parsed || !parsed.db || !Array.isArray(parsed.db.islands)) return false;
 
+      const seed = createSeedDatabase();
+      const hydratedDb: GameDatabase = {
+        ...seed,
+        ...parsed.db,
+        story: parsed.db.story ?? seed.story,
+      };
+      const restoredStory = parsed.story ?? createInitialStorySaveState(hydratedDb);
+
       simWorld.playerPos = { ...parsed.playerPos };
       simWorld.shipPos = { ...parsed.shipPos };
       simWorld.shipYaw = parsed.shipYaw ?? 0;
       simWorld.playerMode = parsed.isSailing ? 'sail' : 'walk';
       const restoredActiveCrewId = parsed.activeCrewId ?? 'capt-rowan';
-      placeCompanionsNearPlayer(parsed.db, restoredActiveCrewId);
+      placeCompanionsNearPlayer(hydratedDb, restoredActiveCrewId);
 
       set({
-        db: parsed.db,
+        db: hydratedDb,
+        story: restoredStory,
+        activeStoryBeatModalId: null,
         gold: parsed.gold,
         bounty: parsed.bounty,
         inventory: parsed.inventory,
@@ -2298,7 +2538,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       if (typeof document !== 'undefined') {
         document.body.dataset.state = 'playing';
       }
-      get().pushToast('Loaded saved voyage from localStorage!', 'gold');
+      get().pushToast('Loaded saved voyage & campaign from localStorage!', 'gold');
       return true;
     } catch {
       get().pushToast('Saved voyage could not be parsed.', 'crimson');
@@ -2308,9 +2548,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   resetNewVoyage: () => {
     const freshSim = createInitialSimState();
+    const freshDb = createSeedDatabase();
     Object.assign(simWorld, freshSim);
     set({
-      db: createSeedDatabase(),
+      db: freshDb,
+      story: createInitialStorySaveState(freshDb),
+      activeStoryBeatModalId: null,
       gold: 180,
       bounty: 1500000,
       inventory: createDefaultInventory(),
@@ -2340,7 +2583,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (typeof document !== 'undefined') {
       document.body.dataset.state = 'playing';
     }
-    get().pushToast('Started a fresh Suncrest Sea voyage.', 'gold');
+    get().pushToast('Started a fresh Suncrest Sea campaign voyage.', 'gold');
   },
 
   importDatabaseJson: (jsonText) => {
@@ -2349,8 +2592,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       get().pushToast(res.error, 'crimson');
       return { ok: false, error: res.error };
     }
-    set({ db: res.data });
-    get().pushToast(`Imported custom JSON database (${res.data.islands.length} islands, ${res.data.crew.length} crew)!`, 'teal');
+    set({
+      db: res.data,
+      story: createInitialStorySaveState(res.data),
+      activeStoryBeatModalId: null,
+    });
+    get().pushToast(
+      `Imported custom JSON database (${res.data.islands.length} islands, ${res.data.story?.arcs.length ?? 0} arcs)!`,
+      'teal',
+    );
     return { ok: true };
   },
 

@@ -1,0 +1,1296 @@
+{
+  "schemaVersion": "4.0.0",
+  "targetKinds": [
+    { "kind": "island", "tableName": "islands", "description": "World island location and harbor state" },
+    { "kind": "faction", "tableName": "factions", "description": "Regional faction standing and territory control" },
+    { "kind": "character", "tableName": "characters", "description": "Crew member or story NPC relationship/wound target" },
+    { "kind": "encounter", "tableName": "encounters", "description": "Combat encounter linked to a campaign beat" },
+    { "kind": "quest", "tableName": "quests", "description": "Side or campaign quest record" },
+    { "kind": "power", "tableName": "abilities", "description": "Devil fruit, willpower, or weapon technique" },
+    { "kind": "item", "tableName": "items", "description": "Inventory item, meal, or fuse relic" },
+    { "kind": "sea_route", "tableName": "sea_routes", "description": "Navigable ocean lane between islands" },
+    { "kind": "poneglyph_clue", "tableName": "poneglyph_clues", "description": "Ancient stone clue unlocking sea gates" },
+    { "kind": "arc", "tableName": "story_arcs", "description": "Island-scoped Oda campaign arc" },
+    { "kind": "beat", "tableName": "story_beats", "description": "Atomic campaign scene, setback, or choice" },
+    { "kind": "flag", "tableName": "world_flags", "description": "Save-scoped boolean or narrative world flag" },
+    { "kind": "rival_crew", "tableName": "rival_crews", "description": "Persistent rival pirate fleet and memory" },
+    { "kind": "ship_upgrade", "tableName": "ship_upgrades", "description": "Dawnbreaker refit upgrade" }
+  ],
+  "sagas": [
+    {
+      "id": "saga-suncrest-horizon",
+      "title": "Saga I: The Suncrest Horizon",
+      "subtitle": "Gather a loyal crew, break the Grand Navy's levy blockade, and decipher the Iron Sea-Gate.",
+      "goalKind": "form_crew",
+      "primaryEnemyFactionId": "grand-navy",
+      "primaryEnemyName": "Commander Vane & the Suncrest Levy Fleet",
+      "destinationIslandId": "bastion-shoal",
+      "theme": "Inherited oaths vs. self-chosen freedom across the open sea",
+      "summary": "From the quiet cove of Windward Cay to the basalt terraces of Saltspire and the limestone citadel of Bastion Shoal, Rowan Drift must turn strangers carrying old wounds into a crew capable of shattering the Sea-Gate."
+    }
+  ],
+  "arcs": [
+    {
+      "id": "arc-windward-tide",
+      "sagaId": "saga-suncrest-horizon",
+      "order": 1,
+      "title": "The Taxman's Tide",
+      "subtitle": "Windward Cay · Liberation & First Mate Oath",
+      "primaryIslandId": "windward-cay",
+      "islandIds": ["windward-cay", "coralhaven-atoll"],
+      "resolutionKind": "liberation",
+      "moralWound": "Navy levy collectors seized the fishing guild's ledgers and bound swordsman Kaelen Voss to an unjust harbor debt.",
+      "villainIdeology": "Order belongs only to those who pay tribute; an unpaid harbor has no right to sails.",
+      "startsOnLanding": true,
+      "endsOnDeparture": true,
+      "requiresCrewSplit": true,
+      "requiresFirstLoss": true,
+      "requiresFeast": true
+    },
+    {
+      "id": "arc-saltspire-ashes",
+      "sagaId": "saga-suncrest-horizon",
+      "order": 2,
+      "title": "Ashes of the Crimson Wake",
+      "subtitle": "Saltspire Outpost & Cinderwake Reef · Rival Race & Road Clue",
+      "primaryIslandId": "saltspire-outpost",
+      "islandIds": ["saltspire-outpost", "cinderwake-reef"],
+      "resolutionKind": "alliance",
+      "moralWound": "Navigator Mira Solis lost her family's chart-house when the Navy and Crimson Wake raiders fought over the Saltspire beacon.",
+      "villainIdeology": "Might claims the chart; whoever hoards the sea lanes rules the trade winds.",
+      "startsOnLanding": true,
+      "endsOnDeparture": true,
+      "requiresCrewSplit": true,
+      "requiresFirstLoss": true,
+      "requiresFeast": true,
+      "unlockRequiresArcId": "arc-windward-tide",
+      "unlockRequiresRouteId": "route-windward-saltspire"
+    },
+    {
+      "id": "arc-bastion-seagate",
+      "sagaId": "saga-suncrest-horizon",
+      "order": 3,
+      "title": "Shatter the Iron Sea-Gate",
+      "subtitle": "Bastion Shoal · Citadel Siege & Horizon Crossing",
+      "primaryIslandId": "bastion-shoal",
+      "islandIds": ["bastion-shoal"],
+      "resolutionKind": "liberation",
+      "moralWound": "Commander Vane's Iron Sea-Gate traps free captains inside Suncrest Sea, silencing the ancient Horizon Stone.",
+      "villainIdeology": "Uncharted seas breed chaos; better a locked cage than a free horizon.",
+      "startsOnLanding": true,
+      "endsOnDeparture": true,
+      "requiresCrewSplit": true,
+      "requiresFirstLoss": true,
+      "requiresFeast": true,
+      "unlockRequiresArcId": "arc-saltspire-ashes",
+      "unlockRequiresRouteId": "route-saltspire-bastion"
+    }
+  ],
+  "phases": [
+    { "id": "p-wc-01", "arcId": "arc-windward-tide", "phaseKind": "land", "order": 1, "title": "Landfall at Windward Cove", "summary": "Anchor at Windward Cay and hear the harbor bells tolling early.", "required": true },
+    { "id": "p-wc-02", "arcId": "arc-windward-tide", "phaseKind": "explore", "order": 2, "title": "Survey the Impounded Pier", "summary": "Inspect the Driftwood Tavern and Windward Beacon for signs of the Navy levy.", "required": false },
+    { "id": "p-wc-03", "arcId": "arc-windward-tide", "phaseKind": "meet_core_cast", "order": 3, "title": "Meet the Twin-Tide Swordsman", "summary": "Encounter Kaelen Voss guarding the harbor steps.", "required": true },
+    { "id": "p-wc-04", "arcId": "arc-windward-tide", "phaseKind": "learn_wound", "order": 4, "title": "The Confiscated Guild Seal", "summary": "Uncover how the Navy debt chain stripped Windward fishermen of their boats.", "required": true },
+    { "id": "p-wc-05", "arcId": "arc-windward-tide", "phaseKind": "bond", "order": 5, "title": "Bread & Blade by the Beacon", "summary": "Earn Kaelen's trust and align his dream of forging an unbroken blade-oath.", "required": true },
+    { "id": "p-wc-06", "arcId": "arc-windward-tide", "phaseKind": "villain_targets_crew", "order": 6, "title": "Marrow's Impound Notice", "summary": "Levy Captain Marrow threatens to seize the Dawnbreaker itself.", "required": true },
+    { "id": "p-wc-07", "arcId": "arc-windward-tide", "phaseKind": "crew_split", "order": 7, "title": "Split at the Lighthouse Ridge", "summary": "Divide tasks between securing the harbor ledgers and holding the ridge.", "required": true },
+    { "id": "p-wc-08", "arcId": "arc-windward-tide", "phaseKind": "first_loss", "order": 8, "title": "First Clash on the Ridge", "summary": "Face Marrow's iron-shield formation and survive the initial setback to expose its weak seam.", "required": true },
+    { "id": "p-wc-09", "arcId": "arc-windward-tide", "phaseKind": "flashback", "order": 9, "title": "Flashback: Kaelen's Broken Mast", "summary": "Witness the storm that claimed Kaelen's mentor and resolve his silent wound.", "required": true },
+    { "id": "p-wc-10", "arcId": "arc-windward-tide", "phaseKind": "regroup", "order": 10, "title": "Regroup at Driftwood Tavern", "summary": "Patch blades, share a galley meal, and lock in the counter-plan.", "required": true },
+    { "id": "p-wc-11", "arcId": "arc-windward-tide", "phaseKind": "parallel_fights", "order": 11, "title": "Clear the Levy Marksmen", "summary": "Break the tax collector flanks along the beacon terrace.", "required": false },
+    { "id": "p-wc-12", "arcId": "arc-windward-tide", "phaseKind": "captain_fight", "order": 12, "title": "Showdown with Tax Patrol", "summary": "Defeat the Windward Tax Patrol in Open-World or Turn-Based combat.", "required": true },
+    { "id": "p-wc-13", "arcId": "arc-windward-tide", "phaseKind": "resolution", "order": 13, "title": "Fate of Windward Cay", "summary": "Decide whether to Liberate the cove, Broker a Merchant Charter, or Occupy the port.", "required": true },
+    { "id": "p-wc-14", "arcId": "arc-windward-tide", "phaseKind": "feast", "order": 14, "title": "Bonfire Feast on the Sand", "summary": "Celebrate with grilled sea bass, shanties, and Kaelen's official pledge.", "required": true },
+    { "id": "p-wc-15", "arcId": "arc-windward-tide", "phaseKind": "world_reaction", "order": 15, "title": "News Coo: Suncrest Rising", "summary": "Bounty posters hit the sea lanes as the Grand Navy takes notice.", "required": true },
+    { "id": "p-wc-16", "arcId": "arc-windward-tide", "phaseKind": "departure", "order": 16, "title": "Set Sail for Saltspire", "summary": "Cast off with the eastern trade route unlocked and the first Poneglyph rumor in hand.", "required": true },
+
+    { "id": "p-ss-01", "arcId": "arc-saltspire-ashes", "phaseKind": "land", "order": 1, "title": "Dock Beneath the Basalt Spire", "summary": "Arrive at Saltspire Outpost while Crimson Wake sails prowl the horizon.", "required": true },
+    { "id": "p-ss-02", "arcId": "arc-saltspire-ashes", "phaseKind": "learn_wound", "order": 2, "title": "Mira's Burned Chart-House", "summary": "Learn how rival raiders and Navy levies shattered Mira Solis's observatory.", "required": true },
+    { "id": "p-ss-03", "arcId": "arc-saltspire-ashes", "phaseKind": "crew_split", "order": 3, "title": "Split: Signal Tower & Reef", "summary": "Coordinate vanguard distraction while Mira charts the hidden Poneglyph rubbing.", "required": true },
+    { "id": "p-ss-04", "arcId": "arc-saltspire-ashes", "phaseKind": "first_loss", "order": 4, "title": "Ambush by Crimson Wake", "summary": "Captain Redwake's raiders corner your crew and test your resolve.", "required": true },
+    { "id": "p-ss-05", "arcId": "arc-saltspire-ashes", "phaseKind": "flashback", "order": 5, "title": "Flashback: Stars Over Saltspire", "summary": "Uncover Mira's vow to map the hidden current beyond Bastion Shoal.", "required": true },
+    { "id": "p-ss-06", "arcId": "arc-saltspire-ashes", "phaseKind": "parallel_fights", "order": 6, "title": "Break the Garrison & Raiders", "summary": "Defeat the Saltspire Garrison or Crimson Wake ambush to claim the rubbing.", "required": true },
+    { "id": "p-ss-07", "arcId": "arc-saltspire-ashes", "phaseKind": "resolution", "order": 7, "title": "Decide Saltspire's Banner", "summary": "Choose Saltspire's future and claim the First Road Poneglyph Clue.", "required": true },
+    { "id": "p-ss-08", "arcId": "arc-saltspire-ashes", "phaseKind": "feast", "order": 8, "title": "Lantern Feast & Charting", "summary": "Toast with Mira and decipher the tide-cipher toward Bastion Shoal.", "required": true },
+    { "id": "p-ss-09", "arcId": "arc-saltspire-ashes", "phaseKind": "world_reaction", "order": 9, "title": "Bounty Surge Across Suncrest", "summary": "Commander Vane seals the Iron Sea-Gate as your notoriety spreads.", "required": true },
+    { "id": "p-ss-10", "arcId": "arc-saltspire-ashes", "phaseKind": "departure", "order": 10, "title": "Course Locked: Bastion Shoal", "summary": "With the Poneglyph cipher decoded, chart the forbidden sea lane north.", "required": true },
+
+    { "id": "p-bs-01", "arcId": "arc-bastion-seagate", "phaseKind": "land", "order": 1, "title": "Breach the Sea-Gate Approaches", "summary": "Slip past the limestone reefs into Bastion Shoal's outer basin.", "required": true },
+    { "id": "p-bs-02", "arcId": "arc-bastion-seagate", "phaseKind": "crew_split", "order": 2, "title": "Citadel Infiltration Split", "summary": "Split crew between lowering the harbor chains and storming the upper gate.", "required": true },
+    { "id": "p-bs-03", "arcId": "arc-bastion-seagate", "phaseKind": "first_loss", "order": 3, "title": "Vane's Iron Volley", "summary": "Weather Commander Vane's fortified barrage and find the blind spot in his bastion.", "required": true },
+    { "id": "p-bs-04", "arcId": "arc-bastion-seagate", "phaseKind": "captain_fight", "order": 4, "title": "Citadel Showdown: Commander Vane", "summary": "Confront Commander Vane atop the Grand Sea-Gate Citadel.", "required": true },
+    { "id": "p-bs-05", "arcId": "arc-bastion-seagate", "phaseKind": "resolution", "order": 5, "title": "Open the Horizon", "summary": "Decide the fate of Bastion Shoal and claim the Ancient Horizon Stone.", "required": true },
+    { "id": "p-bs-06", "arcId": "arc-bastion-seagate", "phaseKind": "feast", "order": 6, "title": "Grand Suncrest Victory Feast", "summary": "Every allied captain and crewmate celebrates beneath open skies.", "required": true },
+    { "id": "p-bs-07", "arcId": "arc-bastion-seagate", "phaseKind": "world_reaction", "order": 7, "title": "Extra Edition: Supernova Dawn", "summary": "The world learns the Dawnbreaker shattered the Suncrest Sea-Gate.", "required": true },
+    { "id": "p-bs-08", "arcId": "arc-bastion-seagate", "phaseKind": "departure", "order": 8, "title": "Sail Beyond the Horizon", "summary": "Complete Saga I and prepare the Dawnbreaker for the deeper Grand Sea.", "required": true }
+  ],
+  "beats": [
+    {
+      "id": "beat-wc-land",
+      "arcId": "arc-windward-tide",
+      "phaseId": "p-wc-01",
+      "phaseKind": "land",
+      "order": 1,
+      "title": "Bells Over Windward Cove",
+      "speaker": "Harbor Keeper Eldon",
+      "speakerRole": "Island Elder",
+      "locationIslandId": "windward-cay",
+      "narrative": "Salt mist clings to the timber pier as the Dawnbreaker drops anchor. Three fishing skiffs sit chained beneath a Navy brass seal, and townsfolk whisper by Driftwood Tavern.",
+      "subtext": "Every island arc begins with a quiet symptom before the wound is named.",
+      "conditions": [],
+      "effects": [
+        { "id": "ef-wc-1", "kind": "set_flag", "targetKind": "flag", "targetId": "wc_landed", "label": "Arrived at Windward Cay" },
+        { "id": "ef-wc-2", "kind": "start_questline", "targetKind": "arc", "targetId": "ql-windward-dawn", "label": "Start Windward Dawn Questline" }
+      ],
+      "choices": [
+        {
+          "id": "ch-wc-land-tavern",
+          "label": "Head straight to Driftwood Tavern",
+          "tagline": "Seek out the swordsman watching the pier",
+          "consequenceSummary": "+8 Trust with Kaelen Voss · Reveals the harbor debt",
+          "tone": "bold",
+          "effects": [
+            { "id": "ef-wc-1a", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "trust", "value": 8, "label": "+8 Kaelen Trust" }
+          ]
+        },
+        {
+          "id": "ch-wc-land-beacon",
+          "label": "Inspect the Navy Brass Chains first",
+          "tagline": "Study the levy collector markings",
+          "consequenceSummary": "+8 Respect with Kaelen Voss · Uncovers Marrow's seal",
+          "tone": "tactical",
+          "effects": [
+            { "id": "ef-wc-1b", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "respect", "value": 8, "label": "+8 Kaelen Respect" },
+            { "id": "ef-wc-1c", "kind": "set_flag", "targetKind": "flag", "targetId": "wc_inspected_chains", "label": "Inspected Levy Chains" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "beat-wc-meet-wound",
+      "arcId": "arc-windward-tide",
+      "phaseId": "p-wc-04",
+      "phaseKind": "learn_wound",
+      "order": 2,
+      "title": "The Debt Chain & the Twin-Tide Blade",
+      "speaker": "Kaelen Voss",
+      "speakerRole": "Coastal Swordsman",
+      "locationIslandId": "windward-cay",
+      "narrative": "Kaelen rests one gloved hand on a wrapped scabbard. 'Levy Captain Marrow tripled the harbor tax overnight. Anyone who sails without his stamp loses their boat—and my old master's blade sits locked in his pay chest.'",
+      "subtext": "Moral Wound revealed: Windward's livelihood is held hostage to break local courage.",
+      "woundId": "wound-kaelen-oath",
+      "conditions": [
+        { "id": "c-wc-2", "kind": "beat_done", "targetKind": "beat", "targetId": "beat-wc-land", "label": "Complete Landfall beat" }
+      ],
+      "effects": [
+        { "id": "ef-wc-2a", "kind": "set_flag", "targetKind": "flag", "targetId": "wc_wound_learned", "label": "Learned Windward's Wound" },
+        { "id": "ef-wc-2b", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "trust", "value": 10, "label": "+10 Kaelen Trust" }
+      ],
+      "choices": [
+        {
+          "id": "ch-wc-vow",
+          "label": "Promise to break Marrow's lock together",
+          "tagline": "Stand with Windward Cay before asking Kaelen to sail",
+          "consequenceSummary": "+12 Trust & +10 Respect with Kaelen · Aligns Dream Thread",
+          "tone": "liberate",
+          "effects": [
+            { "id": "ef-wc-2c", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "trust", "value": 12, "label": "+12 Kaelen Trust" },
+            { "id": "ef-wc-2d", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "respect", "value": 10, "label": "+10 Kaelen Respect" },
+            { "id": "ef-wc-2e", "kind": "align_dream", "targetKind": "character", "targetId": "kaelen-voss", "label": "Aligned Kaelen's Dream" }
+          ]
+        },
+        {
+          "id": "ch-wc-challenge",
+          "label": "Tell Kaelen free seas are taken, not petitioned",
+          "tagline": "Challenge his pride as a swordsman",
+          "consequenceSummary": "+15 Respect & +6 Rivalry with Kaelen · Aligns Dream Thread",
+          "tone": "bold",
+          "effects": [
+            { "id": "ef-wc-2f", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "respect", "value": 15, "label": "+15 Kaelen Respect" },
+            { "id": "ef-wc-2g", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "rivalry", "value": 6, "label": "+6 Friendly Rivalry" },
+            { "id": "ef-wc-2h", "kind": "align_dream", "targetKind": "character", "targetId": "kaelen-voss", "label": "Aligned Kaelen's Dream" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "beat-wc-split-setback",
+      "arcId": "arc-windward-tide",
+      "phaseId": "p-wc-08",
+      "phaseKind": "first_loss",
+      "order": 3,
+      "title": "Crew Split & First Clash on the Ridge",
+      "speaker": "Levy Captain Marrow",
+      "speakerRole": "Navy Tax Enforcer",
+      "locationIslandId": "windward-cay",
+      "narrative": "Marrow marches down the beacon road with shield-bearers and orders the Dawnbreaker impounded! Your allies split to protect the harbor boats while you test Marrow's shield wall—only to discover his interlocking brass bucklers deflect frontal strikes.",
+      "subtext": "Oda First-Loss Rule: A setback exposes the villain's flaw and raises the emotional stakes without stalling your campaign.",
+      "crewSplitGroupIds": ["split-wc-pier", "split-wc-ridge"],
+      "allowFirstLossAdvance": true,
+      "firstLossFlagId": "wc_marrow_weakness_known",
+      "firstLossClueNote": "Marrow's brass shield-wall leaves his flank wide open to gale force or twin-blade elevation strikes.",
+      "conditions": [
+        { "id": "c-wc-3", "kind": "beat_done", "targetKind": "beat", "targetId": "beat-wc-meet-wound", "label": "Learn Windward's wound" }
+      ],
+      "effects": [
+        { "id": "ef-wc-3a", "kind": "set_flag", "targetKind": "flag", "targetId": "wc_crew_split_done", "label": "Crew Split Deployed" },
+        { "id": "ef-wc-3b", "kind": "set_flag", "targetKind": "flag", "targetId": "wc_marrow_weakness_known", "label": "Exposed Marrow's Shield Seam" }
+      ],
+      "choices": [
+        {
+          "id": "ch-wc-endure",
+          "label": "Hold the line so Kaelen frees the fishing skiffs",
+          "tagline": "Take the bruised setback to study Marrow's stance",
+          "consequenceSummary": "Unlocks Marrow's Flank Weakness · +12 Kaelen Loyalty",
+          "tone": "tactical",
+          "effects": [
+            { "id": "ef-wc-3c", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "loyalty", "value": 12, "label": "+12 Kaelen Loyalty" },
+            { "id": "ef-wc-3d", "kind": "set_flag", "targetKind": "flag", "targetId": "wc_first_loss_survived", "label": "Survived First Clash" }
+          ]
+        },
+        {
+          "id": "ch-wc-feint",
+          "label": "Use Gale Palm to scatter smoke and regroup at the tavern",
+          "tagline": "Tactical retreat with enemy patrol charts stolen",
+          "consequenceSummary": "Unlocks Marrow's Flank Weakness · +10 Kaelen Respect · +60G",
+          "tone": "bold",
+          "requiredPowerId": "pwr-gale-palm",
+          "effects": [
+            { "id": "ef-wc-3e", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "respect", "value": 10, "label": "+10 Kaelen Respect" },
+            { "id": "ef-wc-3f", "kind": "gold_delta", "targetKind": "flag", "targetId": "wc_stolen_levy", "value": 60, "label": "+60G Recovered Levy" },
+            { "id": "ef-wc-3g", "kind": "set_flag", "targetKind": "flag", "targetId": "wc_first_loss_survived", "label": "Survived First Clash" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "beat-wc-flashback",
+      "arcId": "arc-windward-tide",
+      "phaseId": "p-wc-09",
+      "phaseKind": "flashback",
+      "order": 4,
+      "title": "Flashback: The Storm That Broke Two Blades",
+      "speaker": "Kaelen Voss",
+      "speakerRole": "Memory Beneath the Beacon",
+      "locationIslandId": "windward-cay",
+      "narrative": "As rain rattles the tavern shutters, Kaelen unwraps his second hilt. Years ago, his mentor stood alone against a Navy cutter so young apprentices could escape—leaving behind one promise: 'Never draw for a tyrant, and never drop your sword for fear.'",
+      "subtext": "Resolving a character's wound unlocks their full recruitment readiness and strengthens the crew's resolve.",
+      "woundId": "wound-kaelen-oath",
+      "conditions": [
+        { "id": "c-wc-4", "kind": "beat_done", "targetKind": "beat", "targetId": "beat-wc-split-setback", "label": "Survive the First Clash" }
+      ],
+      "effects": [
+        { "id": "ef-wc-4a", "kind": "resolve_wound", "targetKind": "character", "targetId": "kaelen-voss", "label": "Resolved Kaelen's Wound" },
+        { "id": "ef-wc-4b", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "trust", "value": 18, "label": "+18 Kaelen Trust" },
+        { "id": "ef-wc-4c", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "respect", "value": 15, "label": "+15 Kaelen Respect" },
+        { "id": "ef-wc-4d", "kind": "set_flag", "targetKind": "flag", "targetId": "wc_regroup_ready", "label": "Crew Regrouped for Showdown" }
+      ],
+      "choices": [
+        {
+          "id": "ch-wc-walk",
+          "label": "Walk out into the sunlight beside Kaelen",
+          "tagline": "'Let's go take back that pier—together.'",
+          "consequenceSummary": "Resolves Kaelen's Wound · Unlocks Captain Showdown",
+          "tone": "liberate",
+          "effects": [
+            { "id": "ef-wc-4e", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "loyalty", "value": 15, "label": "+15 Kaelen Loyalty" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "beat-wc-captain-fight",
+      "arcId": "arc-windward-tide",
+      "phaseId": "p-wc-12",
+      "phaseKind": "captain_fight",
+      "order": 5,
+      "title": "Showdown: Break the Windward Tax Patrol",
+      "speaker": "Rowan Drift",
+      "speakerRole": "Captain of the Dawnbreaker",
+      "locationIslandId": "windward-cay",
+      "narrative": "Marrow's tax patrol blocks the northern beacon ridge. With his shield flaw exposed and Kaelen backing your flank, launch the showdown in Open-World Free-Roam or Turn-Based Tactical combat!",
+      "subtext": "Winning the Windward Tax Patrol encounter automatically writes back to this Story Beat.",
+      "encounterId": "enc-windward-skirmish",
+      "matchupIds": ["match-wc-captain", "match-wc-swordsman"],
+      "conditions": [
+        { "id": "c-wc-5", "kind": "beat_done", "targetKind": "beat", "targetId": "beat-wc-flashback", "label": "Complete Kaelen's Flashback" }
+      ],
+      "effects": [
+        { "id": "ef-wc-5a", "kind": "set_flag", "targetKind": "flag", "targetId": "wc_marrow_defeated", "label": "Windward Tax Patrol Broken" }
+      ],
+      "choices": []
+    },
+    {
+      "id": "beat-wc-resolution",
+      "arcId": "arc-windward-tide",
+      "phaseId": "p-wc-13",
+      "phaseKind": "resolution",
+      "order": 6,
+      "title": "Decision: The Fate of Windward Cay",
+      "speaker": "Harbor Keeper Eldon",
+      "speakerRole": "Windward Council",
+      "locationIslandId": "windward-cay",
+      "narrative": "The brass chains lie shattered on the cobbles. The townsfolk gather beneath the lighthouse, awaiting your word as captain. How will Windward Cay fly its flag after today?",
+      "subtext": "Your choice permanently writes Island Control, Faction Reputation, Bounty, and Crew Relationships.",
+      "conditions": [
+        { "id": "c-wc-6", "kind": "beat_done", "targetKind": "beat", "targetId": "beat-wc-captain-fight", "label": "Win Windward Showdown" }
+      ],
+      "effects": [],
+      "choices": [
+        {
+          "id": "ch-wc-liberate",
+          "label": "Liberate Windward Cay",
+          "tagline": "Burn the tax ledgers and raise an Allied Free Banner",
+          "consequenceSummary": "Island -> ALLIED · +25 Civilians Rep · +฿400k Bounty · +12 Kaelen Loyalty",
+          "tone": "liberate",
+          "effects": [
+            { "id": "ef-wc-6a", "kind": "island_control", "targetKind": "island", "targetId": "windward-cay", "stringValue": "allied", "label": "Windward Cay becomes Allied" },
+            { "id": "ef-wc-6b", "kind": "reputation_delta", "targetKind": "faction", "targetId": "island-civilians", "value": 25, "label": "+25 Suncrest Islanders Rep" },
+            { "id": "ef-wc-6c", "kind": "bounty_delta", "targetKind": "character", "targetId": "capt-rowan", "value": 400000, "label": "+฿400,000 Bounty" },
+            { "id": "ef-wc-6d", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "loyalty", "value": 12, "label": "+12 Kaelen Loyalty" },
+            { "id": "ef-wc-6e", "kind": "arc_outcome", "targetKind": "arc", "targetId": "out-wc-liberated", "label": "Outcome: Liberated Harbor" }
+          ]
+        },
+        {
+          "id": "ch-wc-ally",
+          "label": "Broker a Free Merchants Charter",
+          "tagline": "Link Windward Cove to Coralhaven's spice guild",
+          "consequenceSummary": "Island -> ALLIED · +25 Merchants Rep · +200G · +฿300k Bounty",
+          "tone": "ally",
+          "effects": [
+            { "id": "ef-wc-6f", "kind": "island_control", "targetKind": "island", "targetId": "windward-cay", "stringValue": "allied", "label": "Windward Cay becomes Allied" },
+            { "id": "ef-wc-6g", "kind": "reputation_delta", "targetKind": "faction", "targetId": "free-merchants", "value": 25, "label": "+25 Free Merchants Rep" },
+            { "id": "ef-wc-6h", "kind": "gold_delta", "targetKind": "flag", "targetId": "wc_charter_gold", "value": 200, "label": "+200G Trade Stipend" },
+            { "id": "ef-wc-6i", "kind": "bounty_delta", "targetKind": "character", "targetId": "capt-rowan", "value": 300000, "label": "+฿300,000 Bounty" },
+            { "id": "ef-wc-6j", "kind": "arc_outcome", "targetKind": "arc", "targetId": "out-wc-allied", "label": "Outcome: Merchant Charter" }
+          ]
+        },
+        {
+          "id": "ch-wc-occupy",
+          "label": "Occupy Port & Levy Pirate Tribute",
+          "tagline": "Claim Windward Cay outright under the Dawnbreaker flag",
+          "consequenceSummary": "Island -> PIRATE-HELD · +350G · +฿750k Bounty · +20 Fear · -15 Civilians",
+          "tone": "occupy",
+          "effects": [
+            { "id": "ef-wc-6k", "kind": "island_control", "targetKind": "island", "targetId": "windward-cay", "stringValue": "pirate-held", "label": "Windward Cay becomes Pirate-Held" },
+            { "id": "ef-wc-6l", "kind": "gold_delta", "targetKind": "flag", "targetId": "wc_tribute_gold", "value": 350, "label": "+350G Harbor Tribute" },
+            { "id": "ef-wc-6m", "kind": "bounty_delta", "targetKind": "character", "targetId": "capt-rowan", "value": 750000, "label": "+฿750,000 Bounty" },
+            { "id": "ef-wc-6n", "kind": "reputation_delta", "targetKind": "faction", "targetId": "island-civilians", "value": -15, "label": "-15 Suncrest Islanders Rep" },
+            { "id": "ef-wc-6o", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "fear", "value": 20, "label": "+20 Fear" },
+            { "id": "ef-wc-6p", "kind": "arc_outcome", "targetKind": "arc", "targetId": "out-wc-occupied", "label": "Outcome: Pirate Dominion" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "beat-wc-feast-react",
+      "arcId": "arc-windward-tide",
+      "phaseId": "p-wc-14",
+      "phaseKind": "feast",
+      "order": 7,
+      "title": "Bonfire Feast & News Coo Edition",
+      "speaker": "Lyra Chord",
+      "speakerRole": "Wandering Musician",
+      "locationIslandId": "windward-cay",
+      "narrative": "Lanterns blaze along the sand as sea bass sizzles over driftwood coals. At dawn, a News Coo drops a crisp bounty sheet onto the tavern barrel: 'DAWNBREAKER BREAKS WINDWARD LEVY — COMMANDER VANE ALERTS SALTSPIRE!' Meanwhile, Eldon hands you a salt-worn rubbing from an ancient basalt stele.",
+      "subtext": "Feast + World Reaction + Foreshadowing planted for Saga I's Sea-Gate mystery.",
+      "conditions": [
+        { "id": "c-wc-7", "kind": "beat_done", "targetKind": "beat", "targetId": "beat-wc-resolution", "label": "Resolve Windward Cay's fate" }
+      ],
+      "effects": [
+        { "id": "ef-wc-7a", "kind": "set_flag", "targetKind": "flag", "targetId": "wc_feast_held", "label": "Windward Feast Celebrated" },
+        { "id": "ef-wc-7b", "kind": "set_flag", "targetKind": "flag", "targetId": "world_news_wc_issued", "label": "News Coo Edition Printed" },
+        { "id": "ef-wc-7c", "kind": "grant_clue", "targetKind": "poneglyph_clue", "targetId": "clue-windward-rubbing", "label": "Discovered Windward Beacon Rubbing" }
+      ],
+      "choices": [
+        {
+          "id": "ch-wc-toast",
+          "label": "Raise a mug to the open sea",
+          "tagline": "Restore crew spirits and prepare the Dawnbreaker to sail east",
+          "consequenceSummary": "Discovers Windward Poneglyph Clue · Unlocks Departure Beat",
+          "tone": "liberate",
+          "effects": [
+            { "id": "ef-wc-7d", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "trust", "value": 10, "label": "+10 Kaelen Trust" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "beat-wc-departure",
+      "arcId": "arc-windward-tide",
+      "phaseId": "p-wc-16",
+      "phaseKind": "departure",
+      "order": 8,
+      "title": "Departure: East Wind Toward Saltspire",
+      "speaker": "Rowan Drift",
+      "speakerRole": "Captain of the Dawnbreaker",
+      "locationIslandId": "windward-cay",
+      "narrative": "Windward's fishermen line the jetty waving red kerchiefs as the Dawnbreaker's mainsail catches the morning breeze. The eastern sea lane to Saltspire Outpost is now open—and rumors say the Crimson Wake Fleet is already hunting its ancient stone.",
+      "subtext": "Oda Rule: An island arc officially completes only on Departure, handing off smoothly to the next island.",
+      "conditions": [
+        { "id": "c-wc-8", "kind": "beat_done", "targetKind": "beat", "targetId": "beat-wc-feast-react", "label": "Hold the Harbor Feast" }
+      ],
+      "effects": [
+        { "id": "ef-wc-8a", "kind": "unlock_route", "targetKind": "sea_route", "targetId": "route-windward-saltspire", "label": "Unlocked Sea Route: Windward -> Saltspire" },
+        { "id": "ef-wc-8b", "kind": "unlock_island", "targetKind": "island", "targetId": "saltspire-outpost", "label": "Charted Saltspire Outpost" },
+        { "id": "ef-wc-8c", "kind": "set_flag", "targetKind": "flag", "targetId": "arc_windward_departed", "label": "Departed Windward Cay" }
+      ],
+      "choices": [
+        {
+          "id": "ch-wc-depart",
+          "label": "Weigh anchor — set course for Saltspire Outpost!",
+          "tagline": "Complete Arc I and unlock Arc II: Ashes of the Crimson Wake",
+          "consequenceSummary": "Completes Arc I · Unlocks Saltspire Sea Route & Arc II",
+          "tone": "bold",
+          "effects": []
+        }
+      ]
+    },
+
+    {
+      "id": "beat-ss-land",
+      "arcId": "arc-saltspire-ashes",
+      "phaseId": "p-ss-01",
+      "phaseKind": "land",
+      "order": 1,
+      "title": "Basalt Steps & Red Sails",
+      "speaker": "Mira Solis",
+      "speakerRole": "Star-Chart Navigator",
+      "locationIslandId": "saltspire-outpost",
+      "narrative": "Dark basalt towers rise from foaming surf. Near the wrecked chart-house, navigator Mira Solis shields a brass sextant from spray. 'You're the Dawnbreaker crew? You're just in time—Navy troopers hold the signal terrace, and the Crimson Wake Fleet just landed on Cinderwake Reef looking for the same Road Poneglyph!'",
+      "subtext": "Arc II introduces a rival crew racing for the exact same horizon clue.",
+      "woundId": "wound-mira-charts",
+      "conditions": [
+        { "id": "c-ss-1", "kind": "beat_done", "targetKind": "beat", "targetId": "beat-wc-departure", "label": "Depart Windward Cay" }
+      ],
+      "effects": [
+        { "id": "ef-ss-1a", "kind": "set_flag", "targetKind": "flag", "targetId": "ss_landed", "label": "Landed at Saltspire Outpost" },
+        { "id": "ef-ss-1b", "kind": "unlock_route", "targetKind": "sea_route", "targetId": "route-saltspire-cinderwake", "label": "Unlocked Route to Cinderwake Reef" },
+        { "id": "ef-ss-1c", "kind": "unlock_island", "targetKind": "island", "targetId": "cinderwake-reef", "label": "Charted Cinderwake Reef" },
+        { "id": "ef-ss-1d", "kind": "relationship_delta", "targetKind": "character", "targetId": "mira-solis", "axis": "trust", "value": 15, "label": "+15 Mira Trust" }
+      ],
+      "choices": [
+        {
+          "id": "ch-ss-help-mira",
+          "label": "Offer Mira safe berth to rebuild her Star Charts",
+          "tagline": "Bond over her dream of charting the hidden current",
+          "consequenceSummary": "+15 Mira Trust · Aligns Mira's Dream Thread",
+          "tone": "liberate",
+          "effects": [
+            { "id": "ef-ss-1e", "kind": "relationship_delta", "targetKind": "character", "targetId": "mira-solis", "axis": "trust", "value": 15, "label": "+15 Mira Trust" },
+            { "id": "ef-ss-1f", "kind": "align_dream", "targetKind": "character", "targetId": "mira-solis", "label": "Aligned Mira's Dream" }
+          ]
+        },
+        {
+          "id": "ch-ss-race-rivals",
+          "label": "Declare a race against the Crimson Wake Fleet",
+          "tagline": "Match rival ambition head-on",
+          "consequenceSummary": "+15 Mira Respect · +15 Crimson Wake Rivalry · Aligns Mira's Dream",
+          "tone": "bold",
+          "effects": [
+            { "id": "ef-ss-1g", "kind": "relationship_delta", "targetKind": "character", "targetId": "mira-solis", "axis": "respect", "value": 15, "label": "+15 Mira Respect" },
+            { "id": "ef-ss-1h", "kind": "rivalry_delta", "targetKind": "rival_crew", "targetId": "rival-crimson-wake", "value": 15, "label": "+15 Crimson Wake Rivalry" },
+            { "id": "ef-ss-1i", "kind": "align_dream", "targetKind": "character", "targetId": "mira-solis", "label": "Aligned Mira's Dream" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "beat-ss-split-ambush",
+      "arcId": "arc-saltspire-ashes",
+      "phaseId": "p-ss-04",
+      "phaseKind": "first_loss",
+      "order": 2,
+      "title": "Crew Split & Crimson Wake Ambush",
+      "speaker": "Captain Redwake",
+      "speakerRole": "Rival Captain · Crimson Wake",
+      "locationIslandId": "saltspire-outpost",
+      "narrative": "While your infiltration team slips toward the Saltspire Signal Tower, Captain Redwake's raiders spring an ember-smoke ambush along the cliffs! Redwake laughs over the cannon roar: 'Too slow, rookies! The Iron Sea-Gate belongs to whoever grabs the stone first!'",
+      "subtext": "Rival clash + Flashback hook that deepens Mira's resolve.",
+      "crewSplitGroupIds": ["split-ss-tower", "split-ss-harbor"],
+      "allowFirstLossAdvance": true,
+      "firstLossFlagId": "ss_redwake_pattern_learned",
+      "firstLossClueNote": "Redwake's raiders rely on high-ground flare signals—cut the tower line and their formation splinters.",
+      "conditions": [
+        { "id": "c-ss-2", "kind": "beat_done", "targetKind": "beat", "targetId": "beat-ss-land", "label": "Meet Mira at Saltspire" }
+      ],
+      "effects": [
+        { "id": "ef-ss-2a", "kind": "resolve_wound", "targetKind": "character", "targetId": "mira-solis", "label": "Resolved Mira's Chart-House Wound" },
+        { "id": "ef-ss-2b", "kind": "relationship_delta", "targetKind": "character", "targetId": "mira-solis", "axis": "trust", "value": 18, "label": "+18 Mira Trust" },
+        { "id": "ef-ss-2c", "kind": "relationship_delta", "targetKind": "character", "targetId": "mira-solis", "axis": "respect", "value": 16, "label": "+16 Mira Respect" },
+        { "id": "ef-ss-2d", "kind": "rivalry_delta", "targetKind": "rival_crew", "targetId": "rival-crimson-wake", "value": 20, "label": "+20 Crimson Wake Rivalry" }
+      ],
+      "choices": [
+        {
+          "id": "ch-ss-cover-mira",
+          "label": "Shield Mira's escape with the basalt stele rubbing",
+          "tagline": "Resolve Mira's fear of losing another chart-house",
+          "consequenceSummary": "Resolves Mira's Wound · Unlocks Saltspire Garrison Clash",
+          "tone": "liberate",
+          "effects": [
+            { "id": "ef-ss-2e", "kind": "set_flag", "targetKind": "flag", "targetId": "ss_stele_rubbing_secured", "label": "Secured Saltspire Stele Rubbing" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "beat-ss-parallel-fight",
+      "arcId": "arc-saltspire-ashes",
+      "phaseId": "p-ss-06",
+      "phaseKind": "parallel_fights",
+      "order": 3,
+      "title": "Clash on the Saltspire Terrace",
+      "speaker": "Rowan Drift",
+      "speakerRole": "Captain of the Dawnbreaker",
+      "locationIslandId": "saltspire-outpost",
+      "narrative": "Time to reclaim the Signal Tower! Defeat the Saltspire Garrison in combat to secure the ancient Saltspire Road Poneglyph Clue and send the Crimson Wake scrambling.",
+      "subtext": "Winning the Saltspire Garrison Clash writes back automatically to unlock the Arc II Resolution.",
+      "encounterId": "enc-saltspire-garrison",
+      "matchupIds": ["match-ss-garrison", "match-ss-raiders"],
+      "conditions": [
+        { "id": "c-ss-3", "kind": "beat_done", "targetKind": "beat", "targetId": "beat-ss-split-ambush", "label": "Survive Crimson Wake Ambush" }
+      ],
+      "effects": [
+        { "id": "ef-ss-3a", "kind": "grant_clue", "targetKind": "poneglyph_clue", "targetId": "clue-saltspire-cipher", "label": "Discovered Saltspire Tide-Cipher Poneglyph" },
+        { "id": "ef-ss-3b", "kind": "set_flag", "targetKind": "flag", "targetId": "ss_garrison_broken", "label": "Saltspire Garrison Broken" }
+      ],
+      "choices": []
+    },
+    {
+      "id": "beat-ss-resolution",
+      "arcId": "arc-saltspire-ashes",
+      "phaseId": "p-ss-07",
+      "phaseKind": "resolution",
+      "order": 4,
+      "title": "Decision: Saltspire's Banner & the Tide-Cipher",
+      "speaker": "Mira Solis",
+      "speakerRole": "Star-Chart Navigator",
+      "locationIslandId": "saltspire-outpost",
+      "narrative": "With the signal terrace cleared, the ancient basalt slab stands uncovered. Its spiral glyphs mark the hidden underwater current that slips straight beneath Bastion Shoal's Iron Sea-Gate! First, decide who holds Saltspire Outpost.",
+      "subtext": "Remember: Decipher the Saltspire Tide-Cipher in the Poneglyphs tab (with a Navigator or Horizon Sight) to unlock the gated Bastion Shoal route!",
+      "conditions": [
+        { "id": "c-ss-4", "kind": "beat_done", "targetKind": "beat", "targetId": "beat-ss-parallel-fight", "label": "Break Saltspire Garrison" }
+      ],
+      "effects": [
+        { "id": "ef-ss-4z", "kind": "set_flag", "targetKind": "flag", "targetId": "ss_feast_held", "label": "Saltspire Lantern Feast Held" },
+        { "id": "ef-ss-4y", "kind": "set_flag", "targetKind": "flag", "targetId": "world_news_ss_issued", "label": "News Coo: Saltspire Falls" }
+      ],
+      "choices": [
+        {
+          "id": "ch-ss-free-port",
+          "label": "Restore Saltspire to the Salt-Smoker Guild",
+          "tagline": "Allied free harbor with lowered levies",
+          "consequenceSummary": "Saltspire -> ALLIED · +25 Civilians · +฿800k Bounty",
+          "tone": "liberate",
+          "effects": [
+            { "id": "ef-ss-4a", "kind": "island_control", "targetKind": "island", "targetId": "saltspire-outpost", "stringValue": "allied", "label": "Saltspire becomes Allied" },
+            { "id": "ef-ss-4b", "kind": "reputation_delta", "targetKind": "faction", "targetId": "island-civilians", "value": 25, "label": "+25 Islanders Rep" },
+            { "id": "ef-ss-4c", "kind": "bounty_delta", "targetKind": "character", "targetId": "capt-rowan", "value": 800000, "label": "+฿800,000 Bounty" },
+            { "id": "ef-ss-4d", "kind": "arc_outcome", "targetKind": "arc", "targetId": "out-ss-allied", "label": "Outcome: Free Signal Harbor" }
+          ]
+        },
+        {
+          "id": "ch-ss-pirate-bastion",
+          "label": "Hoist the Dawnbreaker Flag over Saltspire",
+          "tagline": "Establish a pirate forward outpost against Bastion Shoal",
+          "consequenceSummary": "Saltspire -> PIRATE-HELD · +300G · +฿1.2M Bounty · +15 Rivalry",
+          "tone": "occupy",
+          "effects": [
+            { "id": "ef-ss-4e", "kind": "island_control", "targetKind": "island", "targetId": "saltspire-outpost", "stringValue": "pirate-held", "label": "Saltspire becomes Pirate-Held" },
+            { "id": "ef-ss-4f", "kind": "gold_delta", "targetKind": "flag", "targetId": "ss_warchest", "value": 300, "label": "+300G Outpost Warchest" },
+            { "id": "ef-ss-4g", "kind": "bounty_delta", "targetKind": "character", "targetId": "capt-rowan", "value": 1200000, "label": "+฿1,200,000 Bounty" },
+            { "id": "ef-ss-4h", "kind": "arc_outcome", "targetKind": "arc", "targetId": "out-ss-pirate", "label": "Outcome: Dawnbreaker Stronghold" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "beat-ss-departure",
+      "arcId": "arc-saltspire-ashes",
+      "phaseId": "p-ss-10",
+      "phaseKind": "departure",
+      "order": 5,
+      "title": "Departure: Chart the Hidden Current North",
+      "speaker": "Mira Solis",
+      "speakerRole": "Star-Chart Navigator",
+      "locationIslandId": "saltspire-outpost",
+      "narrative": "Lanterns bob across the basalt bay as the crew feasts and copies the Tide-Cipher onto wax cloth. 'Commander Vane thinks his Iron Sea-Gate is sealed tight,' Mira grins. 'Decipher that Poneglyph clue and we'll ride the undertow straight into Bastion Shoal!'",
+      "subtext": "Completes Arc II. Decipher the Saltspire Tide-Cipher in Poneglyphs to open the gated Sea Route to Bastion Shoal.",
+      "conditions": [
+        { "id": "c-ss-5", "kind": "beat_done", "targetKind": "beat", "targetId": "beat-ss-resolution", "label": "Resolve Saltspire's banner" }
+      ],
+      "effects": [
+        { "id": "ef-ss-5a", "kind": "set_flag", "targetKind": "flag", "targetId": "arc_saltspire_departed", "label": "Departed Saltspire Outpost" },
+        { "id": "ef-ss-5b", "kind": "payoff_foreshadow", "targetKind": "flag", "targetId": "fs_seagate_key_paid", "label": "Paid Off Sea-Gate Key Foreshadow" }
+      ],
+      "choices": [
+        {
+          "id": "ch-ss-depart",
+          "label": "Set sails north toward the Iron Sea-Gate!",
+          "tagline": "Complete Arc II and advance Saga I toward Bastion Shoal",
+          "consequenceSummary": "Completes Arc II · Opens Arc III once Bastion Route Gate is unlocked",
+          "tone": "bold",
+          "effects": []
+        }
+      ]
+    },
+
+    {
+      "id": "beat-bs-land-split",
+      "arcId": "arc-bastion-seagate",
+      "phaseId": "p-bs-02",
+      "phaseKind": "crew_split",
+      "order": 1,
+      "title": "Breach the Sea-Gate & Citadel Split",
+      "speaker": "Commander Vane",
+      "speakerRole": "Grand Navy Citadel Commander",
+      "locationIslandId": "bastion-shoal",
+      "narrative": "Guided by the deciphered Tide-Cipher, the Dawnbreaker glides beneath the towering limestone arches of Bastion Shoal! Warning bells clang across the battlements as Commander Vane steps onto the parapet: 'No pirate leaves Suncrest Sea unchained!' Your crew splits to sabotage the sea-chain winches while you push up the central stair.",
+      "subtext": "Arc III pays off your Poneglyph clue, Crew Split, and Bounty Escalation.",
+      "crewSplitGroupIds": ["split-bs-chains", "split-bs-citadel"],
+      "conditions": [
+        { "id": "c-bs-1", "kind": "beat_done", "targetKind": "beat", "targetId": "beat-ss-departure", "label": "Depart Saltspire Outpost" },
+        { "id": "c-bs-2", "kind": "clue_deciphered", "targetKind": "poneglyph_clue", "targetId": "clue-saltspire-cipher", "label": "Decipher Saltspire Tide-Cipher Poneglyph" }
+      ],
+      "effects": [
+        { "id": "ef-bs-1a", "kind": "set_flag", "targetKind": "flag", "targetId": "bs_breached", "label": "Breached Bastion Shoal" },
+        { "id": "ef-bs-1b", "kind": "unlock_island", "targetKind": "island", "targetId": "bastion-shoal", "label": "Unlocked Bastion Shoal Fast Travel" }
+      ],
+      "choices": [
+        {
+          "id": "ch-bs-storm",
+          "label": "Signal the Crew Split and charge the Citadel steps!",
+          "tagline": "Expose Commander Vane's parapet battery",
+          "consequenceSummary": "Unlocks Commander Vane Showdown",
+          "tone": "bold",
+          "effects": [
+            { "id": "ef-bs-1c", "kind": "set_flag", "targetKind": "flag", "targetId": "bs_chains_sabotaged", "label": "Harbor Chains Sabotaged" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "beat-bs-captain-fight",
+      "arcId": "arc-bastion-seagate",
+      "phaseId": "p-bs-04",
+      "phaseKind": "captain_fight",
+      "order": 2,
+      "title": "Final Showdown: Commander Vane",
+      "speaker": "Rowan Drift",
+      "speakerRole": "Captain of the Dawnbreaker",
+      "locationIslandId": "bastion-shoal",
+      "narrative": "At the crown of the Grand Sea-Gate Citadel, Commander Vane draws his gilded anchor-sabre. Shatter his elite garrison to open the gate to the wider world!",
+      "subtext": "Winning the Bastion Citadel Showdown encounter completes this beat automatically.",
+      "encounterId": "enc-bastion-commander",
+      "matchupIds": ["match-bs-vane"],
+      "conditions": [
+        { "id": "c-bs-3", "kind": "beat_done", "targetKind": "beat", "targetId": "beat-bs-land-split", "label": "Breach Bastion Shoal" }
+      ],
+      "effects": [
+        { "id": "ef-bs-2a", "kind": "grant_clue", "targetKind": "poneglyph_clue", "targetId": "clue-horizon-stone", "label": "Discovered the Ancient Horizon Stone" },
+        { "id": "ef-bs-2b", "kind": "set_flag", "targetKind": "flag", "targetId": "bs_vane_defeated", "label": "Defeated Commander Vane" }
+      ],
+      "choices": []
+    },
+    {
+      "id": "beat-bs-resolution-feast",
+      "arcId": "arc-bastion-seagate",
+      "phaseId": "p-bs-05",
+      "phaseKind": "resolution",
+      "order": 3,
+      "title": "Shatter the Gate & Grand Horizon Feast",
+      "speaker": "Rowan Drift",
+      "speakerRole": "Sovereign of the Horizon",
+      "locationIslandId": "bastion-shoal",
+      "narrative": "The giant bronze sea-gate groans open for the first time in twenty years, pouring golden afternoon light across the open ocean beyond. Beneath the arch sits the Ancient Horizon Stone—pointing toward the Great Current of Saga II. Every crewmate gathers on deck for the grandest feast Suncrest Sea has ever seen!",
+      "subtext": "Choose Bastion Shoal's fate and claim the Saga I Finale reward.",
+      "conditions": [
+        { "id": "c-bs-4", "kind": "beat_done", "targetKind": "beat", "targetId": "beat-bs-captain-fight", "label": "Defeat Commander Vane" }
+      ],
+      "effects": [
+        { "id": "ef-bs-3z", "kind": "set_flag", "targetKind": "flag", "targetId": "saga_1_feast_complete", "label": "Grand Horizon Feast Held" },
+        { "id": "ef-bs-3y", "kind": "payoff_foreshadow", "targetKind": "flag", "targetId": "fs_horizon_stone_paid", "label": "Revealed Horizon Stone Coordinates" }
+      ],
+      "choices": [
+        {
+          "id": "ch-bs-open-sea",
+          "label": "Declare Bastion Shoal a Free Passage for All Captains",
+          "tagline": "Tear down the levy tolls forever",
+          "consequenceSummary": "Bastion -> ALLIED · +฿2.5M Bounty · +600G · Saga I Cleared!",
+          "tone": "liberate",
+          "effects": [
+            { "id": "ef-bs-3a", "kind": "island_control", "targetKind": "island", "targetId": "bastion-shoal", "stringValue": "allied", "label": "Bastion Shoal becomes Allied" },
+            { "id": "ef-bs-3b", "kind": "bounty_delta", "targetKind": "character", "targetId": "capt-rowan", "value": 2500000, "label": "+฿2,500,000 Bounty" },
+            { "id": "ef-bs-3c", "kind": "gold_delta", "targetKind": "flag", "targetId": "bs_reward_gold", "value": 600, "label": "+600G Citadel Vault" },
+            { "id": "ef-bs-3d", "kind": "arc_outcome", "targetKind": "arc", "targetId": "out-bs-liberated", "label": "Outcome: Open Sea-Gate" }
+          ]
+        },
+        {
+          "id": "ch-bs-claim-citadel",
+          "label": "Claim Bastion Citadel as the Dawnbreaker Fleet HQ",
+          "tagline": "Raise the pirate standard above the highest wall in Suncrest",
+          "consequenceSummary": "Bastion -> PIRATE-HELD · +฿3.5M Bounty · +900G · Saga I Cleared!",
+          "tone": "occupy",
+          "effects": [
+            { "id": "ef-bs-3e", "kind": "island_control", "targetKind": "island", "targetId": "bastion-shoal", "stringValue": "pirate-held", "label": "Bastion Shoal becomes Pirate-Held" },
+            { "id": "ef-bs-3f", "kind": "bounty_delta", "targetKind": "character", "targetId": "capt-rowan", "value": 3500000, "label": "+฿3,500,000 Bounty" },
+            { "id": "ef-bs-3g", "kind": "gold_delta", "targetKind": "flag", "targetId": "bs_plunder_gold", "value": 900, "label": "+900G Citadel Plunder" },
+            { "id": "ef-bs-3h", "kind": "arc_outcome", "targetKind": "arc", "targetId": "out-bs-pirate", "label": "Outcome: Pirate Citadel" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "beat-bs-departure",
+      "arcId": "arc-bastion-seagate",
+      "phaseId": "p-bs-08",
+      "phaseKind": "departure",
+      "order": 4,
+      "title": "Departure: Beyond the Suncrest Horizon",
+      "speaker": "Rowan Drift",
+      "speakerRole": "Captain of the Dawnbreaker",
+      "locationIslandId": "bastion-shoal",
+      "narrative": "News Coos darken the morning sky carrying your new Supernova bounty across the world. Ahead lies the open ocean beyond the gate—and the Dawnbreaker's crew is ready for every storm yet to come.",
+      "subtext": "Saga I complete! Continue free-roaming, upgrading your ship, recruiting every crewmate, or importing custom JSON campaigns.",
+      "conditions": [
+        { "id": "c-bs-5", "kind": "beat_done", "targetKind": "beat", "targetId": "beat-bs-resolution-feast", "label": "Complete Citadel Resolution" }
+      ],
+      "effects": [
+        { "id": "ef-bs-4a", "kind": "set_flag", "targetKind": "flag", "targetId": "saga_1_completed", "label": "Completed Saga I: The Suncrest Horizon" }
+      ],
+      "choices": [
+        {
+          "id": "ch-bs-horizon",
+          "label": "Log Saga I Victory & Keep Sailing Free!",
+          "tagline": "The Suncrest Horizon belongs to your crew",
+          "consequenceSummary": "Marks Saga I Complete · Full Sandbox Unlocked",
+          "tone": "liberate",
+          "effects": []
+        }
+      ]
+    }
+  ],
+  "questlines": [
+    {
+      "id": "ql-windward-dawn",
+      "arcId": "arc-windward-tide",
+      "title": "Dawn Over Windward",
+      "summary": "Recruit Kaelen Voss, outfit the Dawnbreaker, and break the harbor levy.",
+      "questIds": ["q-recruit-kaelen", "q-forge-and-feast"]
+    },
+    {
+      "id": "ql-saltspire-tide",
+      "arcId": "arc-saltspire-ashes",
+      "title": "Chart of the Tide-Cipher",
+      "summary": "Win Saltspire Outpost and chart the trade allies of Coralhaven.",
+      "questIds": ["q-claim-saltspire", "q-trade-escort"]
+    },
+    {
+      "id": "ql-bastion-gate",
+      "arcId": "arc-bastion-seagate",
+      "title": "Keys of the Iron Sea-Gate",
+      "summary": "Confront Commander Vane atop Bastion Shoal's citadel.",
+      "questIds": ["q-break-bastion"]
+    }
+  ],
+  "antagonists": [
+    {
+      "id": "ant-marrow",
+      "arcId": "arc-windward-tide",
+      "name": "Levy Captain Marrow",
+      "epithet": "Brass-Ledger Enforcer",
+      "factionId": "grand-navy",
+      "rank": "enforcer",
+      "ideology": "Harbors that cannot pay tribute deserve to rot in chains.",
+      "weaknessHint": "Interlocking brass shields are slow to pivot against wind gusts or high-ground flanking.",
+      "encounterId": "enc-windward-skirmish"
+    },
+    {
+      "id": "ant-redwake",
+      "arcId": "arc-saltspire-ashes",
+      "name": "Captain Redwake",
+      "epithet": "Ember-Hook Corsair",
+      "factionId": "crimson-wake",
+      "rank": "rival_captain",
+      "ideology": "The Grand Sea rewards whoever strikes first and burns the bridges behind them.",
+      "weaknessHint": "Relies on tower flare signals; cut off his spotters to disrupt his raiders.",
+      "encounterId": "enc-cinderwake-raiders"
+    },
+    {
+      "id": "ant-vane",
+      "arcId": "arc-bastion-seagate",
+      "name": "Commander Vane",
+      "epithet": "Iron Sea-Gate Warden",
+      "factionId": "grand-navy",
+      "rank": "arc_boss",
+      "ideology": "A locked horizon keeps the realm safe; dreamers must be broken before they inspire others.",
+      "weaknessHint": "Overcommits to commanding high ground—coordinated crew combos shatter his guard.",
+      "encounterId": "enc-bastion-commander"
+    }
+  ],
+  "fightMatchups": [
+    {
+      "id": "match-wc-captain",
+      "arcId": "arc-windward-tide",
+      "crewCharacterId": "capt-rowan",
+      "crewRole": "captain",
+      "antagonistId": "ant-marrow",
+      "arenaLabel": "Windward Beacon Ridge",
+      "themeNote": "Freedom of the open wind vs. chained harbor ledgers",
+      "fightKind": "captain_duel"
+    },
+    {
+      "id": "match-wc-swordsman",
+      "arcId": "arc-windward-tide",
+      "crewCharacterId": "kaelen-voss",
+      "crewRole": "swordsman",
+      "antagonistId": "ant-marrow",
+      "arenaLabel": "Beacon Stone Steps",
+      "themeNote": "Reclaiming a confiscated master's blade",
+      "fightKind": "parallel"
+    },
+    {
+      "id": "match-ss-garrison",
+      "arcId": "arc-saltspire-ashes",
+      "crewCharacterId": "capt-rowan",
+      "crewRole": "captain",
+      "antagonistId": "ant-redwake",
+      "arenaLabel": "Saltspire Signal Terrace",
+      "themeNote": "Breaking both blockade and rival raiders",
+      "fightKind": "captain_duel"
+    },
+    {
+      "id": "match-ss-raiders",
+      "arcId": "arc-saltspire-ashes",
+      "crewCharacterId": "mira-solis",
+      "crewRole": "navigator",
+      "antagonistId": "ant-redwake",
+      "arenaLabel": "Signal Tower Spire",
+      "themeNote": "Out-reading the storm to preserve the Tide-Cipher",
+      "fightKind": "parallel"
+    },
+    {
+      "id": "match-bs-vane",
+      "arcId": "arc-bastion-seagate",
+      "crewCharacterId": "capt-rowan",
+      "crewRole": "captain",
+      "antagonistId": "ant-vane",
+      "arenaLabel": "Grand Sea-Gate Citadel",
+      "themeNote": "Shattering the cage holding Suncrest Sea closed",
+      "fightKind": "captain_duel"
+    }
+  ],
+  "crewSplitGroups": [
+    {
+      "id": "split-wc-pier",
+      "arcId": "arc-windward-tide",
+      "name": "Harbor Chain Team",
+      "objective": "Unchain the impounded fishing skiffs and shelter the townsfolk.",
+      "assignedCrewIds": ["kaelen-voss", "lyra-chord"],
+      "locationLabel": "Windward Timber Pier"
+    },
+    {
+      "id": "split-wc-ridge",
+      "arcId": "arc-windward-tide",
+      "name": "Beacon Ridge Vanguard",
+      "objective": "Draw Marrow's shield line away from the docks and expose his flank.",
+      "assignedCrewIds": ["capt-rowan"],
+      "locationLabel": "Windward Beacon Ridge"
+    },
+    {
+      "id": "split-ss-tower",
+      "arcId": "arc-saltspire-ashes",
+      "name": "Chart-Cipher Team",
+      "objective": "Slip up the basalt stair and secure the Poneglyph rubbing.",
+      "assignedCrewIds": ["mira-solis", "flint-hawk"],
+      "locationLabel": "Saltspire Signal Tower"
+    },
+    {
+      "id": "split-ss-harbor",
+      "arcId": "arc-saltspire-ashes",
+      "name": "Breaker Vanguard",
+      "objective": "Hold off Crimson Wake raiders along the lower docks.",
+      "assignedCrewIds": ["capt-rowan", "kaelen-voss"],
+      "locationLabel": "Saltspire Basalt Pier"
+    },
+    {
+      "id": "split-bs-chains",
+      "arcId": "arc-bastion-seagate",
+      "name": "Sea-Chain Saboteurs",
+      "objective": "Drop the iron harbor boom so the Dawnbreaker can sail straight through.",
+      "assignedCrewIds": ["orrin-keel", "mira-solis", "tomas-galley"],
+      "locationLabel": "West Quartermaster Winch"
+    },
+    {
+      "id": "split-bs-citadel",
+      "arcId": "arc-bastion-seagate",
+      "name": "Citadel Gatebreakers",
+      "objective": "Engage Commander Vane's elite guard at the upper archway.",
+      "assignedCrewIds": ["capt-rowan", "kaelen-voss"],
+      "locationLabel": "Grand Sea-Gate Citadel"
+    }
+  ],
+  "wounds": [
+    {
+      "id": "wound-kaelen-oath",
+      "characterId": "kaelen-voss",
+      "arcId": "arc-windward-tide",
+      "title": "The Confiscated Master's Blade",
+      "originSummary": "Kaelen froze the night his mentor held off a Navy cutter alone, and later watched Marrow impound his mentor's heirloom sword.",
+      "flashbackQuote": "A blade kept in its sheath out of guilt protects no one. Draw it for a crew worth standing beside.",
+      "resolutionConditionLabel": "Complete Kaelen's Flashback in Arc I"
+    },
+    {
+      "id": "wound-mira-charts",
+      "characterId": "mira-solis",
+      "arcId": "arc-saltspire-ashes",
+      "title": "Ashes of the Solis Observatory",
+      "originSummary": "When Crimson Wake raiders and Navy levies clashed over Saltspire's beacon, Mira's family charts burned into the surf.",
+      "flashbackQuote": "If the world burns our maps, we'll sail every league ourselves and draw a truer sea.",
+      "resolutionConditionLabel": "Shield Mira during the Crimson Wake Ambush in Arc II"
+    },
+    {
+      "id": "wound-orrin-keel",
+      "characterId": "orrin-keel",
+      "arcId": "arc-saltspire-ashes",
+      "title": "The Ship That Never Left Reef",
+      "originSummary": "Orrin built a volcanic-oak flagship that was seized by Crimson Wake before its maiden voyage.",
+      "flashbackQuote": "A true shipwright only sleeps easy when his timber rides past the Sea-Gate.",
+      "resolutionConditionLabel": "Recruit Orrin Keel or install a Dawnbreaker refit"
+    }
+  ],
+  "dreams": [
+    {
+      "id": "dream-rowan",
+      "characterId": "capt-rowan",
+      "title": "Chart Every Unclaimed Horizon",
+      "dreamSummary": "Sail beyond every locked sea-gate until no captain kneels to an unjust toll.",
+      "horizonMilestone": "Shatter Bastion Shoal's Iron Sea-Gate"
+    },
+    {
+      "id": "dream-kaelen",
+      "characterId": "kaelen-voss",
+      "title": "Unbroken Twin-Tide Mastery",
+      "dreamSummary": "Forge a sword-oath worthy of his mentor by standing undefeated beside his captain.",
+      "horizonMilestone": "Defeat Commander Vane's elite guard"
+    },
+    {
+      "id": "dream-mira",
+      "characterId": "mira-solis",
+      "title": "The Complete Atlas of the Grand Sea",
+      "dreamSummary": "Map every hidden current, sky-squall, and ancient Poneglyph lane on Earth.",
+      "horizonMilestone": "Decipher the Saltspire Tide-Cipher & Horizon Stone"
+    },
+    {
+      "id": "dream-orrin",
+      "characterId": "orrin-keel",
+      "title": "The Unsinkable Horizon Ship",
+      "dreamSummary": "Build and sail a vessel whose keel can ride the Great Current beyond Suncrest.",
+      "horizonMilestone": "Upgrade the Dawnbreaker for the open sea"
+    }
+  ],
+  "foreshadowThreads": [
+    {
+      "id": "fs-seagate-key",
+      "sagaId": "saga-suncrest-horizon",
+      "plantedInArcId": "arc-windward-tide",
+      "payoffInArcId": "arc-saltspire-ashes",
+      "title": "The Spiral Tide-Mark",
+      "clueText": "Eldon's ancient Windward rubbing bears half a spiral tide-glyph matching no Navy chart.",
+      "payoffText": "Combined with the Saltspire stele, the spiral reveals the secret underwater channel beneath Bastion Shoal's Sea-Gate!",
+      "payoffFlagId": "fs_seagate_key_paid"
+    },
+    {
+      "id": "fs-horizon-stone",
+      "sagaId": "saga-suncrest-horizon",
+      "plantedInArcId": "arc-saltspire-ashes",
+      "payoffInArcId": "arc-bastion-seagate",
+      "title": "Voices Behind the Limestone Arch",
+      "clueText": "Mira notes that Commander Vane isn't just taxing ships—he's guarding an ancient stone inside the citadel.",
+      "payoffText": "The Ancient Horizon Stone beneath Bastion Shoal points straight into the Great Current of Saga II!",
+      "payoffFlagId": "fs_horizon_stone_paid"
+    }
+  ],
+  "worldReactions": [
+    {
+      "id": "wr-windward",
+      "arcId": "arc-windward-tide",
+      "characterId": "capt-rowan",
+      "headline": "EXTRA! DAWNBREAKER SMASHES WINDWARD LEVY!",
+      "paperEdition": "Suncrest News Coo · Vol. 14",
+      "bountyAfter": 2550000,
+      "reactionSummary": "Fishermen cheer in Coralhaven while Grand Navy cutters double patrols along the eastern strait."
+    },
+    {
+      "id": "wr-saltspire",
+      "arcId": "arc-saltspire-ashes",
+      "characterId": "capt-rowan",
+      "headline": "SALTSPIRE BEACON FALLS — CRIMSON WAKE OUTRUN!",
+      "paperEdition": "Suncrest News Coo · Vol. 19",
+      "bountyAfter": 4750000,
+      "reactionSummary": "Commander Vane declares martial blockade at Bastion Shoal; rival Captain Redwake swears revenge."
+    },
+    {
+      "id": "wr-bastion",
+      "arcId": "arc-bastion-seagate",
+      "characterId": "capt-rowan",
+      "headline": "IRON SEA-GATE SHATTERED! NEW SUPERNOVA RISES!",
+      "paperEdition": "Grand Sea Gazette · Special Edition",
+      "bountyAfter": 10450000,
+      "reactionSummary": "With Commander Vane defeated and the Horizon Stone uncovered, Dawnbreaker's banner echoes across the outer seas."
+    }
+  ],
+  "offscreenEvents": [
+    {
+      "id": "off-coralhaven-convoy",
+      "sagaId": "saga-suncrest-horizon",
+      "triggerFlagId": "wc_landed",
+      "factionId": "free-merchants",
+      "headline": "Coralhaven Spice Guild Eyes Windward Harbor",
+      "summary": "Merchant captains wait to see whether a bold crew will break the Navy's levy choke on Windward Cay."
+    },
+    {
+      "id": "off-crimson-mobilize",
+      "sagaId": "saga-suncrest-horizon",
+      "triggerAfterArcId": "arc-windward-tide",
+      "factionId": "crimson-wake",
+      "headline": "Crimson Wake Fleet Sails on Saltspire",
+      "summary": "Hearing of your Windward victory, Captain Redwake orders his volcanic raiders east to grab the basalt stele before you arrive."
+    },
+    {
+      "id": "off-admiral-dispatch",
+      "sagaId": "saga-suncrest-horizon",
+      "triggerAfterArcId": "arc-saltspire-ashes",
+      "factionId": "grand-navy",
+      "headline": "Commander Vane Raises the Iron Sea-Gate",
+      "summary": "Grand Navy frigates seal the northern approaches to Bastion Shoal—only a deciphered Poneglyph tide-channel can slip through."
+    }
+  ],
+  "recruitmentArcs": [
+    {
+      "id": "rec-kaelen",
+      "characterId": "kaelen-voss",
+      "arcId": "arc-windward-tide",
+      "requiredTrust": 45,
+      "requiredRespect": 40,
+      "woundId": "wound-kaelen-oath",
+      "dreamId": "dream-kaelen",
+      "captainHookQuote": "You stood between a whole harbor and a Navy levy without blinking. Hand me a bunk on the Dawnbreaker, Captain.",
+      "steps": [
+        { "id": "rs-k-1", "order": 1, "label": "Meet Kaelen at Windward Cay", "beatId": "beat-wc-land" },
+        { "id": "rs-k-2", "order": 2, "label": "Learn of the confiscated blade", "beatId": "beat-wc-meet-wound" },
+        { "id": "rs-k-3", "order": 3, "label": "Resolve Kaelen's Wound in Flashback", "beatId": "beat-wc-flashback" }
+      ]
+    },
+    {
+      "id": "rec-mira",
+      "characterId": "mira-solis",
+      "arcId": "arc-saltspire-ashes",
+      "requiredTrust": 45,
+      "requiredRespect": 40,
+      "woundId": "wound-mira-charts",
+      "dreamId": "dream-mira",
+      "captainHookQuote": "My observatory burned, but your ship has a clear horizon. Let me chart the Grand Sea from your quarterdeck!",
+      "steps": [
+        { "id": "rs-m-1", "order": 1, "label": "Meet Mira at Saltspire Outpost", "beatId": "beat-ss-land" },
+        { "id": "rs-m-2", "order": 2, "label": "Shield Mira's charts from Crimson Wake", "beatId": "beat-ss-split-ambush" }
+      ]
+    },
+    {
+      "id": "rec-orrin",
+      "characterId": "orrin-keel",
+      "arcId": "arc-saltspire-ashes",
+      "requiredTrust": 35,
+      "requiredRespect": 35,
+      "woundId": "wound-orrin-keel",
+      "dreamId": "dream-orrin",
+      "captainHookQuote": "Your hull took Navy iron and kept flying! Let me bolt volcanic oak onto that keel!",
+      "steps": [
+        { "id": "rs-o-1", "order": 1, "label": "Chart Cinderwake Reef", "beatId": "beat-ss-land" }
+      ]
+    }
+  ],
+  "rivalCrews": [
+    {
+      "id": "rival-crimson-wake",
+      "name": "Crimson Wake Fleet",
+      "captainName": "Captain Redwake",
+      "factionId": "crimson-wake",
+      "homeIslandId": "cinderwake-reef",
+      "shipName": "Obsidian Fang",
+      "bounty": 3800000,
+      "goal": "Seize the Saltspire Tide-Cipher and break through the Iron Sea-Gate ahead of the Dawnbreaker.",
+      "encounterIds": ["enc-cinderwake-raiders"],
+      "members": [
+        { "name": "Captain Redwake", "role": "Captain", "epithet": "Ember-Hook" },
+        { "name": "Vex Cinder", "role": "First Mate", "epithet": "Ash-Cutlass" },
+        { "name": "Brine-Jaw", "role": "Heavy", "epithet": "Reef-Breaker" }
+      ]
+    }
+  ],
+  "seaRoutes": [
+    {
+      "id": "route-windward-coralhaven",
+      "name": "Sunlit Trade Lane",
+      "fromIslandId": "windward-cay",
+      "toIslandId": "coralhaven-atoll",
+      "hazardLevel": 1,
+      "defaultUnlocked": true,
+      "description": "Calm merchant waters linking Windward Cove to Coralhaven Atoll's drydocks."
+    },
+    {
+      "id": "route-windward-saltspire",
+      "name": "East Levy Strait",
+      "fromIslandId": "windward-cay",
+      "toIslandId": "saltspire-outpost",
+      "hazardLevel": 2,
+      "defaultUnlocked": false,
+      "description": "Patrolled sea lane to Saltspire Outpost. Opens upon completing Arc I Departure."
+    },
+    {
+      "id": "route-saltspire-cinderwake",
+      "name": "Volcanic Drift Passage",
+      "fromIslandId": "saltspire-outpost",
+      "toIslandId": "cinderwake-reef",
+      "hazardLevel": 3,
+      "defaultUnlocked": false,
+      "description": "Ash-streaked reef waters leading into Crimson Wake territory."
+    },
+    {
+      "id": "route-saltspire-bastion",
+      "name": "Hidden Tide-Cipher Channel",
+      "fromIslandId": "saltspire-outpost",
+      "toIslandId": "bastion-shoal",
+      "hazardLevel": 4,
+      "defaultUnlocked": false,
+      "description": "Secret current beneath Commander Vane's blockade. Gated by the Saltspire Tide-Cipher Poneglyph!"
+    }
+  ],
+  "routeGates": [
+    {
+      "id": "gate-windward-saltspire",
+      "routeId": "route-windward-saltspire",
+      "label": "Windward Departure Clearance",
+      "requiredArcId": "arc-windward-tide",
+      "unlockHint": "Complete Arc I ('The Taxman's Tide') through Departure to open the East Levy Strait."
+    },
+    {
+      "id": "gate-saltspire-bastion",
+      "routeId": "route-saltspire-bastion",
+      "label": "Iron Sea-Gate Poneglyph Cipher",
+      "requiredClueId": "clue-saltspire-cipher",
+      "requiredArcId": "arc-saltspire-ashes",
+      "unlockHint": "Complete Arc II and decipher the Saltspire Tide-Cipher Poneglyph (requires Navigator Mira or Horizon Sight)."
+    }
+  ],
+  "poneglyphClues": [
+    {
+      "id": "clue-windward-rubbing",
+      "title": "Windward Beacon Rubbing",
+      "islandId": "windward-cay",
+      "arcId": "arc-windward-tide",
+      "inscription": "Half-spiral tide sigil etched beneath the old lighthouse plinth.",
+      "decipheredMeaning": "Points east to Saltspire Outpost, where the matching half of the Sea-Gate cipher was carved into basalt.",
+      "requiredCrewRole": "captain"
+    },
+    {
+      "id": "clue-saltspire-cipher",
+      "title": "Saltspire Tide-Cipher Stele",
+      "islandId": "saltspire-outpost",
+      "arcId": "arc-saltspire-ashes",
+      "inscription": "Ancient basalt spiral mapping a submerged deep-water trench bypassing Bastion Shoal's cannon wall.",
+      "decipheredMeaning": "Unlocks the Hidden Tide-Cipher Channel straight into Bastion Shoal's inner approach!",
+      "requiredCrewRole": "navigator",
+      "requiredPowerId": "pwr-foresight-step",
+      "unlocksRouteId": "route-saltspire-bastion"
+    },
+    {
+      "id": "clue-horizon-stone",
+      "title": "Ancient Horizon Stone",
+      "islandId": "bastion-shoal",
+      "arcId": "arc-bastion-seagate",
+      "inscription": "Monolithic crimson sea-stone hidden behind Commander Vane's citadel vault.",
+      "decipheredMeaning": "Charts the first coordinate of the Great Current—setting the stage for Saga II!",
+      "requiredCrewRole": "navigator"
+    }
+  ],
+  "arcOutcomes": [
+    {
+      "id": "out-wc-liberated",
+      "arcId": "arc-windward-tide",
+      "kind": "liberated",
+      "title": "Windward Liberated",
+      "summary": "Tax ledgers burned; fishermen fly an allied free pennant beneath the beacon.",
+      "islandId": "windward-cay",
+      "resultingControl": "allied",
+      "bountyCharacterId": "capt-rowan",
+      "bountyDelta": 400000
+    },
+    {
+      "id": "out-wc-allied",
+      "arcId": "arc-windward-tide",
+      "kind": "allied",
+      "title": "Merchant Guild Charter",
+      "summary": "Windward Cove enters Coralhaven's free trade pact with lowered levies.",
+      "islandId": "windward-cay",
+      "resultingControl": "allied",
+      "bountyCharacterId": "capt-rowan",
+      "bountyDelta": 300000
+    },
+    {
+      "id": "out-wc-occupied",
+      "arcId": "arc-windward-tide",
+      "kind": "occupied",
+      "title": "Pirate Tribute Port",
+      "summary": "Dawnbreaker claims Windward Cay outright, raising tribute and notoriety.",
+      "islandId": "windward-cay",
+      "resultingControl": "pirate-held",
+      "bountyCharacterId": "capt-rowan",
+      "bountyDelta": 750000
+    },
+    {
+      "id": "out-ss-allied",
+      "arcId": "arc-saltspire-ashes",
+      "kind": "liberated",
+      "title": "Free Signal Harbor",
+      "summary": "Saltspire returns to local salt-smokers under Dawnbreaker protection.",
+      "islandId": "saltspire-outpost",
+      "resultingControl": "allied",
+      "bountyCharacterId": "capt-rowan",
+      "bountyDelta": 800000
+    },
+    {
+      "id": "out-ss-pirate",
+      "arcId": "arc-saltspire-ashes",
+      "kind": "occupied",
+      "title": "Dawnbreaker Stronghold",
+      "summary": "Saltspire flies the Dawnbreaker flag as a staging post against Bastion Shoal.",
+      "islandId": "saltspire-outpost",
+      "resultingControl": "pirate-held",
+      "bountyCharacterId": "capt-rowan",
+      "bountyDelta": 1200000
+    },
+    {
+      "id": "out-bs-liberated",
+      "arcId": "arc-bastion-seagate",
+      "kind": "liberated",
+      "title": "Open Sea-Gate",
+      "summary": "The Iron Sea-Gate stands open to every free sailor across Suncrest Sea.",
+      "islandId": "bastion-shoal",
+      "resultingControl": "allied",
+      "bountyCharacterId": "capt-rowan",
+      "bountyDelta": 2500000
+    },
+    {
+      "id": "out-bs-pirate",
+      "arcId": "arc-bastion-seagate",
+      "kind": "occupied",
+      "title": "Pirate Citadel",
+      "summary": "Bastion Shoal becomes the flagship fortress of the Dawnbreaker Fleet.",
+      "islandId": "bastion-shoal",
+      "resultingControl": "pirate-held",
+      "bountyCharacterId": "capt-rowan",
+      "bountyDelta": 3500000
+    }
+  ]
+}

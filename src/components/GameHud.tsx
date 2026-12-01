@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Anchor,
   Backpack,
+  BookOpen,
   Bug,
   ChevronDown,
   ChevronUp,
@@ -30,6 +31,7 @@ import { ActivePanel, getActiveCrewMember, getCurrentBountyTier, useGameStore } 
 import { simWorld } from '../game/simState';
 import { inputController } from '../game/input';
 import { computeDodgeProfile, getFighterAttackSlots } from '../game/openWorldCombat';
+import { ODA_PHASE_LABELS, getActiveStoryBeat } from '../game/storyEngine';
 
 function formatTimeOfDay(hour: number): string {
   const h = Math.floor(hour) % 24;
@@ -177,6 +179,8 @@ export function GameHud() {
   const openWorldDodge = useGameStore((s) => s.openWorldDodge);
   const openWorldFlee = useGameStore((s) => s.openWorldFlee);
   const triggerNearbyInteraction = useGameStore((s) => s.triggerNearbyInteraction);
+  const story = useGameStore((s) => s.story);
+  const openStoryBeatModal = useGameStore((s) => s.openStoryBeatModal);
 
   const activeFighter = getActiveCrewMember(db, activeCrewId);
   const attackSlots = getFighterAttackSlots(activeFighter, db.powers, db.weapons);
@@ -188,6 +192,10 @@ export function GameHud() {
   ).length;
   const currentIsland = db.islands.find((i) => i.id === currentIslandId) ?? db.islands[0];
   const bountyTier = getCurrentBountyTier(db, bounty);
+  const activeStoryBeat = getActiveStoryBeat(db, story);
+  const activeStoryArc = activeStoryBeat
+    ? db.story?.arcs.find((a) => a.id === activeStoryBeat.arcId)
+    : undefined;
 
   // Delayed trailing HP bar ghost percentage
   const hpPct = Math.max(0, Math.min(100, Math.round((activeFighter.stats.hp / activeFighter.stats.maxHp) * 100)));
@@ -205,6 +213,7 @@ export function GameHud() {
   if (phase !== 'playing') return null;
 
   const dockTabs: Array<{ id: Exclude<ActivePanel, null>; label: string; icon: React.ReactNode }> = [
+    { id: 'story', label: 'Campaign', icon: <BookOpen className="w-3.5 h-3.5" /> },
     { id: 'crew', label: `Crew (${recruitedCount})`, icon: <Users className="w-3.5 h-3.5" /> },
     { id: 'inventory', label: 'Bag', icon: <Backpack className="w-3.5 h-3.5" /> },
     { id: 'craft', label: 'Craft/Fuse', icon: <Hammer className="w-3.5 h-3.5" /> },
@@ -371,6 +380,31 @@ export function GameHud() {
                 );
               })}
             </div>
+          )}
+
+          {/* Compact Campaign Objective Tracker (Desktop only when not in active open-world combat) */}
+          {activeStoryBeat && !openWorldFight && !activePanel && (
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="hud-campaign-tracker"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                openStoryBeatModal(activeStoryBeat.id);
+              }}
+              className="hidden sm:block pointer-events-auto nautical-panel rounded-lg px-3 py-2 w-[278px] text-left hover:border-[#f4c96b] transition-colors cursor-pointer"
+            >
+              <div className="flex items-center justify-between gap-2 text-[10px] font-mono-num uppercase tracking-wider text-[#d4a24c]">
+                <span className="truncate">
+                  {activeStoryArc ? `Arc 0${activeStoryArc.order}` : 'Campaign'} ·{' '}
+                  {ODA_PHASE_LABELS[activeStoryBeat.phaseKind]}
+                </span>
+                <span className="text-[#4fd1c5] font-bold shrink-0">Play Beat</span>
+              </div>
+              <div className="font-display font-bold text-xs text-[#f7eed9] truncate mt-0.5">
+                {activeStoryBeat.title}
+              </div>
+            </button>
           )}
         </div>
 
