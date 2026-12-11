@@ -340,34 +340,35 @@ export function generateIslandPropPlacements(island: IslandData): {
     return true;
   };
 
-  // Seeded trees scaled for larger open-world islands (capped at 46 for fast software WebGL)
-  const targetTrees = island.radius >= 50 ? 46 : 32;
+  // Seeded trees scaled cleanly from tiny intermediate islets to sprawling major islands
+  const targetTrees = island.radius < 26 ? 10 : island.radius >= 70 ? 56 : island.radius >= 50 ? 44 : 30;
   let attempts = 0;
-  while (trees.length < targetTrees && attempts < 420) {
+  while (trees.length < targetTrees && attempts < 520) {
     attempts++;
     const angle = rng() * Math.PI * 2;
     const rad = Math.sqrt(rng()) * (island.radius * 0.85);
     const lx = Math.cos(angle) * rad;
     const lz = Math.sin(angle) * rad;
     const y = getIslandLocalHeight(island, lx, lz);
-    if (y < 0.85) continue;
-    if (!isClear(lx, lz, 1.5)) continue;
-    if (trees.some((t) => Math.hypot(t.x - lx, t.z - lz) < 4.2)) continue;
+    if (y < 0.72) continue;
+    if (!isClear(lx, lz, island.radius < 26 ? 1.0 : 1.5)) continue;
+    const minSpacing = island.radius < 26 ? 2.8 : 4.6;
+    if (trees.some((t) => Math.hypot(t.x - lx, t.z - lz) < minSpacing)) continue;
     trees.push({
       x: lx,
       y: y - 0.1,
       z: lz,
       rotY: rng() * Math.PI * 2,
-      scale: 0.9 + rng() * 0.45,
+      scale: (island.radius < 26 ? 0.78 : 0.92) + rng() * 0.45,
       tint: (rng() - 0.5) * 0.18,
       season: getIslandSeasonAt(island, lx, lz),
     });
   }
 
   // Seeded coastal & ridge rocks
-  const targetRocks = island.radius >= 50 ? 34 : 24;
+  const targetRocks = island.radius < 26 ? 9 : island.radius >= 70 ? 42 : island.radius >= 50 ? 32 : 22;
   attempts = 0;
-  while (rocks.length < targetRocks && attempts < 340) {
+  while (rocks.length < targetRocks && attempts < 400) {
     attempts++;
     const angle = rng() * Math.PI * 2;
     const rad = Math.sqrt(rng()) * (island.radius * 0.94);
@@ -381,7 +382,7 @@ export function generateIslandPropPlacements(island: IslandData): {
       y: y - 0.15,
       z: lz,
       rotY: rng() * Math.PI * 2,
-      scale: 0.8 + rng() * 0.85,
+      scale: (island.radius < 26 ? 0.68 : 0.82) + rng() * 0.85,
       tint: (rng() - 0.5) * 0.16,
       season: getIslandSeasonAt(island, lx, lz),
     });
@@ -392,7 +393,8 @@ export function generateIslandPropPlacements(island: IslandData): {
     const axis = island.seasonProfile.splitAxisAngle ?? 0;
     const dirX = Math.cos(axis);
     const dirZ = Math.sin(axis);
-    for (let s = -island.radius * 0.68; s <= island.radius * 0.68; s += 11.5) {
+    const seamStep = island.radius < 26 ? 6.5 : 13.5;
+    for (let s = -island.radius * 0.68; s <= island.radius * 0.68; s += seamStep) {
       const lx = dirX * s + (rng() - 0.5) * 3.5;
       const lz = dirZ * s + (rng() - 0.5) * 3.5;
       const y = getIslandLocalHeight(island, lx, lz);
@@ -413,6 +415,369 @@ export function generateIslandPropPlacements(island: IslandData): {
   }
 
   return { trees, rocks, seamMarkers };
+}
+
+/** Playable Suncrest Sea world bounds covering the enlarged archipelago, tiny islets, and Saga II preview */
+export const SUNCREST_WORLD_BOUNDS = {
+  minX: -480,
+  maxX: 540,
+  minZ: -640,
+  maxZ: 200,
+} as const;
+
+/**
+ * Six small, walkable, sail-around islets and sea-stacks nestled in the ocean channels
+ * between the 5 major Suncrest Sea islands. Kept separate from db.islands so story/save
+ * schemas stay cleanly anchored to the 5 campaign islands while enriching open-sea exploration.
+ */
+export const TINY_INTERMEDIATE_ISLETS: IslandData[] = [
+  {
+    id: 'islet-gullrock-spit',
+    name: 'Gullrock Spit',
+    seaRegion: 'Suncrest Sea',
+    biome: 'tropical-cove',
+    seasonProfile: {
+      mode: 'single',
+      primarySeason: 'spring',
+      label: 'Spring Blossom Sea-Stack',
+    },
+    zones: [
+      {
+        id: 'iz-gullrock-beach',
+        name: 'Gullrock Cove',
+        offsetX: 0,
+        offsetZ: 6,
+        radius: 14,
+        season: 'spring',
+        stealthRisk: 'low',
+        temptationTags: ['gold'],
+        description: 'A tiny windswept blossom islet halfway between Windward Cay and Saltspire Outpost.',
+      },
+    ],
+    dangerLevel: 1,
+    factionControl: 'neutral',
+    controllingFactionId: 'island-civilians',
+    reputation: 0,
+    taxRate: 0,
+    seed: 7101,
+    radius: 17,
+    maxElevation: 6.2,
+    travelPosition: { x: 158, y: 0, z: -84 },
+    dockOffset: { x: -13, z: 9, yaw: -0.95 },
+    landingZoneOffset: { x: -7, z: 6 },
+    description: 'A small sandy sea-stack dotted with wind-bent palms between Windward Cay and Saltspire.',
+    palette: {
+      sand: '#ebd7a7',
+      grass: '#5aa65c',
+      rock: '#7a7770',
+      foliage: '#2f8c56',
+      accent: '#e6b85c',
+    },
+    landmarks: [],
+    buildings: [],
+    resources: [
+      { id: 'res-islet-gullrock', itemId: 'driftwood', label: 'Washed-Up Timber', offsetX: 5, offsetZ: -4, yieldQty: 2 },
+    ],
+    chests: [
+      {
+        id: 'chest-islet-gullrock',
+        name: 'Castaway Salt-Chest',
+        offsetX: 2,
+        offsetZ: -7,
+        loot: [{ itemId: 'rum', qty: 1 }],
+        goldReward: 65,
+      },
+    ],
+    questHooks: [],
+  },
+  {
+    id: 'islet-driftwood-sandbar',
+    name: 'Driftwood Sandbar',
+    seaRegion: 'Suncrest Sea',
+    biome: 'coral-atoll',
+    seasonProfile: {
+      mode: 'single',
+      primarySeason: 'summer',
+      label: 'Sunlit Palm Sandbar',
+    },
+    zones: [
+      {
+        id: 'iz-driftwood-shoal',
+        name: 'Sun-Bleached Shoal',
+        offsetX: 0,
+        offsetZ: 5,
+        radius: 15,
+        season: 'summer',
+        stealthRisk: 'low',
+        temptationTags: ['feast', 'gold'],
+        description: 'A golden palm sandbar nestled along the trade route between Windward Cay and Coralhaven.',
+      },
+    ],
+    dangerLevel: 1,
+    factionControl: 'neutral',
+    controllingFactionId: 'free-merchants',
+    reputation: 0,
+    taxRate: 0,
+    seed: 7202,
+    radius: 18,
+    maxElevation: 5.4,
+    travelPosition: { x: -156, y: 0, z: -92 },
+    dockOffset: { x: 14, z: 9, yaw: 0.95 },
+    landingZoneOffset: { x: 8, z: 5 },
+    description: 'A sun-bleached coral sandbar with swaying palms and tidepools between Windward and Coralhaven.',
+    palette: {
+      sand: '#f4e2b8',
+      grass: '#52ad70',
+      rock: '#8d8078',
+      foliage: '#2b9468',
+      accent: '#2aa89c',
+    },
+    landmarks: [],
+    buildings: [],
+    resources: [
+      { id: 'res-islet-driftwood', itemId: 'sea-herb', label: 'Sandbar Spice Tuft', offsetX: -5, offsetZ: -5, yieldQty: 2 },
+    ],
+    chests: [
+      {
+        id: 'chest-islet-driftwood',
+        name: 'Merchant Flotsam Coffer',
+        offsetX: -3,
+        offsetZ: -8,
+        loot: [{ itemId: 'sugar', qty: 2 }],
+        goldReward: 70,
+      },
+    ],
+    questHooks: [],
+  },
+  {
+    id: 'islet-lantern-key',
+    name: 'Lantern Key',
+    seaRegion: 'Suncrest Sea',
+    biome: 'tropical-cove',
+    seasonProfile: {
+      mode: 'split',
+      primarySeason: 'spring',
+      secondarySeason: 'autumn',
+      splitAxisAngle: 0.35,
+      label: 'Crossroads Amber Cay',
+    },
+    zones: [
+      {
+        id: 'iz-lantern-knoll',
+        name: 'Lantern Watch Knoll',
+        offsetX: 0,
+        offsetZ: 0,
+        radius: 17,
+        season: 'autumn',
+        stealthRisk: 'low',
+        temptationTags: ['lore', 'gold'],
+        description: 'A central crossroads cay where free captains leave signal lanterns for passing crews.',
+      },
+    ],
+    dangerLevel: 2,
+    factionControl: 'neutral',
+    controllingFactionId: 'island-civilians',
+    reputation: 0,
+    taxRate: 0,
+    seed: 7303,
+    radius: 21,
+    maxElevation: 7.5,
+    travelPosition: { x: 8, y: 0, z: -228 },
+    dockOffset: { x: 0, z: 19, yaw: 0 },
+    landingZoneOffset: { x: 0, z: 12 },
+    description: 'A rocky amber-leafed crossroads cay sitting at the very heart of the Suncrest Sea channels.',
+    palette: {
+      sand: '#e2c790',
+      grass: '#94773e',
+      rock: '#6c6560',
+      foliage: '#c45e2b',
+      accent: '#e09a3c',
+    },
+    landmarks: [],
+    buildings: [],
+    resources: [
+      { id: 'res-islet-lantern', itemId: 'iron-ore', label: 'Crossroads Iron Outcrop', offsetX: -7, offsetZ: -6, yieldQty: 2 },
+    ],
+    chests: [
+      {
+        id: 'chest-islet-lantern',
+        name: 'Wayfarer Dead-Drop Box',
+        offsetX: 6,
+        offsetZ: -8,
+        loot: [{ itemId: 'sailcloth', qty: 2 }],
+        goldReward: 95,
+      },
+    ],
+    questHooks: [],
+  },
+  {
+    id: 'islet-frostfin-skag',
+    name: 'Frostfin Skag',
+    seaRegion: 'Suncrest Sea',
+    biome: 'craggy-outpost',
+    seasonProfile: {
+      mode: 'single',
+      primarySeason: 'winter',
+      label: 'Rime Basalt Sea-Stack',
+    },
+    zones: [
+      {
+        id: 'iz-frostfin-crag',
+        name: 'Frostfin Shelf',
+        offsetX: 0,
+        offsetZ: 4,
+        radius: 14,
+        season: 'winter',
+        stealthRisk: 'medium',
+        temptationTags: ['relic'],
+        description: 'A jagged frost-dusted basalt skag standing watch between Saltspire and Bastion Shoal.',
+      },
+    ],
+    dangerLevel: 3,
+    factionControl: 'neutral',
+    controllingFactionId: 'grand-navy',
+    reputation: 0,
+    taxRate: 0,
+    seed: 7404,
+    radius: 17,
+    maxElevation: 7.8,
+    travelPosition: { x: 292, y: 0, z: -342 },
+    dockOffset: { x: -14, z: 8, yaw: -1.0 },
+    landingZoneOffset: { x: -8, z: 5 },
+    description: 'A sharp winter basalt outcrop dusted in sea-rime between Saltspire Outpost and Bastion Shoal.',
+    palette: {
+      sand: '#d4e2ed',
+      grass: '#e2eef7',
+      rock: '#667b90',
+      foliage: '#7aa9c4',
+      accent: '#7cd8f5',
+    },
+    landmarks: [],
+    buildings: [],
+    resources: [
+      { id: 'res-islet-frostfin', itemId: 'shock-coil', label: 'Frosted Signal Capacitor', offsetX: 5, offsetZ: -5, yieldQty: 1 },
+    ],
+    chests: [],
+    questHooks: [],
+  },
+  {
+    id: 'islet-ember-tide-atoll',
+    name: 'Ember-Tide Atoll',
+    seaRegion: 'Suncrest Sea',
+    biome: 'volcanic-reef',
+    seasonProfile: {
+      mode: 'single',
+      primarySeason: 'summer',
+      label: 'Scorched Volcanic Reeflet',
+    },
+    zones: [
+      {
+        id: 'iz-ember-tide',
+        name: 'Basalt Tide Shelf',
+        offsetX: 0,
+        offsetZ: 4,
+        radius: 15,
+        season: 'summer',
+        stealthRisk: 'medium',
+        temptationTags: ['relic', 'gold'],
+        description: 'A warm cinder-stone reeflet marking the passage from Coralhaven toward Cinderwake Reef.',
+      },
+    ],
+    dangerLevel: 2,
+    factionControl: 'neutral',
+    controllingFactionId: 'crimson-wake',
+    reputation: 0,
+    taxRate: 0,
+    seed: 7505,
+    radius: 18,
+    maxElevation: 6.8,
+    travelPosition: { x: -272, y: 0, z: -340 },
+    dockOffset: { x: 14, z: 9, yaw: 0.9 },
+    landingZoneOffset: { x: 8, z: 5 },
+    description: 'A dark volcanic reeflet with glowing ember pebbles between Coralhaven Atoll and Cinderwake Reef.',
+    palette: {
+      sand: '#755c4e',
+      grass: '#7d4d31',
+      rock: '#3a3034',
+      foliage: '#b85026',
+      accent: '#ff7034',
+    },
+    landmarks: [],
+    buildings: [],
+    resources: [
+      { id: 'res-islet-embertide', itemId: 'flame-stone', label: 'Warm Cinder Node', offsetX: -5, offsetZ: -6, yieldQty: 1 },
+    ],
+    chests: [],
+    questHooks: [],
+  },
+  {
+    id: 'islet-smugglers-shoal',
+    name: "Smuggler's Shoal",
+    seaRegion: 'Suncrest Sea',
+    biome: 'limestone-fortress',
+    seasonProfile: {
+      mode: 'split',
+      primarySeason: 'winter',
+      secondarySeason: 'autumn',
+      splitAxisAngle: 1.3,
+      label: 'Frost & Amber Smuggler Cay',
+    },
+    zones: [
+      {
+        id: 'iz-smugglers-cove',
+        name: 'Contraband Cove',
+        offsetX: 0,
+        offsetZ: 6,
+        radius: 16,
+        season: 'winter',
+        stealthRisk: 'medium',
+        temptationTags: ['contraband', 'gold'],
+        description: 'A hidden limestone shoal in the northern channel where free crews cache supplies between Cinderwake and Bastion.',
+      },
+    ],
+    dangerLevel: 3,
+    factionControl: 'neutral',
+    controllingFactionId: 'island-civilians',
+    reputation: 0,
+    taxRate: 0,
+    seed: 7606,
+    radius: 20,
+    maxElevation: 7.2,
+    travelPosition: { x: 18, y: 0, z: -468 },
+    dockOffset: { x: 0, z: 18, yaw: 0 },
+    landingZoneOffset: { x: 0, z: 11 },
+    description: 'A secluded limestone cay in the broad northern channel between Cinderwake Reef and Bastion Shoal.',
+    palette: {
+      sand: '#dcd2bd',
+      grass: '#7a8a56',
+      rock: '#8d969e',
+      foliage: '#587854',
+      accent: '#d4a24c',
+    },
+    landmarks: [],
+    buildings: [],
+    resources: [
+      { id: 'res-islet-smugglers', itemId: 'iron-ore', label: 'Hidden Salvage Crate', offsetX: -6, offsetZ: -5, yieldQty: 2 },
+    ],
+    chests: [
+      {
+        id: 'chest-islet-smugglers',
+        name: "Smuggler's Rum & Reales Stash",
+        offsetX: 6,
+        offsetZ: -7,
+        loot: [
+          { itemId: 'rum', qty: 2 },
+          { itemId: 'iron-ore', qty: 2 },
+        ],
+        goldReward: 135,
+      },
+    ],
+    questHooks: [],
+  },
+];
+
+export function isTinyIntermediateIslet(islandId: string): boolean {
+  return TINY_INTERMEDIATE_ISLETS.some((i) => i.id === islandId);
 }
 
 /** Find nearest island to a world position */

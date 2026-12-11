@@ -13,6 +13,8 @@ import {
 import { CompanionBehavior, simWorld } from '../game/simState';
 import { inputController } from '../game/input';
 import {
+  SUNCREST_WORLD_BOUNDS,
+  TINY_INTERMEDIATE_ISLETS,
   findNearestIsland,
   getIslandDockWorldPos,
   getIslandSeasonAt,
@@ -159,7 +161,7 @@ function OceanSurface() {
   const weather = useGameStore((s) => s.weather);
 
   const geo = useMemo(() => {
-    const g = new THREE.PlaneGeometry(760, 760, 48, 48);
+    const g = new THREE.PlaneGeometry(1200, 1200, 54, 54);
     g.rotateX(-Math.PI / 2);
     return g;
   }, []);
@@ -270,7 +272,7 @@ function AtmosphereRig() {
     else _skyColor.set('#78c0e0');
 
     scene.background = _skyColor;
-    const fogDensity = w === 'fog' ? 0.0085 : w === 'squall' ? 0.0052 : 0.0024;
+    const fogDensity = w === 'fog' ? 0.0072 : w === 'squall' ? 0.0042 : 0.00145;
     if (!(scene.fog instanceof THREE.FogExp2)) {
       scene.fog = new THREE.FogExp2(_skyColor.getHex(), fogDensity);
     } else {
@@ -329,7 +331,7 @@ function PlacedStructuresLayer() {
   const islands = useGameStore((s) => s.db.islands);
   const saga2Biome = useGameStore((s) => s.saga2Biome);
   const allIslands = useMemo(
-    () => [...islands, createSaga2PreviewIsland(saga2Biome)],
+    () => [...islands, ...TINY_INTERMEDIATE_ISLETS, createSaga2PreviewIsland(saga2Biome)],
     [islands, saga2Biome],
   );
   const refs = useRef<Record<string, THREE.Group | null>>({});
@@ -1051,7 +1053,7 @@ function WorldSimulationController() {
     return beat ? getBeatWorldAnchor(db, beat) : null;
   }, [db, story]);
   const allIslandsMemo = useMemo(
-    () => [...db.islands, createSaga2PreviewIsland(saga2Biome)],
+    () => [...db.islands, ...TINY_INTERMEDIATE_ISLETS, createSaga2PreviewIsland(saga2Biome)],
     [db.islands, saga2Biome],
   );
   const activeStoryAnchorY = useMemo(() => {
@@ -1063,7 +1065,7 @@ function WorldSimulationController() {
     const dt = Math.min(rawDt, 0.05);
     const state = useGameStore.getState();
     const saga2Isl = createSaga2PreviewIsland(state.saga2Biome);
-    const islands = [...state.db.islands, saga2Isl];
+    const islands = [...state.db.islands, ...TINY_INTERMEDIATE_ISLETS, saga2Isl];
     simWorld.autoTriggerCooldown = Math.max(0, simWorld.autoTriggerCooldown - dt);
     simWorld.seaGatePushToastCooldown = Math.max(0, simWorld.seaGatePushToastCooldown - dt);
 
@@ -1073,14 +1075,14 @@ function WorldSimulationController() {
       nextTimeOfDay = (state.timeOfDay + dt * 0.065) % 24;
     }
 
-    // 1. TITLE SCREEN: Smooth atmospheric camera flyover around Windward Cay & Dawnbreaker
+    // 1. TITLE SCREEN: Smooth atmospheric camera flyover around enlarged Windward Cay & Dawnbreaker
     if (state.phase === 'title') {
       const t = simWorld.elapsedTime * 0.14;
-      const radius = 72;
+      const radius = 98;
       const camX = Math.sin(t) * radius;
-      const camZ = 18 + Math.cos(t) * radius;
-      camera.position.set(camX, 26 + Math.sin(t * 1.3) * 3.0, camZ);
-      camera.lookAt(0, 5.5, 6);
+      const camZ = 22 + Math.cos(t) * radius;
+      camera.position.set(camX, 34 + Math.sin(t * 1.3) * 3.5, camZ);
+      camera.lookAt(0, 6.5, 8);
       if (shipRef.current) {
         const wy = getWaveHeight(simWorld.shipPos.x, simWorld.shipPos.z, simWorld.elapsedTime, 0.85);
         shipRef.current.position.set(simWorld.shipPos.x, wy + 0.18, simWorld.shipPos.z);
@@ -1480,8 +1482,8 @@ function WorldSimulationController() {
           );
         }
       } else if (terrainAtNext < 0.25) {
-        nextHydro.x = THREE.MathUtils.clamp(nextHydro.x, -260, 260);
-        nextHydro.z = THREE.MathUtils.clamp(nextHydro.z, -290, 140);
+        nextHydro.x = THREE.MathUtils.clamp(nextHydro.x, SUNCREST_WORLD_BOUNDS.minX, SUNCREST_WORLD_BOUNDS.maxX);
+        nextHydro.z = THREE.MathUtils.clamp(nextHydro.z, SUNCREST_WORLD_BOUNDS.minZ, SUNCREST_WORLD_BOUNDS.maxZ);
       } else {
         nextHydro.x = simWorld.shipHydro.x;
         nextHydro.z = simWorld.shipHydro.z;
@@ -2212,14 +2214,14 @@ function WorldSimulationController() {
       if (distToShip < 16) {
         state.spawnNearbyOpenSeaSquadron({ kind: 'patrol', maxShips: 1 });
         simWorld.patrolInterceptCooldown = CAMPAIGN_PATROL_INTERCEPT_COOLDOWN_SEC;
-        simWorld.patrolPos.x = 148;
-        simWorld.patrolPos.z = -112;
+        simWorld.patrolPos.x = 205;
+        simWorld.patrolPos.z = -110;
       }
     } else {
       simWorld.patrolChasing = false;
       simWorld.patrolPhase += dt * 0.14;
-      const targetX = 112 + Math.cos(simWorld.patrolPhase) * 34;
-      const targetZ = -68 + Math.sin(simWorld.patrolPhase) * 28;
+      const targetX = 145 + Math.cos(simWorld.patrolPhase) * 36;
+      const targetZ = -10 + Math.sin(simWorld.patrolPhase) * 28;
       simWorld.patrolYaw = Math.atan2(targetX - simWorld.patrolPos.x, targetZ - simWorld.patrolPos.z);
       simWorld.patrolPos.x = THREE.MathUtils.lerp(simWorld.patrolPos.x, targetX, dt * 1.2);
       simWorld.patrolPos.z = THREE.MathUtils.lerp(simWorld.patrolPos.z, targetZ, dt * 1.2);
@@ -2227,9 +2229,9 @@ function WorldSimulationController() {
     simWorld.patrolPos.y = getWaveHeight(simWorld.patrolPos.x, simWorld.patrolPos.z, simWorld.elapsedTime, weatherFactor) + 0.16;
 
     // 5B. CRIMSON WAKE / SAGA II RIVAL FLAGSHIP PATROL LOOP
-    simWorld.rivalPhase += dt * 0.14;
-    const rivalTargetX = 68 + Math.cos(simWorld.rivalPhase) * 108;
-    const rivalTargetZ = -206 + Math.sin(simWorld.rivalPhase * 0.85) * 52;
+    simWorld.rivalPhase += dt * 0.12;
+    const rivalTargetX = 10 + Math.cos(simWorld.rivalPhase) * 115;
+    const rivalTargetZ = -340 + Math.sin(simWorld.rivalPhase * 0.85) * 42;
     simWorld.rivalYaw = Math.atan2(rivalTargetX - simWorld.rivalPos.x, rivalTargetZ - simWorld.rivalPos.z);
     simWorld.rivalPos.x = THREE.MathUtils.lerp(simWorld.rivalPos.x, rivalTargetX, dt * 1.1);
     simWorld.rivalPos.z = THREE.MathUtils.lerp(simWorld.rivalPos.z, rivalTargetZ, dt * 1.1);
@@ -2840,7 +2842,7 @@ export const OceanWorld = React.memo(function OceanWorld() {
         frameloop={isSoftwareGl ? 'demand' : 'always'}
         dpr={isSoftwareGl ? 1 : [1, 2]}
         shadows={!isSoftwareGl}
-        camera={{ fov: 54, near: 0.3, far: 540, position: [0, 16, 46] }}
+        camera={{ fov: 54, near: 0.3, far: 900, position: [0, 18, 62] }}
         gl={{
           antialias: !isSoftwareGl,
           powerPreference: 'high-performance',
@@ -2867,6 +2869,19 @@ export const OceanWorld = React.memo(function OceanWorld() {
             )}
             storyFeastActive={isIslandFeastActive(db, story, island.id)}
             poneglyphs={allPoneglyphs.filter((pg) => pg.islandId === island.id)}
+          />
+        ))}
+
+        {/* Tiny Explorable Intermediate Islets & Sea-Stacks Between the Major Islands */}
+        {TINY_INTERMEDIATE_ISLETS.map((islet) => (
+          <IslandChunk
+            key={islet.id}
+            island={islet}
+            discoveredLandmarks={discoveredLandmarks}
+            openedChests={openedChests}
+            gatheredNodes={gatheredNodes}
+            encounterCleared={true}
+            isTinyIslet
           />
         ))}
 

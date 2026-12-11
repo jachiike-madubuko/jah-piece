@@ -30,10 +30,13 @@ import {
   useCombatFood,
 } from './combatEngine';
 import {
+  SUNCREST_WORLD_BOUNDS,
+  TINY_INTERMEDIATE_ISLETS,
   findNearestIsland,
   getIslandDockWorldPos,
   getIslandLandingWorldPos,
   getWorldTerrainHeight,
+  isTinyIntermediateIslet,
 } from './worldMath';
 import { CompanionBehavior, MovementMode, createInitialSimState, simWorld } from './simState';
 import { soundFx } from './audio';
@@ -876,26 +879,29 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (state.phase !== 'playing') return;
 
     if (!state.isSailing) {
+      const onTinyIslet = isTinyIntermediateIslet(state.currentIslandId);
       // Check if departing this island triggers Escape the Island (not allied OR Navy patrol in sight!)
-      const currentIsland =
-        state.db.islands.find((i) => i.id === state.currentIslandId) ??
-        findNearestIsland(state.db.islands, simWorld.playerPos.x, simWorld.playerPos.z).island;
-      const escapeCheck = evaluateEscapeTrigger({
-        island: currentIsland,
-        playerPos: { x: simWorld.playerPos.x, z: simWorld.playerPos.z },
-        patrolPos: { x: simWorld.patrolPos.x, z: simWorld.patrolPos.z },
-        patrolChasing: simWorld.patrolChasing,
-      });
-      if (escapeCheck.shouldTrigger && escapeCheck.reason) {
-        state.startIslandEscape({
-          islandId: currentIsland.id,
-          reason: escapeCheck.reason,
-          headline: escapeCheck.headline,
+      if (!onTinyIslet) {
+        const currentIsland =
+          state.db.islands.find((i) => i.id === state.currentIslandId) ??
+          findNearestIsland(state.db.islands, simWorld.playerPos.x, simWorld.playerPos.z).island;
+        const escapeCheck = evaluateEscapeTrigger({
+          island: currentIsland,
+          playerPos: { x: simWorld.playerPos.x, z: simWorld.playerPos.z },
+          patrolPos: { x: simWorld.patrolPos.x, z: simWorld.patrolPos.z },
+          patrolChasing: simWorld.patrolChasing,
         });
-        return;
+        if (escapeCheck.shouldTrigger && escapeCheck.reason) {
+          state.startIslandEscape({
+            islandId: currentIsland.id,
+            reason: escapeCheck.reason,
+            headline: escapeCheck.headline,
+          });
+          return;
+        }
       }
 
-      // Safe departure from allied harbor -> board ship normally
+      // Safe departure from allied harbor or uncharted tiny islet -> board ship normally
       simWorld.playerMode = 'sail';
       simWorld.sailOpen = true;
       simWorld.shipHydro.x = simWorld.shipPos.x;
@@ -910,8 +916,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       soundFx.playSailHorn();
       state.pushToast(`Boarded ${state.ship.name} — Set sail across Suncrest Sea!`, 'teal');
     } else {
-      // Disembark to nearest island landing zone if close enough, otherwise swim beside ship
-      const { island, distance } = findNearestIsland(state.db.islands, simWorld.shipPos.x, simWorld.shipPos.z);
+      // Disembark to nearest major island or tiny intermediate islet if close enough, otherwise swim beside ship
+      const dockableIslands = [
+        ...state.db.islands,
+        ...TINY_INTERMEDIATE_ISLETS,
+        createSaga2PreviewIsland(state.saga2Biome),
+      ];
+      const { island, distance } = findNearestIsland(dockableIslands, simWorld.shipPos.x, simWorld.shipPos.z);
       if (distance <= island.radius + 26) {
         const land = getIslandLandingWorldPos(island);
         const dock = getIslandDockWorldPos(island);
@@ -1287,7 +1298,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       }
       return;
     }
-    const island = state.db.islands.find((i) => i.id === islandId);
+    const allIslands = [
+      ...state.db.islands,
+      ...TINY_INTERMEDIATE_ISLETS,
+      createSaga2PreviewIsland(state.saga2Biome),
+    ];
+    const island = allIslands.find((i) => i.id === islandId);
     const node = island?.resources.find((r) => r.id === resourceId);
     if (!island || !node) return;
 
@@ -1319,7 +1335,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   openChest: (islandId, chestId) => {
     const state = get();
     if (state.openedChests.includes(chestId)) return;
-    const island = state.db.islands.find((i) => i.id === islandId);
+    const allIslands = [
+      ...state.db.islands,
+      ...TINY_INTERMEDIATE_ISLETS,
+      createSaga2PreviewIsland(state.saga2Biome),
+    ];
+    const island = allIslands.find((i) => i.id === islandId);
     const chest = island?.chests.find((c) => c.id === chestId);
     if (!chest) return;
 
@@ -5149,7 +5170,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         waveAmplitude: 0.48 * weatherFactor,
         waveDirectionRad: 0.65,
       },
-      islands: state.db.islands,
+      islands: [...state.db.islands, ...TINY_INTERMEDIATE_ISLETS],
       dt,
     });
 
@@ -5174,9 +5195,19 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
 
     if (Math.abs(stepRes.playerPushX) > 0.001 || Math.abs(stepRes.playerPushZ) > 0.001) {
-      const pushedX = Math.max(-255, Math.min(255, simWorld.shipHydro.x + stepRes.playerPushX));
-      const pushedZ = Math.max(-285, Math.min(135, simWorld.shipHydro.z + stepRes.playerPushZ));
-      const terrainAtPush = getWorldTerrainHeight(state.db.islands, pushedX, pushedZ).height;
+      const pushedX = Math.max(
+        SUNCREST_WORLD_BOUNDS.minX,
+        Math.min(SUNCREST_WORLD_BOUNDS.maxX, simWorld.shipHydro.x + stepRes.playerPushX),
+      );
+      const pushedZ = Math.max(
+        SUNCREST_WORLD_BOUNDS.minZ,
+        Math.min(SUNCREST_WORLD_BOUNDS.maxZ, simWorld.shipHydro.z + stepRes.playerPushZ),
+      );
+      const terrainAtPush = getWorldTerrainHeight(
+        [...state.db.islands, ...TINY_INTERMEDIATE_ISLETS],
+        pushedX,
+        pushedZ,
+      ).height;
       if (terrainAtPush < 0.25) {
         simWorld.shipHydro.x = pushedX;
         simWorld.shipHydro.z = pushedZ;
@@ -5236,12 +5267,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     let px = simWorld.shipHydro.x;
     let pz = simWorld.shipHydro.z;
     let pyaw = simWorld.shipHydro.yaw;
-    const nearAnyIsland = state.db.islands.some(
+    const allCollidableIslands = [...state.db.islands, ...TINY_INTERMEDIATE_ISLETS];
+    const nearAnyIsland = allCollidableIslands.some(
       (isl) => Math.hypot(px - isl.travelPosition.x, pz - isl.travelPosition.z) < isl.radius + 26,
     );
     if (nearAnyIsland) {
-      px = 54;
-      pz = 44;
+      px = 86;
+      pz = 68;
       pyaw = 0.85; // Facing open Suncrest Sea lane (NE-E)
       simWorld.shipPos.x = px;
       simWorld.shipPos.y = 0.3;

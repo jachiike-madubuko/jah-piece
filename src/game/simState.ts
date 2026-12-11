@@ -87,7 +87,7 @@ export interface SimWorldState {
 export function createInitialSimState(): SimWorldState {
   return {
     // Spawn on enlarged Windward Cay landing zone facing inland toward the Spring/Autumn divide & Beacon
-    playerPos: { x: 0, y: 1.35, z: 38 },
+    playerPos: { x: 0, y: 1.35, z: 52 },
     playerVel: { x: 0, y: 0, z: 0 },
     playerYaw: Math.PI, // facing -Z (north toward Windward Beacon Lighthouse)
     playerMode: 'walk',
@@ -97,23 +97,23 @@ export function createInitialSimState(): SimWorldState {
     walkDistance: 0,
 
     // Ship moored cleanly on the starboard side of enlarged Windward Cay timber dock
-    shipPos: { x: 8.2, y: 0.25, z: 56.5 },
+    shipPos: { x: 10.5, y: 0.25, z: 76.5 },
     shipYaw: -0.35,
     shipSpeed: 0,
     shipPitch: 0,
     shipRoll: 0,
     sailOpen: false,
-    shipHydro: createInitialHydrodynamicsBody(8.2, 56.5, -0.35),
+    shipHydro: createInitialHydrodynamicsBody(10.5, 76.5, -0.35),
 
-    // Navy Patrol Cutter cruising east-northeast sea lane between Windward Cay and Saltspire Outpost
-    patrolPos: { x: 96, y: 0.25, z: -48 },
+    // Navy Patrol Cutter cruising east-northeast sea lane between Windward Cay, Gullrock Spit, and Saltspire
+    patrolPos: { x: 145, y: 0.25, z: -8 },
     patrolYaw: 0.8,
     patrolPhase: 0,
     patrolChasing: false,
     patrolInterceptCooldown: 45,
 
-    // Crimson Wake Rival Flagship prowling central-north sea lane
-    rivalPos: { x: -46, y: 0.25, z: -185 },
+    // Crimson Wake Rival Flagship prowling grand central-north sea lane
+    rivalPos: { x: -55, y: 0.25, z: -335 },
     rivalYaw: 0.45,
     rivalPhase: 1.2,
 

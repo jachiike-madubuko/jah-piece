@@ -19,6 +19,7 @@
 
 import { CrewMemberData, IslandData, WeatherState } from '../data/schema';
 import { ComputedShipyardProfile } from './harbourmasterTechTree';
+import { SUNCREST_WORLD_BOUNDS } from './worldMath';
 
 // ======================== MODULE 1: HYDRODYNAMICS ========================
 
@@ -96,66 +97,66 @@ export const OCEAN_CURRENT_LANES: OceanCurrentLane[] = [
     id: 'current-windward-east',
     name: 'Windward Tailwind Stream',
     points: [
-      { x: 24, z: 32 },
-      { x: 74, z: 12 },
-      { x: 122, z: -18 },
+      { x: 78, z: 54 },
+      { x: 168, z: 12 },
+      { x: 245, z: -48 },
     ],
-    dirX: 0.89,
-    dirZ: -0.45,
-    width: 18,
+    dirX: 0.87,
+    dirZ: -0.49,
+    width: 22,
     speedBonusKnots: 6,
   },
   {
     id: 'current-coral-west',
     name: 'Coral Drift Current',
     points: [
-      { x: -24, z: 22 },
-      { x: -72, z: -4 },
-      { x: -116, z: -34 },
+      { x: -78, z: 48 },
+      { x: -172, z: 6 },
+      { x: -245, z: -56 },
     ],
-    dirX: -0.85,
-    dirZ: -0.52,
-    width: 18,
+    dirX: -0.86,
+    dirZ: -0.51,
+    width: 22,
     speedBonusKnots: 6,
   },
   {
     id: 'current-northern-gale',
     name: 'Suncrest Northern Jetstream',
     points: [
-      { x: -110, z: -82 },
-      { x: -25, z: -118 },
-      { x: 72, z: -124 },
-      { x: 144, z: -102 },
+      { x: -168, z: -265 },
+      { x: -82, z: -315 },
+      { x: 88, z: -322 },
+      { x: 185, z: -275 },
     ],
     dirX: 0.96,
     dirZ: -0.26,
-    width: 20,
+    width: 24,
     speedBonusKnots: 8,
   },
   {
     id: 'current-citadel-return',
     name: 'Ironwatch Southbound Race',
     points: [
-      { x: 132, z: -158 },
-      { x: 64, z: -112 },
-      { x: 14, z: -56 },
+      { x: 148, z: -405 },
+      { x: 122, z: -295 },
+      { x: 96, z: -178 },
     ],
-    dirX: -0.76,
-    dirZ: 0.65,
-    width: 18,
+    dirX: -0.23,
+    dirZ: 0.97,
+    width: 22,
     speedBonusKnots: 7,
   },
   {
     id: 'current-abyss-outer',
     name: 'Horizon Frontier Slipstream',
     points: [
-      { x: -148, z: -52 },
-      { x: -152, z: -128 },
-      { x: -128, z: -192 },
+      { x: -165, z: -210 },
+      { x: -158, z: -310 },
+      { x: -125, z: -400 },
     ],
-    dirX: 0.14,
-    dirZ: -0.99,
-    width: 20,
+    dirX: 0.21,
+    dirZ: -0.98,
+    width: 24,
     speedBonusKnots: 8,
   },
 ];
@@ -1095,42 +1096,42 @@ export function createOpenSeaEnemyVessel(params: {
 
 export function createInitialOpenSeaVessels(): OpenSeaEnemyVessel[] {
   return [
-    // East sea lane between Windward Cay and Saltspire Outpost (kept clear of Windward harbor departure)
+    // East sea lane between Windward Cay, Gullrock Spit, and Saltspire Outpost
     createOpenSeaEnemyVessel({
       shipClass: 'schooner',
-      x: 102,
-      z: 14,
+      x: 132,
+      z: 24,
       yaw: -0.9,
       name: 'HMS Windward Scout',
     }),
     createOpenSeaEnemyVessel({
       shipClass: 'brig',
-      x: 112,
-      z: -48,
+      x: 205,
+      z: -145,
       yaw: 0.7,
       name: 'HMS Saltspire Convoy',
     }),
-    // West channel convoy
+    // West channel convoy between Windward Cay, Driftwood Sandbar, and Coralhaven
     createOpenSeaEnemyVessel({
       shipClass: 'frigate',
-      x: -102,
+      x: -176,
       z: -16,
       yaw: 1.4,
       name: 'HMS Coral Interceptor',
     }),
-    // Northern deep-sea capital patrol
+    // Northern deep-sea capital patrol between Lantern Key and Bastion Shoal
     createOpenSeaEnemyVessel({
       shipClass: 'man-o-war',
-      x: 18,
-      z: -148,
+      x: 118,
+      z: -348,
       yaw: -1.1,
       name: 'HMS Sovereign Bastion',
     }),
-    // Far outer sea Legendary Vessel
+    // Far outer sea Legendary Vessel cruising west of Lantern Key toward Cinderwake
     createOpenSeaEnemyVessel({
       shipClass: 'legendary',
-      x: -162,
-      z: -172,
+      x: -115,
+      z: -355,
       yaw: 0.5,
       faction: 'legendary',
       name: 'El Impoluto of Suncrest',
@@ -1392,8 +1393,8 @@ export function spawnPirateHuntersForWantedTier(
 
   const angle = Math.atan2(-playerPos.z, -playerPos.x) + 0.6;
   const dist = 68;
-  const spawnX = clamp(playerPos.x + Math.cos(angle) * dist, -230, 230);
-  const spawnZ = clamp(playerPos.z + Math.sin(angle) * dist, -255, 115);
+  const spawnX = clamp(playerPos.x + Math.cos(angle) * dist, SUNCREST_WORLD_BOUNDS.minX + 20, SUNCREST_WORLD_BOUNDS.maxX - 20);
+  const spawnZ = clamp(playerPos.z + Math.sin(angle) * dist, SUNCREST_WORLD_BOUNDS.minZ + 20, SUNCREST_WORLD_BOUNDS.maxZ - 20);
 
   if (tier <= 2) {
     return [
@@ -1919,8 +1920,8 @@ export function resolveShipHullCollisions(params: {
     // Always separate colliding hulls so vessels never clip through one another
     playerPushX -= nx * (overlap * playerShare + 0.35);
     playerPushZ -= nz * (overlap * playerShare + 0.35);
-    v.body.x = clamp(v.body.x + nx * (overlap * enemyShare + 0.35), -245, 245);
-    v.body.z = clamp(v.body.z + nz * (overlap * enemyShare + 0.35), -275, 125);
+    v.body.x = clamp(v.body.x + nx * (overlap * enemyShare + 0.35), SUNCREST_WORLD_BOUNDS.minX, SUNCREST_WORLD_BOUNDS.maxX);
+    v.body.z = clamp(v.body.z + nz * (overlap * enemyShare + 0.35), SUNCREST_WORLD_BOUNDS.minZ, SUNCREST_WORLD_BOUNDS.maxZ);
 
     const eVx = Math.sin(v.body.yaw) * v.body.surgeSpeed;
     const eVz = Math.cos(v.body.yaw) * v.body.surgeSpeed;
@@ -2092,10 +2093,10 @@ export function resolveShipHullCollisions(params: {
       const nz = dz / dist;
       const push = (minDist - dist) * 0.5 + 0.25;
 
-      a.body.x = clamp(a.body.x - nx * push, -245, 245);
-      a.body.z = clamp(a.body.z - nz * push, -275, 125);
-      b.body.x = clamp(b.body.x + nx * push, -245, 245);
-      b.body.z = clamp(b.body.z + nz * push, -275, 125);
+      a.body.x = clamp(a.body.x - nx * push, SUNCREST_WORLD_BOUNDS.minX, SUNCREST_WORLD_BOUNDS.maxX);
+      a.body.z = clamp(a.body.z - nz * push, SUNCREST_WORLD_BOUNDS.minZ, SUNCREST_WORLD_BOUNDS.maxZ);
+      b.body.x = clamp(b.body.x + nx * push, SUNCREST_WORLD_BOUNDS.minX, SUNCREST_WORLD_BOUNDS.maxX);
+      b.body.z = clamp(b.body.z + nz * push, SUNCREST_WORLD_BOUNDS.minZ, SUNCREST_WORLD_BOUNDS.maxZ);
 
       const relVx = Math.sin(a.body.yaw) * a.body.surgeSpeed - Math.sin(b.body.yaw) * b.body.surgeSpeed;
       const relVz = Math.cos(a.body.yaw) * a.body.surgeSpeed - Math.cos(b.body.yaw) * b.body.surgeSpeed;
@@ -2250,8 +2251,8 @@ export function stepOpenSeaNavalSimulation(params: {
       wave,
       dt,
     );
-    nextBody.x = clamp(nextBody.x, -245, 245);
-    nextBody.z = clamp(nextBody.z, -275, 125);
+    nextBody.x = clamp(nextBody.x, SUNCREST_WORLD_BOUNDS.minX, SUNCREST_WORLD_BOUNDS.maxX);
+    nextBody.z = clamp(nextBody.z, SUNCREST_WORLD_BOUNDS.minZ, SUNCREST_WORLD_BOUNDS.maxZ);
 
     // Tick weak spots, burn DoT, and cooldowns
     const nextWeakSpots = v.weakSpots

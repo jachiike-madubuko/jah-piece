@@ -32,6 +32,7 @@ import { simWorld } from '../game/simState';
 import { computeDodgeProfile } from '../game/openWorldCombat';
 import { evaluateRouteGate, validateStoryReferences } from '../game/storyEngine';
 import { SAGA2_BIOMES, createSaga2PreviewIsland } from '../game/variations';
+import { TINY_INTERMEDIATE_ISLETS } from '../game/worldMath';
 import {
   OCEAN_CURRENT_LANES,
   computeCrewNavalAssists,
@@ -763,8 +764,8 @@ export function ManagementDrawers() {
               <div className="lg:col-span-2 nautical-card rounded-lg p-3 flex flex-col items-center self-start">
                 <svg
                   data-testid="world-map-svg"
-                  viewBox="-195 -265 445 355"
-                  className="w-full max-w-[360px] h-auto rounded bg-[#0c2135] border border-[#d4a24c]/35"
+                  viewBox="-425 -615 1035 760"
+                  className="w-full max-w-[380px] h-auto rounded bg-[#0c2135] border border-[#d4a24c]/35"
                 >
                   <defs>
                     <marker
@@ -780,11 +781,11 @@ export function ManagementDrawers() {
                     </marker>
                   </defs>
                   {/* Chart latitude/longitude grid */}
-                  {[-140, -70, 0, 70, 140, 210].map((x) => (
-                    <line key={`vx-${x}`} x1={x} y1="-265" x2={x} y2="90" stroke="rgba(212,162,76,0.12)" strokeWidth="1" />
+                  {[-320, -160, 0, 160, 320, 480].map((x) => (
+                    <line key={`vx-${x}`} x1={x} y1="-615" x2={x} y2="145" stroke="rgba(212,162,76,0.12)" strokeWidth="2" />
                   ))}
-                  {[-220, -160, -100, -40, 20].map((y) => (
-                    <line key={`hy-${y}`} x1="-195" y1={y} x2="250" y2={y} stroke="rgba(212,162,76,0.12)" strokeWidth="1" />
+                  {[-540, -400, -260, -120, 20].map((y) => (
+                    <line key={`hy-${y}`} x1="-425" y1={y} x2="610" y2={y} stroke="rgba(212,162,76,0.12)" strokeWidth="2" />
                   ))}
 
                   {/* Navigator Chart Upgrade: Sea Current Jetstreams & Wind Vane */}
@@ -796,17 +797,17 @@ export function ManagementDrawers() {
                             points={lane.points.map((p) => `${p.x},${p.z}`).join(' ')}
                             fill="none"
                             stroke="#38e8ff"
-                            strokeWidth="4.5"
+                            strokeWidth="7"
                             strokeOpacity="0.62"
-                            strokeDasharray="10 6"
+                            strokeDasharray="16 10"
                             markerEnd="url(#sea-current-arrow)"
                           />
                           <text
                             x={lane.points[1]?.x ?? lane.points[0].x}
-                            y={(lane.points[1]?.z ?? lane.points[0].z) - 8}
+                            y={(lane.points[1]?.z ?? lane.points[0].z) - 14}
                             textAnchor="middle"
                             fill="#7ef4ff"
-                            fontSize="8.5"
+                            fontSize="16"
                             fontWeight="700"
                           >
                             +{lane.speedBonusKnots}kn
@@ -814,31 +815,31 @@ export function ManagementDrawers() {
                         </g>
                       ))}
                       {/* Live Trade Wind Compass Box */}
-                      <g transform="translate(178, -238)">
+                      <g transform="translate(418, 22)">
                         <rect
                           x="-24"
-                          y="-20"
-                          width="82"
-                          height="44"
-                          rx="6"
+                          y="-26"
+                          width="174"
+                          height="92"
+                          rx="12"
                           fill="#091a2a"
-                          fillOpacity="0.88"
+                          fillOpacity="0.9"
                           stroke="#38e8ff"
-                          strokeWidth="1.2"
+                          strokeWidth="2.5"
                         />
-                        <text x="17" y="-6" textAnchor="middle" fill="#7ef4ff" fontSize="8" fontWeight="700">
+                        <text x="63" y="-2" textAnchor="middle" fill="#7ef4ff" fontSize="16" fontWeight="700">
                           WIND {mapWind.windCardinal}
                         </text>
-                        <text x="17" y="7" textAnchor="middle" fill="#f5ebd6" fontSize="9.5" fontWeight="700">
+                        <text x="63" y="24" textAnchor="middle" fill="#f5ebd6" fontSize="19" fontWeight="700">
                           {mapWind.windSpeedKnots} kn
                         </text>
                         <line
-                          x1={17 - Math.sin(mapWind.windDirRad) * 10}
-                          y1={16 - Math.cos(mapWind.windDirRad) * 6}
-                          x2={17 + Math.sin(mapWind.windDirRad) * 10}
-                          y2={16 + Math.cos(mapWind.windDirRad) * 6}
+                          x1={63 - Math.sin(mapWind.windDirRad) * 20}
+                          y1={44 - Math.cos(mapWind.windDirRad) * 12}
+                          x2={63 + Math.sin(mapWind.windDirRad) * 20}
+                          y2={44 + Math.cos(mapWind.windDirRad) * 12}
                           stroke="#38e8ff"
-                          strokeWidth="2"
+                          strokeWidth="3.5"
                           markerEnd="url(#sea-current-arrow)"
                         />
                       </g>
@@ -859,17 +860,46 @@ export function ManagementDrawers() {
                         x2={toIsl.travelPosition.x}
                         y2={toIsl.travelPosition.z}
                         stroke={open ? '#4fd1c5' : '#d4a24c'}
-                        strokeOpacity={open ? 0.65 : 0.38}
-                        strokeWidth={open ? 2.5 : 1.8}
-                        strokeDasharray={open ? undefined : '5 5'}
+                        strokeOpacity={open ? 0.6 : 0.35}
+                        strokeWidth={open ? 4.5 : 3.2}
+                        strokeDasharray={open ? undefined : '10 10'}
                       />
                     );
                   })}
 
-                  {/* Base 5 Islands + 6th Saga II Frontier Preview Island */}
+                  {/* Tiny Intermediate Explorable Islets */}
+                  <g data-testid="world-map-tiny-islets">
+                    {TINY_INTERMEDIATE_ISLETS.map((islet) => (
+                      <g key={islet.id}>
+                        <circle
+                          cx={islet.travelPosition.x}
+                          cy={islet.travelPosition.z}
+                          r={Math.max(10, Math.round(islet.radius * 0.58))}
+                          fill="#d8c38d"
+                          fillOpacity="0.82"
+                          stroke="#0b1724"
+                          strokeWidth="2.5"
+                        />
+                        <text
+                          x={islet.travelPosition.x}
+                          y={islet.travelPosition.z + 27}
+                          textAnchor="middle"
+                          fill="#cbdbe6"
+                          fontSize="15"
+                          fontWeight="600"
+                        >
+                          {islet.name}
+                        </text>
+                      </g>
+                    ))}
+                  </g>
+
+                  {/* Base 5 Enlarged Islands + 6th Saga II Frontier Preview Island */}
                   {[...db.islands, createSaga2PreviewIsland(saga2Biome)].map((isl) => {
                     const isPreview = isl.id === 'stormspire-reach';
                     const unlocked = isPreview || unlockedIslands.includes(isl.id);
+                    const chartR = Math.round(isl.radius * 0.44);
+                    const chartLabel = isPreview ? isl.name.replace(/\s*\([^)]*\)/, '') : isl.name;
                     const col = isPreview
                       ? SAGA2_BIOMES[saga2Biome].palette.accent
                       : isl.factionControl === 'pirate-held'
@@ -886,22 +916,22 @@ export function ManagementDrawers() {
                         <circle
                           cx={isl.travelPosition.x}
                           cy={isl.travelPosition.z}
-                          r={16}
+                          r={chartR}
                           fill={col}
-                          fillOpacity={unlocked ? 0.9 : 0.45}
+                          fillOpacity={unlocked ? 0.92 : 0.48}
                           stroke={isl.id === currentIslandId ? '#ffffff' : isPreview ? '#4fd1c5' : '#0b1724'}
-                          strokeWidth={isl.id === currentIslandId ? 3 : 1.5}
-                          strokeDasharray={isPreview ? '4 2' : undefined}
+                          strokeWidth={isl.id === currentIslandId ? 5.5 : 3}
+                          strokeDasharray={isPreview ? '8 5' : undefined}
                         />
                         <text
                           x={isl.travelPosition.x}
-                          y={isl.travelPosition.z + 28}
+                          y={isl.travelPosition.z + chartR + 24}
                           textAnchor="middle"
                           fill="#f5ebd6"
-                          fontSize="11"
+                          fontSize="20"
                           fontWeight="700"
                         >
-                          {isl.name}
+                          {chartLabel}
                         </text>
                       </g>
                     );
@@ -909,30 +939,31 @@ export function ManagementDrawers() {
 
                   {/* Crimson Wake / Saga II Rival Flagship marker */}
                   <polygon
-                    points={`${simWorld.rivalPos.x},${simWorld.rivalPos.z - 8} ${simWorld.rivalPos.x + 7},${simWorld.rivalPos.z + 6} ${simWorld.rivalPos.x - 7},${simWorld.rivalPos.z + 6}`}
+                    points={`${simWorld.rivalPos.x},${simWorld.rivalPos.z - 15} ${simWorld.rivalPos.x + 13},${simWorld.rivalPos.z + 11} ${simWorld.rivalPos.x - 13},${simWorld.rivalPos.z + 11}`}
                     fill="#ff6b4a"
                     stroke="#fff3d6"
-                    strokeWidth="1.4"
+                    strokeWidth="2.5"
                   />
 
                   {/* Navy Patrol marker */}
                   <rect
-                    x={simWorld.patrolPos.x - 5}
-                    y={simWorld.patrolPos.z - 5}
-                    width="10"
-                    height="10"
+                    x={simWorld.patrolPos.x - 10}
+                    y={simWorld.patrolPos.z - 10}
+                    width="20"
+                    height="20"
                     fill="#55aef7"
                     stroke="#ffffff"
-                    strokeWidth="1.5"
+                    strokeWidth="2.5"
                   />
 
                   {/* Player Ship marker */}
-                  <circle cx={simWorld.shipPos.x} cy={simWorld.shipPos.z} r="6" fill="#f4c96b" stroke="#0c1a27" strokeWidth="1.5" />
+                  <circle cx={simWorld.shipPos.x} cy={simWorld.shipPos.z} r="11" fill="#f4c96b" stroke="#0c1a27" strokeWidth="3" />
                 </svg>
                 <div className="flex flex-wrap justify-center gap-2 mt-2 text-[10px] text-[#9ec7d8]">
                   <span>● Gold: Your Ship</span>
                   <span>■ Blue: Navy Patrol</span>
                   <span>▲ Coral: Rival Flagship</span>
+                  <span className="text-[#d8c38d]">• Sand: Tiny Islets (6)</span>
                   <span>○ White Ring: Current Island</span>
                   {navAssists.revealsWindAndCurrents ? (
                     <span className="text-[#38e8ff] font-semibold">≈ Cyan: Sea Currents &amp; Wind (Navigator Active)</span>

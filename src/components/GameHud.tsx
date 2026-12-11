@@ -43,7 +43,7 @@ import {
   getSeaGateWorldBarriers,
 } from '../game/variations';
 import { evaluateEscapeTrigger } from '../game/escapeEngine';
-import { SEASON_PALETTES } from '../game/worldMath';
+import { SEASON_PALETTES, TINY_INTERMEDIATE_ISLETS } from '../game/worldMath';
 import {
   OCEAN_CURRENT_LANES,
   computeCrewNavalAssists,
@@ -73,7 +73,7 @@ function MiniMapWidget({ onOpenWorldMap }: { onOpenWorldMap: () => void }) {
 
   const islands = [...db.islands, createSaga2PreviewIsland(saga2Biome)];
   const seaGates = getSeaGateWorldBarriers(db, story);
-  const mapScale = 0.14; // world meters -> px around center (56,56) for enlarged islands
+  const mapScale = 0.095; // world meters -> px around center (56,56) for expanded Suncrest Sea archipelago
   const cx = 56;
   const cy = 56;
   const px = simWorld.playerPos.x;
@@ -137,7 +137,24 @@ function MiniMapWidget({ onOpenWorldMap }: { onOpenWorldMap: () => void }) {
             );
           })}
 
-        {/* Islands (Base 5 + Saga II Frontier Preview) */}
+        {/* Tiny Intermediate Islets */}
+        {TINY_INTERMEDIATE_ISLETS.map((islet) => {
+          const pt = toMap(islet.travelPosition.x, islet.travelPosition.z);
+          return (
+            <circle
+              key={islet.id}
+              cx={pt.x}
+              cy={pt.y}
+              r={Math.max(2.1, islet.radius * mapScale)}
+              fill="#d8c38d"
+              fillOpacity="0.82"
+              stroke="#0a1624"
+              strokeWidth="0.7"
+            />
+          );
+        })}
+
+        {/* Major Islands (Base 5 + Saga II Frontier Preview) */}
         {islands.map((isl) => {
           const pt = toMap(isl.travelPosition.x, isl.travelPosition.z);
           const col =
@@ -157,7 +174,7 @@ function MiniMapWidget({ onOpenWorldMap }: { onOpenWorldMap: () => void }) {
               key={isl.id}
               cx={pt.x}
               cy={pt.y}
-              r={Math.max(4.2, isl.radius * mapScale)}
+              r={Math.max(4.4, isl.radius * mapScale)}
               fill={col}
               stroke="#0a1624"
               strokeWidth="1"

@@ -40,6 +40,12 @@ import {
   computeShipyardNavalProfile,
 } from './harbourmasterTechTree';
 import {
+  TINY_INTERMEDIATE_ISLETS,
+  getIslandLandingWorldPos,
+  getWorldTerrainHeight,
+} from './worldMath';
+import { createSaga2PreviewIsland } from './variations';
+import {
   createCombatState,
   cutEnemyMastFlag,
   executeAoeCombatAction,
@@ -988,6 +994,99 @@ test('Naval Camera Auto-Switch: Switching firing stations automatically rotates 
     autoAlignTargetYaw: Math.PI, // trying to hold bow, but E is pressed
   });
   assert.ok(Math.abs(manualStepped - Math.PI) > 0.1, 'Manual Q/E rotation must override auto-alignment immediately');
+});
+
+test('Archipelago Expansion: Enlarged spread-out main islands, 6 walkable tiny intermediate islets, and open-water lanes', () => {
+  const db = createSeedDatabase();
+  const saga2 = createSaga2PreviewIsland('volcanic_spire');
+  const majorIslands = [...db.islands, saga2];
+  const allLandmasses = [...majorIslands, ...TINY_INTERMEDIATE_ISLETS];
+
+  // 1. All 5 campaign islands are substantially enlarged (>= 74 radius) with dry landing zones
+  assert.equal(db.islands.length, 5);
+  for (const isl of db.islands) {
+    assert.ok(isl.radius >= 74, `${isl.name} radius (${isl.radius}) must be enlarged to >= 74`);
+    const land = getIslandLandingWorldPos(isl);
+    assert.ok(land.y > 0.4, `${isl.name} landing zone must stay dry above sea level`);
+  }
+
+  // 2. All 5 major islands are spread far apart (>= 140m clear open sea between coastlines)
+  for (let i = 0; i < db.islands.length; i++) {
+    for (let j = i + 1; j < db.islands.length; j++) {
+      const a = db.islands[i];
+      const b = db.islands[j];
+      const dist = Math.hypot(
+        a.travelPosition.x - b.travelPosition.x,
+        a.travelPosition.z - b.travelPosition.z,
+      );
+      const seaGap = dist - a.radius - b.radius;
+      assert.ok(
+        seaGap >= 140,
+        `${a.name} and ${b.name} must have >= 140m open sea gap (actual ${seaGap.toFixed(1)}m)`,
+      );
+    }
+  }
+
+  // 3. Six tiny intermediate islets sit between the major islands with clean water clearance and walkable terrain
+  assert.ok(TINY_INTERMEDIATE_ISLETS.length >= 6, 'Should include at least 6 tiny intermediate islets');
+  for (const islet of TINY_INTERMEDIATE_ISLETS) {
+    assert.ok(
+      islet.radius >= 15 && islet.radius <= 24,
+      `${islet.name} radius (${islet.radius}) should be a compact tiny islet (15..24)`,
+    );
+    const centerH = getWorldTerrainHeight(allLandmasses, islet.travelPosition.x, islet.travelPosition.z).height;
+    assert.ok(centerH > 2.0, `${islet.name} center must rise cleanly above ocean waves`);
+    const land = getIslandLandingWorldPos(islet);
+    assert.ok(land.y > 0.4, `${islet.name} beach landing must be walkable above water`);
+
+    // Must not overlap any major island (at least 45m clear sea channel)
+    for (const major of majorIslands) {
+      const dist = Math.hypot(
+        islet.travelPosition.x - major.travelPosition.x,
+        islet.travelPosition.z - major.travelPosition.z,
+      );
+      const gap = dist - islet.radius - major.radius;
+      assert.ok(
+        gap >= 45,
+        `Tiny islet ${islet.name} must stay >= 45m clear of ${major.name} (actual ${gap.toFixed(1)}m)`,
+      );
+    }
+  }
+
+  // Tiny islets must also not overlap one another
+  for (let i = 0; i < TINY_INTERMEDIATE_ISLETS.length; i++) {
+    for (let j = i + 1; j < TINY_INTERMEDIATE_ISLETS.length; j++) {
+      const a = TINY_INTERMEDIATE_ISLETS[i];
+      const b = TINY_INTERMEDIATE_ISLETS[j];
+      const dist = Math.hypot(
+        a.travelPosition.x - b.travelPosition.x,
+        a.travelPosition.z - b.travelPosition.z,
+      );
+      assert.ok(dist > a.radius + b.radius + 80, `${a.name} and ${b.name} should be well spaced`);
+    }
+  }
+
+  // 4. All Shipwreck Dive Sites and Sea Current waypoints sit in open water (not buried inside land)
+  for (const wreck of SHIPWRECK_DIVE_SITES) {
+    for (const land of allLandmasses) {
+      const dist = Math.hypot(wreck.x - land.travelPosition.x, wreck.z - land.travelPosition.z);
+      assert.ok(
+        dist > land.radius + 14,
+        `Shipwreck ${wreck.name} must sit in open water outside ${land.name} (dist ${dist.toFixed(1)} vs r=${land.radius})`,
+      );
+    }
+  }
+  for (const lane of OCEAN_CURRENT_LANES) {
+    for (const pt of lane.points) {
+      for (const land of allLandmasses) {
+        const dist = Math.hypot(pt.x - land.travelPosition.x, pt.z - land.travelPosition.z);
+        assert.ok(
+          dist > land.radius + 10,
+          `Current ${lane.name} waypoint (${pt.x},${pt.z}) must stay outside ${land.name}`,
+        );
+      }
+    }
+  }
 });
 
 

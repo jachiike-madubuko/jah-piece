@@ -186,7 +186,7 @@ export interface Saga2BiomeSpec {
 }
 
 export const SAGA2_PREVIEW_ISLAND_ID = 'stormspire-reach';
-export const SAGA2_PREVIEW_POS = { x: 296, y: 0, z: -316 };
+export const SAGA2_PREVIEW_POS = { x: 465, y: 0, z: -445 };
 
 export const SAGA2_BIOMES: Record<Saga2BiomeId, Saga2BiomeSpec> = {
   volcanic_spire: {
@@ -291,9 +291,9 @@ export function createSaga2PreviewIsland(biome: Saga2BiomeId): IslandData {
       {
         id: 's2-frontier-dock',
         name: 'Frontier Waystation Quay',
-        offsetX: -24,
-        offsetZ: 24,
-        radius: 22,
+        offsetX: -32,
+        offsetZ: 32,
+        radius: 28,
         season: biome === 'glacial_atoll' ? 'winter' : 'summer',
         stealthRisk: 'medium',
         temptationTags: ['contraband', 'lore'],
@@ -302,9 +302,9 @@ export function createSaga2PreviewIsland(biome: Saga2BiomeId): IslandData {
       {
         id: 's2-obelisk-crest',
         name: 'Tempest Reliquary Crest',
-        offsetX: 4,
-        offsetZ: -16,
-        radius: 26,
+        offsetX: 6,
+        offsetZ: -22,
+        radius: 34,
         season: biome === 'volcanic_spire' ? 'autumn' : 'spring',
         stealthRisk: 'high',
         temptationTags: ['relic', 'gold', 'duel'],
@@ -317,19 +317,19 @@ export function createSaga2PreviewIsland(biome: Saga2BiomeId): IslandData {
     reputation: -35,
     taxRate: 0,
     seed: biome === 'volcanic_spire' ? 6401 : biome === 'glacial_atoll' ? 6402 : 6403,
-    radius: 54,
-    maxElevation: biome === 'glacial_atoll' ? 18.5 : 16.5,
+    radius: 72,
+    maxElevation: biome === 'glacial_atoll' ? 21.5 : 19.5,
     travelPosition: { ...SAGA2_PREVIEW_POS },
-    dockOffset: { x: -38, z: 36, yaw: -0.78 },
-    landingZoneOffset: { x: -26, z: 26 },
+    dockOffset: { x: -51, z: 48, yaw: -0.78 },
+    landingZoneOffset: { x: -35, z: 35 },
     hasCraftingBench: true,
-    craftingOffset: { x: -12, z: 18 },
+    craftingOffset: { x: -16, z: 24 },
     hasCookingPot: true,
-    cookingOffset: { x: 12, z: 18 },
+    cookingOffset: { x: 16, z: 24 },
     hasBuildZone: true,
-    buildZoneOffset: { x: 22, z: 8, radius: 10 },
+    buildZoneOffset: { x: 29, z: 11, radius: 13 },
     encounterId: 'enc-bastion-commander',
-    enemySpawnOffset: { x: 8, z: -8 },
+    enemySpawnOffset: { x: 11, z: -11 },
     description: spec.subtitle,
     palette: spec.palette,
     landmarks: [
@@ -339,7 +339,7 @@ export function createSaga2PreviewIsland(biome: Saga2BiomeId): IslandData {
         type: 'obsidian-arch',
         description: spec.landmarkDesc,
         offsetX: 0,
-        offsetZ: -14,
+        offsetZ: -19,
         xpReward: 200,
       },
     ],
@@ -348,8 +348,8 @@ export function createSaga2PreviewIsland(biome: Saga2BiomeId): IslandData {
         id: 'b-s2-outpost',
         name: 'Frontier Waystation',
         kind: 'tavern',
-        offsetX: -18,
-        offsetZ: 4,
+        offsetX: -24,
+        offsetZ: 6,
         rotationY: 0.5,
       },
     ],
@@ -358,8 +358,8 @@ export function createSaga2PreviewIsland(biome: Saga2BiomeId): IslandData {
         id: 'res-s2-1',
         itemId: biome === 'volcanic_spire' ? 'flame-stone' : 'shock-coil',
         label: biome === 'volcanic_spire' ? 'Sky-Spire Ember Core' : 'Frontier Storm Shard',
-        offsetX: 20,
-        offsetZ: -16,
+        offsetX: 27,
+        offsetZ: -22,
         yieldQty: 2,
       },
     ],
@@ -368,7 +368,7 @@ export function createSaga2PreviewIsland(biome: Saga2BiomeId): IslandData {
         id: 'chest-s2-preview',
         name: 'Uncharted Frontier Reliquary',
         offsetX: 0,
-        offsetZ: -26,
+        offsetZ: -35,
         loot: [
           { itemId: 'flame-stone', qty: 2 },
           { itemId: 'shock-coil', qty: 2 },

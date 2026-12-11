@@ -33,6 +33,7 @@ interface IslandChunkProps {
   storyFeastActive?: boolean;
   poneglyphs?: PoneglyphWorldPlacement[];
   saga2Biome?: Saga2BiomeId;
+  isTinyIslet?: boolean;
 }
 
 /**
@@ -50,6 +51,7 @@ export const IslandChunk = React.memo(function IslandChunk({
   storyFeastActive = false,
   poneglyphs = [],
   saga2Biome,
+  isTinyIslet = false,
 }: IslandChunkProps) {
   const trunkInstRef = useRef<THREE.InstancedMesh>(null);
   const crownInstRef = useRef<THREE.InstancedMesh>(null);
@@ -60,7 +62,7 @@ export const IslandChunk = React.memo(function IslandChunk({
   // Build vertex-colored procedural terrain BufferGeometry once per island (supports split-season blending!)
   const terrainGeo = useMemo(() => {
     const size = island.radius * 2.35;
-    const segs = island.radius >= 50 ? 44 : 34;
+    const segs = isTinyIslet || island.radius < 26 ? 22 : island.radius >= 70 ? 48 : 40;
     const geo = new THREE.PlaneGeometry(size, size, segs, segs);
     geo.rotateX(-Math.PI / 2);
 
@@ -225,10 +227,11 @@ export const IslandChunk = React.memo(function IslandChunk({
         <meshBasicMaterial color="#7ce3d6" transparent opacity={0.32} depthWrite={false} />
       </mesh>
 
-      {/* Timber Dock Pier */}
+      {/* Timber Dock Pier (compact landing skiff jetty on tiny intermediate islets) */}
       <group
         position={[island.dockOffset.x, 0.52, island.dockOffset.z]}
         rotation={[0, island.dockOffset.yaw, 0]}
+        scale={isTinyIslet ? [0.62, 0.85, 0.55] : [1, 1, 1]}
       >
         <mesh castShadow receiveShadow>
           <boxGeometry args={[4.2, 0.32, 9.2]} />
@@ -249,16 +252,18 @@ export const IslandChunk = React.memo(function IslandChunk({
         </mesh>
       </group>
 
-      {/* Island Faction Control Banner beside the landing zone */}
-      <group
-        position={[
-          island.landingZoneOffset.x + 4.5,
-          groundY(island.landingZoneOffset.x + 4.5, island.landingZoneOffset.z - 2.5),
-          island.landingZoneOffset.z - 2.5,
-        ]}
-      >
-        <ControlBannerMesh controlState={island.factionControl} />
-      </group>
+      {/* Island Faction Control Banner beside the landing zone (major islands only) */}
+      {!isTinyIslet && (
+        <group
+          position={[
+            island.landingZoneOffset.x + 4.5,
+            groundY(island.landingZoneOffset.x + 4.5, island.landingZoneOffset.z - 2.5),
+            island.landingZoneOffset.z - 2.5,
+          ]}
+        >
+          <ControlBannerMesh controlState={island.factionControl} />
+        </group>
+      )}
 
       {/* Instanced Trees (Trunks + Seasonal Foliage Crowns) */}
       <instancedMesh
