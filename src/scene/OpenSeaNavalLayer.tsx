@@ -4,7 +4,11 @@ import * as THREE from 'three';
 import { computeCrewShipBonuses, useGameStore } from '../game/store';
 import { simWorld } from '../game/simState';
 import { SHIPWRECK_DIVE_SITES, computeShipyardNavalProfile } from '../game/harbourmasterTechTree';
-import { OpenSeaEnemyVessel } from '../game/openSeaNavalEngine';
+import {
+  OCEAN_CURRENT_LANES,
+  OpenSeaEnemyVessel,
+  computeCrewNavalAssists,
+} from '../game/openSeaNavalEngine';
 
 /** Lightweight stylized 3D hull & rigging scaled by Black Flag vessel class (Schooner -> Legendary) */
 function OpenSeaWarshipMesh({
@@ -194,6 +198,10 @@ export function OpenSeaNavalLayer() {
   const braceRingRef = useRef<THREE.Mesh>(null);
 
   const bonuses = useMemo(() => computeCrewShipBonuses(db), [db]);
+  const crewAssists = useMemo(
+    () => computeCrewNavalAssists(db.crew, openSea.assignedHelmsmanId),
+    [db.crew, openSea.assignedHelmsmanId],
+  );
   const profile = useMemo(
     () =>
       computeShipyardNavalProfile({
@@ -469,6 +477,40 @@ export function OpenSeaNavalLayer() {
           </group>
         );
       })}
+      {/* 9. NAVIGATOR SEA CURRENT JETSTREAMS ON 3D OCEAN SURFACE */}
+      {crewAssists.revealsWindAndCurrents &&
+        OCEAN_CURRENT_LANES.map((lane) =>
+          lane.points.slice(0, -1).map((a, idx) => {
+            const b = lane.points[idx + 1];
+            const dx = b.x - a.x;
+            const dz = b.z - a.z;
+            const len = Math.hypot(dx, dz);
+            const midX = (a.x + b.x) * 0.5;
+            const midZ = (a.z + b.z) * 0.5;
+            const rotY = Math.atan2(dx, dz);
+            return (
+              <group key={`${lane.id}-${idx}`} position={[midX, 0.16, midZ]} rotation={[0, rotY, 0]}>
+                <mesh rotation={[-Math.PI / 2, 0, 0]}>
+                  <planeGeometry args={[lane.width * 0.38, len]} />
+                  <meshBasicMaterial
+                    color="#38e8ff"
+                    transparent
+                    opacity={0.22}
+                    side={THREE.DoubleSide}
+                    depthWrite={false}
+                    polygonOffset
+                    polygonOffsetFactor={-1}
+                  />
+                </mesh>
+                {/* Directional flow chevron */}
+                <mesh position={[0, 0.08, 0]} rotation={[Math.PI / 2, 0, 0]}>
+                  <coneGeometry args={[2.1, 4.2, 3]} />
+                  <meshBasicMaterial color="#7ef4ff" transparent opacity={0.55} />
+                </mesh>
+              </group>
+            );
+          }),
+        )}
     </group>
   );
 }

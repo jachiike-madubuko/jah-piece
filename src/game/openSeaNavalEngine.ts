@@ -17,7 +17,7 @@
  *  - Module 6: 4-Tier Wanted Level & Pirate Hunter Escalation State Machine
  */
 
-import { IslandData } from '../data/schema';
+import { CrewMemberData, IslandData, WeatherState } from '../data/schema';
 import { ComputedShipyardProfile } from './harbourmasterTechTree';
 
 // ======================== MODULE 1: HYDRODYNAMICS ========================
@@ -25,8 +25,349 @@ import { ComputedShipyardProfile } from './harbourmasterTechTree';
 export type SailGear = 'stopped' | 'half' | 'full' | 'travel';
 export type WaveSeaRegime = 'head' | 'bow' | 'beam' | 'quartering' | 'following';
 export type WeaponSector = 'bow' | 'port' | 'starboard' | 'stern';
+export type NavalFiringOption = 'bow' | 'starboard' | 'port' | 'stern' | 'mortar';
 export type BlackFlagShipClass = 'schooner' | 'brig' | 'frigate' | 'man-o-war' | 'legendary';
 export type PostBoardingResolution = 'repair' | 'fleet' | 'lower-wanted';
+
+export const NAVAL_FIRING_CYCLE: NavalFiringOption[] = ['bow', 'starboard', 'port', 'stern', 'mortar'];
+
+export function cycleNavalFiringOption(current: NavalFiringOption): NavalFiringOption {
+  const idx = NAVAL_FIRING_CYCLE.indexOf(current);
+  return NAVAL_FIRING_CYCLE[(idx + 1) % NAVAL_FIRING_CYCLE.length];
+}
+
+export function getActiveNavalFiringOption(state: Pick<OpenSeaNavalState, 'activeSector' | 'mortarAimActive'>): NavalFiringOption {
+  return state.mortarAimActive ? 'mortar' : state.activeSector;
+}
+
+export function applyNavalFiringOption(
+  state: OpenSeaNavalState,
+  option: NavalFiringOption,
+): OpenSeaNavalState {
+  const labels: Record<NavalFiringOption, string> = {
+    bow: 'Bow Front Chasers (Chain / Double Shot)',
+    starboard: 'Starboard Right Broadside Battery',
+    port: 'Port Left Broadside Battery',
+    stern: 'Stern Fire Barrels',
+    mortar: 'Overhead Mortar Artillery',
+  };
+  if (option === 'mortar') {
+    return {
+      ...state,
+      mortarAimActive: true,
+      manualWeaponLock: true,
+      log: appendSeaLog(state.log, `[K] Switched firing station → ${labels[option]}`, 'info'),
+    };
+  }
+  return {
+    ...state,
+    activeSector: option,
+    mortarAimActive: false,
+    manualWeaponLock: true,
+    log: appendSeaLog(state.log, `[K] Switched firing station → ${labels[option]}`, 'info'),
+  };
+}
+
+// ======================== CAMPAIGN PACING & RESPAWN CONSTANTS ========================
+
+/** Campaign-balanced open-sea timers so naval encounters feel meaningful rather than endless */
+export const CAMPAIGN_HUNTER_INITIAL_DELAY_SEC = 95;
+export const CAMPAIGN_HUNTER_RESPAWN_COOLDOWN_SEC = 180;
+export const CAMPAIGN_HUNTER_RETRY_DELAY_SEC = 75;
+export const CAMPAIGN_POST_BATTLE_GRACE_SEC = 120;
+export const CAMPAIGN_PATROL_INTERCEPT_COOLDOWN_SEC = 180;
+
+// ======================== CREW NAVAL BATTLE ASSISTS & WIND/CURRENTS ========================
+
+export interface OceanCurrentLane {
+  id: string;
+  name: string;
+  /** World XZ waypoints forming a directional sea current jetstream */
+  points: Array<{ x: number; z: number }>;
+  /** Normalized stream direction vector */
+  dirX: number;
+  dirZ: number;
+  width: number;
+  speedBonusKnots: number;
+}
+
+export const OCEAN_CURRENT_LANES: OceanCurrentLane[] = [
+  {
+    id: 'current-windward-east',
+    name: 'Windward Tailwind Stream',
+    points: [
+      { x: 24, z: 32 },
+      { x: 74, z: 12 },
+      { x: 122, z: -18 },
+    ],
+    dirX: 0.89,
+    dirZ: -0.45,
+    width: 18,
+    speedBonusKnots: 6,
+  },
+  {
+    id: 'current-coral-west',
+    name: 'Coral Drift Current',
+    points: [
+      { x: -24, z: 22 },
+      { x: -72, z: -4 },
+      { x: -116, z: -34 },
+    ],
+    dirX: -0.85,
+    dirZ: -0.52,
+    width: 18,
+    speedBonusKnots: 6,
+  },
+  {
+    id: 'current-northern-gale',
+    name: 'Suncrest Northern Jetstream',
+    points: [
+      { x: -110, z: -82 },
+      { x: -25, z: -118 },
+      { x: 72, z: -124 },
+      { x: 144, z: -102 },
+    ],
+    dirX: 0.96,
+    dirZ: -0.26,
+    width: 20,
+    speedBonusKnots: 8,
+  },
+  {
+    id: 'current-citadel-return',
+    name: 'Ironwatch Southbound Race',
+    points: [
+      { x: 132, z: -158 },
+      { x: 64, z: -112 },
+      { x: 14, z: -56 },
+    ],
+    dirX: -0.76,
+    dirZ: 0.65,
+    width: 18,
+    speedBonusKnots: 7,
+  },
+  {
+    id: 'current-abyss-outer',
+    name: 'Horizon Frontier Slipstream',
+    points: [
+      { x: -148, z: -52 },
+      { x: -152, z: -128 },
+      { x: -128, z: -192 },
+    ],
+    dirX: 0.14,
+    dirZ: -0.99,
+    width: 20,
+    speedBonusKnots: 8,
+  },
+];
+
+export interface WindAndCurrentSample {
+  windDirRad: number;
+  windSpeedKnots: number;
+  windCardinal: string;
+  activeCurrent: OceanCurrentLane | null;
+  currentSpeedBonusKnots: number;
+  currentSurgeBoost: number;
+  currentDirX: number;
+  currentDirZ: number;
+}
+
+function pointToSegmentDistanceSq(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+): number {
+  const vx = bx - ax;
+  const vz = bz - az;
+  const lenSq = vx * vx + vz * vz;
+  if (lenSq < 0.0001) return (px - ax) * (px - ax) + (pz - az) * (pz - az);
+  const t = clamp(((px - ax) * vx + (pz - az) * vz) / lenSq, 0, 1);
+  const projX = ax + vx * t;
+  const projZ = az + vz * t;
+  return (px - projX) * (px - projX) + (pz - projZ) * (pz - projZ);
+}
+
+/** Samples live Suncrest Sea prevailing wind direction and whether Dawnbreaker is inside a Sea Current Jetstream */
+export function sampleWindAndSeaCurrent(
+  x: number,
+  z: number,
+  elapsedSec: number,
+  weather: WeatherState = 'clear',
+): WindAndCurrentSample {
+  // Slowly oscillating trade wind across Suncrest Sea
+  const windDirRad = normalizeAngleRad(0.72 + Math.sin(elapsedSec * 0.018) * 0.28);
+  const windSpeedKnots =
+    weather === 'squall' ? 24 : weather === 'breezy' ? 16 : weather === 'fog' ? 7 : 12;
+  const deg = (((windDirRad * 180) / Math.PI) + 360) % 360;
+  const cardinals = ['S', 'SE', 'E', 'NE', 'N', 'NW', 'W', 'SW'];
+  const windCardinal = cardinals[Math.round(deg / 45) % 8];
+
+  let activeCurrent: OceanCurrentLane | null = null;
+  for (const lane of OCEAN_CURRENT_LANES) {
+    const halfW = lane.width * 0.55;
+    const halfWSq = halfW * halfW;
+    for (let i = 0; i < lane.points.length - 1; i++) {
+      const a = lane.points[i];
+      const b = lane.points[i + 1];
+      if (pointToSegmentDistanceSq(x, z, a.x, a.z, b.x, b.z) <= halfWSq) {
+        activeCurrent = lane;
+        break;
+      }
+    }
+    if (activeCurrent) break;
+  }
+
+  return {
+    windDirRad,
+    windSpeedKnots,
+    windCardinal,
+    activeCurrent,
+    currentSpeedBonusKnots: activeCurrent ? activeCurrent.speedBonusKnots : 0,
+    currentSurgeBoost: activeCurrent ? activeCurrent.speedBonusKnots * 0.72 : 0,
+    currentDirX: activeCurrent ? activeCurrent.dirX : 0,
+    currentDirZ: activeCurrent ? activeCurrent.dirZ : 0,
+  };
+}
+
+export interface CrewNavalStationBadge {
+  id: string;
+  crewName: string;
+  station: string;
+  perk: string;
+}
+
+export interface CrewNavalAssists {
+  reloadMultiplier: number; // < 1.0 = faster reload
+  sniperActive: boolean;
+  spreadMultiplier: number; // < 1.0 = tighter accuracy
+  projectileSpeedMultiplier: number;
+  projectileRangeMultiplier: number;
+  longRangeDamageBonusPct: number;
+  swivelRangeBonus: number;
+  helmsmanActive: boolean;
+  helmsmanName: string | null;
+  turnAuthorityMultiplier: number;
+  pivotBoostMultiplier: number;
+  swayDampingMultiplier: number;
+  navigatorActive: boolean;
+  revealsWindAndCurrents: boolean;
+  currentBoostMultiplier: number;
+  tailwindSpeedMultiplier: number;
+  shipwrightActive: boolean;
+  ramRecoilReduction: number;
+  braceMitigationBonus: number;
+  stationBadges: CrewNavalStationBadge[];
+}
+
+/**
+ * Computes active naval battle bonuses contributed by recruited crew members aboard Dawnbreaker:
+ *  - Crew / Gunners (Swordsman, Musician, Captain, crew size): faster cannon & bow reload
+ *  - Sniper (Flint Hawkeye): tighter volley spread, longer range, +28% long-range accuracy damage, longer Swivel lock
+ *  - Helmsman (dedicated helmsman role OR crew assigned to the Helm): +32% rudder turning authority & sharper U-turn pivots
+ *  - Navigator (Mira Solis): reveals Wind & Sea Currents on the World Map/Minimap & 3D ocean + amplifies current speed boost
+ *  - Shipwright / Cook / Doctor: ram armor recoil reduction & stronger Brace mitigation
+ */
+export function computeCrewNavalAssists(
+  crew: CrewMemberData[],
+  assignedHelmsmanId?: string | null,
+): CrewNavalAssists {
+  const recruited = crew.filter((c) => c.recruited);
+  const sniper = recruited.find((c) => c.role === 'sniper') ?? null;
+  const navigator = recruited.find((c) => c.role === 'navigator') ?? null;
+  const shipwright = recruited.find((c) => c.role === 'shipwright') ?? null;
+  const swordsman = recruited.find((c) => c.role === 'swordsman') ?? null;
+  const musician = recruited.find((c) => c.role === 'musician') ?? null;
+  const cookOrDoctor = recruited.find((c) => c.role === 'cook' || c.role === 'doctor') ?? null;
+  const dedicatedHelmsman = recruited.find((c) => c.role === 'helmsman') ?? null;
+  const assignedHelmCrew = assignedHelmsmanId
+    ? recruited.find((c) => c.id === assignedHelmsmanId) ?? null
+    : null;
+  // Auto-man the wheel if a dedicated helmsman is aboard, or if player assigned one, or if >= 3 crew are aboard
+  const helmsmanCrew = dedicatedHelmsman ?? assignedHelmCrew ?? null;
+  const helmsmanActive = Boolean(helmsmanCrew);
+
+  // Crew reload assist: every extra recruited deckhand + gunnery/musician specialists speed reloads (capped at 38% faster)
+  let reloadReduction = Math.min(0.18, Math.max(0, recruited.length - 1) * 0.045);
+  if (swordsman) reloadReduction += 0.08;
+  if (musician) reloadReduction += 0.09;
+  const reloadMultiplier = Number(clamp(1 - reloadReduction, 0.62, 1.0).toFixed(2));
+
+  const stationBadges: CrewNavalStationBadge[] = [];
+  if (reloadReduction >= 0.04) {
+    const loader = musician?.name ?? swordsman?.name ?? 'Deck Crew';
+    stationBadges.push({
+      id: 'reload',
+      crewName: loader.split(' ')[0],
+      station: 'Gunnery',
+      perk: `-${Math.round((1 - reloadMultiplier) * 100)}% Reload`,
+    });
+  }
+  if (sniper) {
+    stationBadges.push({
+      id: 'sniper',
+      crewName: sniper.name.split(' ')[0],
+      station: 'Sniper',
+      perk: '+35% Range · Tight Aim',
+    });
+  }
+  if (helmsmanCrew) {
+    stationBadges.push({
+      id: 'helm',
+      crewName: helmsmanCrew.name.split(' ')[0],
+      station: 'Helmsman',
+      perk: '+32% Turn Agility',
+    });
+  }
+  if (navigator) {
+    stationBadges.push({
+      id: 'navigator',
+      crewName: navigator.name.split(' ')[0],
+      station: 'Navigator',
+      perk: 'Wind & Sea Currents',
+    });
+  }
+  if (shipwright) {
+    stationBadges.push({
+      id: 'shipwright',
+      crewName: shipwright.name.split(' ')[0],
+      station: 'Shipwright',
+      perk: '-25% Ram Recoil',
+    });
+  }
+  if (cookOrDoctor) {
+    stationBadges.push({
+      id: 'brace',
+      crewName: cookOrDoctor.name.split(' ')[0],
+      station: cookOrDoctor.role === 'cook' ? 'Galley' : 'Surgeon',
+      perk: '+7% Brace Guard',
+    });
+  }
+
+  return {
+    reloadMultiplier,
+    sniperActive: Boolean(sniper),
+    spreadMultiplier: sniper ? 0.48 : 1.0,
+    projectileSpeedMultiplier: sniper ? 1.24 : 1.0,
+    projectileRangeMultiplier: sniper ? 1.35 : 1.0,
+    longRangeDamageBonusPct: sniper ? 28 : 0,
+    swivelRangeBonus: sniper ? 24 : 0,
+    helmsmanActive,
+    helmsmanName: helmsmanCrew?.name ?? null,
+    turnAuthorityMultiplier: helmsmanActive ? 1.32 : 1.0,
+    pivotBoostMultiplier: helmsmanActive ? 1.22 : 1.0,
+    swayDampingMultiplier: helmsmanActive ? 1.28 : 1.0,
+    navigatorActive: Boolean(navigator),
+    revealsWindAndCurrents: Boolean(navigator),
+    currentBoostMultiplier: navigator ? 1.45 : 1.0,
+    tailwindSpeedMultiplier: navigator ? 1.14 : 1.0,
+    shipwrightActive: Boolean(shipwright),
+    ramRecoilReduction: shipwright ? 0.25 : 0,
+    braceMitigationBonus: cookOrDoctor ? 0.07 : 0,
+    stationBadges,
+  };
+}
 
 export interface HydrodynamicsBody {
   x: number;
@@ -53,6 +394,13 @@ export interface HydrodynamicsControls {
   maxCombatSpeed: number;
   inCombatOrStorm: boolean;
   riggingSlowFactor?: number; // 0.35..1.0 when hit by Chain-Shot
+  /** Helmsman crew assist multipliers */
+  turnAuthorityMultiplier?: number;
+  pivotBoostMultiplier?: number;
+  swayDampingMultiplier?: number;
+  /** Navigator Wind & Sea Current speed boost */
+  seaCurrentBoost?: number;
+  tailwindMultiplier?: number;
 }
 
 export interface OceanWaveField {
@@ -166,7 +514,9 @@ export function stepHydrodynamics6DOF(
           : 1.82;
 
   const slowMult = clamp(controls.riggingSlowFactor ?? 1, 0.35, 1.0);
-  const targetSurge = controls.maxCombatSpeed * gearSpeedRatio * slowMult;
+  const tailwindMult = clamp(controls.tailwindMultiplier ?? 1, 0.9, 1.3);
+  const currentBonus = effectiveGear === 'stopped' ? 0 : Math.max(0, controls.seaCurrentBoost ?? 0);
+  const targetSurge = controls.maxCombatSpeed * gearSpeedRatio * slowMult * tailwindMult + currentBonus;
 
   // Weighty Black Flag acceleration & hydrodynamic hull drag
   const accelRate = effectiveGear === 'stopped' ? 1.55 : effectiveGear === 'travel' ? 1.35 : 1.1;
@@ -176,7 +526,9 @@ export function stepHydrodynamics6DOF(
   const hardRudder = Math.abs(controls.rudder) > 0.35;
   const isPivoting = hardRudder && (effectiveGear === 'stopped' || effectiveGear === 'half');
 
-  // Half-Sail gives tightest tactical turn radius; Full-Sail widens turn arc; Travel-Sail resists sharp turns
+  // Half-Sail gives tightest tactical turn radius; Full-Sail widens turn arc; Helmsman amplifies rudder authority
+  const turnMult = clamp(controls.turnAuthorityMultiplier ?? 1, 0.8, 1.65);
+  const pivotMult = clamp(controls.pivotBoostMultiplier ?? 1, 0.9, 1.5);
   const baseYawAuthority =
     effectiveGear === 'stopped'
       ? 1.18
@@ -185,16 +537,17 @@ export function stepHydrodynamics6DOF(
         : effectiveGear === 'full'
           ? 0.96
           : 0.62;
-  const pivotBoost = isPivoting ? 1.32 : 1.0;
-  const desiredYawRate = controls.rudder * baseYawAuthority * pivotBoost * slowMult;
+  const pivotBoost = isPivoting ? 1.32 * pivotMult : 1.0;
+  const desiredYawRate = controls.rudder * baseYawAuthority * turnMult * pivotBoost * slowMult;
 
   // Yaw has c_66 = 0 (no static restoring force), damped purely by hydrodynamic rudder/keel drag
   const nextYawRate = body.yawRate + (desiredYawRate - body.yawRate) * (1 - Math.exp(-3.4 * safeDt));
   const nextYaw = normalizeAngleRad(body.yaw + nextYawRate * safeDt);
 
-  // Sway drift (c_22 = 0): gentle lateral slip induced during turns, damped by keel lateral drag
-  const inducedSway = -nextYawRate * nextSurge * 0.14;
-  const nextSway = body.swaySpeed + (inducedSway - body.swaySpeed) * (1 - Math.exp(-2.8 * safeDt));
+  // Sway drift (c_22 = 0): gentle lateral slip induced during turns, damped by keel lateral drag & Helmsman trim
+  const swayDamp = clamp(controls.swayDampingMultiplier ?? 1, 0.8, 1.6);
+  const inducedSway = (-nextYawRate * nextSurge * 0.14) / swayDamp;
+  const nextSway = body.swaySpeed + (inducedSway - body.swaySpeed) * (1 - Math.exp(-2.8 * swayDamp * safeDt));
 
   // World-space surge + sway translation
   const fwdX = Math.sin(nextYaw);
@@ -285,6 +638,63 @@ export function resolveCameraWeaponSector(cameraLookYaw: number, shipYaw: number
   return 'stern';
 }
 
+/**
+ * Computes the ideal sailing camera orbit yaw (`cameraYaw`) so the player looks directly down
+ * the active firing corridor without needing to manually rotate the camera:
+ *  - 'bow'       -> behind stern looking forward over bow (`shipYaw + PI`)
+ *  - 'starboard' -> port side looking right across starboard cannons (`shipYaw + PI/2`)
+ *  - 'port'      -> starboard side looking left across port cannons (`shipYaw - PI/2`)
+ *  - 'stern'     -> ahead of bow looking aft over stern fire barrels (`shipYaw`)
+ *  - 'mortar'    -> elevated artillery view aligned toward target bearing or bow (`(targetBearing ?? shipYaw) + PI`)
+ */
+export function getCameraYawForNavalFiringOption(
+  option: NavalFiringOption,
+  shipYaw: number,
+  targetBearingYaw?: number | null,
+): number {
+  if (option === 'bow') return normalizeAngleRad(shipYaw + Math.PI);
+  if (option === 'starboard') return normalizeAngleRad(shipYaw + Math.PI / 2);
+  if (option === 'port') return normalizeAngleRad(shipYaw - Math.PI / 2);
+  if (option === 'stern') return normalizeAngleRad(shipYaw);
+  const lookHeading = targetBearingYaw != null ? targetBearingYaw : shipYaw;
+  return normalizeAngleRad(lookHeading + Math.PI);
+}
+
+/**
+ * Steps the sailing camera yaw so it:
+ *  1. Swivels naturally alongside the ship's rudder heading change (`shipYawDelta`).
+ *  2. Rotates manually left/right when holding Q (`keyRotateX = -1`) or E (`keyRotateX = +1`),
+ *     or when dragging with the pointer (`manualOrbitDeltaX`).
+ *  3. Smoothly auto-swings to `autoAlignTargetYaw` when a firing option is switched (via K / M)
+ *     and the player is not actively dragging or holding Q/E.
+ */
+export function stepSailingCameraYaw(params: {
+  cameraYaw: number;
+  shipYawDelta: number;
+  manualOrbitDeltaX: number;
+  keyRotateX: number; // -1 (Q = rotate left) to +1 (E = rotate right)
+  dt: number;
+  keyRotateSpeedRad?: number;
+  autoAlignTargetYaw?: number | null;
+  autoAlignSpeed?: number;
+}): number {
+  const safeDt = clamp(params.dt, 0, 0.12);
+  const keySpeed = params.keyRotateSpeedRad ?? 2.15;
+  const keyDelta = params.keyRotateX * keySpeed * safeDt;
+  const manualActive = Math.abs(params.manualOrbitDeltaX) > 0.0001 || params.keyRotateX !== 0;
+  // Adding shipYawDelta keeps the camera swiveling smoothly with the ship's bow/broadside
+  // Subtracting keyDelta/manualOrbitDeltaX orbits clockwise on E (+1) and counter-clockwise on Q (-1)
+  const swiveled = normalizeAngleRad(
+    params.cameraYaw + params.shipYawDelta - params.manualOrbitDeltaX - keyDelta,
+  );
+  if (!manualActive && params.autoAlignTargetYaw != null) {
+    const diff = normalizeAngleRad(params.autoAlignTargetYaw - swiveled);
+    const lambda = params.autoAlignSpeed ?? 8.5;
+    return normalizeAngleRad(swiveled + diff * (1 - Math.exp(-lambda * safeDt)));
+  }
+  return swiveled;
+}
+
 // ======================== MODULE 2 & 3: OPEN-SEA COMBAT ENTITIES ========================
 
 export interface WeakSpotMarker {
@@ -363,6 +773,9 @@ export interface OpenSeaProjectile {
   appliesBurn?: boolean;
   appliesRiggingSlow?: boolean;
   createsWeakSpotChance?: number;
+  originX?: number;
+  originZ?: number;
+  sniperLongRangeBonusPct?: number;
   ttl: number;
 }
 
@@ -428,6 +841,10 @@ export interface OpenSeaNavalState {
   // Player open-sea combat telemetry
   inCombat: boolean;
   activeSector: WeaponSector;
+  manualWeaponLock?: boolean;
+  assignedHelmsmanId?: string | null;
+  activeCurrentName?: string | null;
+  activeCurrentBonusKnots?: number;
   isAiming: boolean;
   isBracing: boolean;
   braceTimingBonusActive: boolean;
@@ -678,11 +1095,11 @@ export function createOpenSeaEnemyVessel(params: {
 
 export function createInitialOpenSeaVessels(): OpenSeaEnemyVessel[] {
   return [
-    // East sea lane between Windward Cay and Saltspire Outpost
+    // East sea lane between Windward Cay and Saltspire Outpost (kept clear of Windward harbor departure)
     createOpenSeaEnemyVessel({
       shipClass: 'schooner',
-      x: 84,
-      z: 18,
+      x: 102,
+      z: 14,
       yaw: -0.9,
       name: 'HMS Windward Scout',
     }),
@@ -725,6 +1142,10 @@ export function createInitialOpenSeaNavalState(): OpenSeaNavalState {
   return {
     inCombat: false,
     activeSector: 'starboard',
+    manualWeaponLock: false,
+    assignedHelmsmanId: null,
+    activeCurrentName: null,
+    activeCurrentBonusKnots: 0,
     isAiming: false,
     isBracing: false,
     braceTimingBonusActive: false,
@@ -877,16 +1298,17 @@ export function applyDamageToOpenSeaVessel(
   };
 }
 
-/** Computes incoming hull damage to Dawnbreaker accounting for Brace mitigation & orange-glow timing */
+/** Computes incoming hull damage to Dawnbreaker accounting for Brace mitigation, orange-glow timing & crew perks */
 export function computeBracedPlayerDamage(
   rawDamage: number,
   isBracing: boolean,
   orangeGlowTimed: boolean,
+  extraMitigationBonus = 0,
 ): { finalDamage: number; mitigatedPct: number } {
   if (!isBracing) {
     return { finalDamage: Math.max(1, Math.round(rawDamage)), mitigatedPct: 0 };
   }
-  const mitigation = orangeGlowTimed ? 0.75 : 0.62;
+  const mitigation = clamp((orangeGlowTimed ? 0.75 : 0.62) + extraMitigationBonus, 0.6, 0.88);
   const finalDamage = Math.max(1, Math.round(rawDamage * (1 - mitigation)));
   return { finalDamage, mitigatedPct: Math.round(mitigation * 100) };
 }
@@ -926,9 +1348,15 @@ export function applyWantedHeatForAction(
     };
   }
 
-  // Sinking/boarding Pirate Hunters grants loot but keeps Wanted Level unchanged (never lowers)
+  // Sinking/boarding Pirate Hunters grants loot & breathing room, keeping Wanted Level unchanged (never lowers)
   if (action.isPirateHunter) {
-    return wanted;
+    return {
+      ...wanted,
+      hunterSpawnTimer:
+        wanted.tier > 0
+          ? Math.max(wanted.hunterSpawnTimer, CAMPAIGN_POST_BATTLE_GRACE_SEC)
+          : 0,
+    };
   }
 
   const heatGain =
@@ -944,7 +1372,10 @@ export function applyWantedHeatForAction(
   return {
     tier: nextTier,
     heatProgress: nextProgress,
-    hunterSpawnTimer: nextTier > 0 ? Math.min(wanted.hunterSpawnTimer || 14, 14) : 0,
+    hunterSpawnTimer:
+      nextTier > 0
+        ? Math.max(wanted.hunterSpawnTimer, CAMPAIGN_HUNTER_INITIAL_DELAY_SEC)
+        : 0,
   };
 }
 
@@ -1081,9 +1512,16 @@ export function firePlayerDirectionalWeapon(params: {
   state: OpenSeaNavalState;
   playerBody: HydrodynamicsBody;
   profile: ComputedShipyardProfile;
+  crewAssists?: CrewNavalAssists;
   explicitWeapon?: 'sector' | 'mortar' | 'swivel' | 'fire-barrels' | 'chain-shot' | 'heavy-shot' | 'round-shot';
 }): { state: OpenSeaNavalState; firedKind: string | null; hitFeedback: boolean } {
-  const { state, playerBody, profile } = params;
+  const { state, playerBody, profile, crewAssists } = params;
+  const reloadMult = crewAssists?.reloadMultiplier ?? 1.0;
+  const spreadMult = crewAssists?.spreadMultiplier ?? 1.0;
+  const projSpeedMult = crewAssists?.projectileSpeedMultiplier ?? 1.0;
+  const projRangeMult = crewAssists?.projectileRangeMultiplier ?? 1.0;
+  const sniperLongBonus = crewAssists?.sniperActive ? crewAssists.longRangeDamageBonusPct : 0;
+  const swivelRange = 64 + (crewAssists?.swivelRangeBonus ?? 0);
   const sector = state.activeSector;
   const mode = params.explicitWeapon ?? 'sector';
 
@@ -1096,7 +1534,7 @@ export function firePlayerDirectionalWeapon(params: {
     const enemyBarrel = state.fireBarrels
       .filter((b) => b.fromTeam === 'enemy')
       .map((b) => ({ b, d: Math.hypot(b.x - playerBody.x, b.z - playerBody.z) }))
-      .filter((x) => x.d <= 56)
+      .filter((x) => x.d <= swivelRange)
       .sort((a, b) => a.d - b.d)[0];
 
     if (enemyBarrel) {
@@ -1104,9 +1542,15 @@ export function firePlayerDirectionalWeapon(params: {
       return {
         state: {
           ...state,
-          swivelCooldown: 0.85,
+          swivelCooldown: Number((0.85 * reloadMult).toFixed(2)),
           fireBarrels: nextBarrels,
-          log: appendSeaLog(state.log, 'Swivel Gun intercepted an enemy Fire Barrel in the water!', 'hit'),
+          log: appendSeaLog(
+            state.log,
+            crewAssists?.sniperActive
+              ? 'Sniper Swivel Gun sniped an enemy Fire Barrel at long range!'
+              : 'Swivel Gun intercepted an enemy Fire Barrel in the water!',
+            'hit',
+          ),
         },
         firedKind: 'swivel',
         hitFeedback: true,
@@ -1117,7 +1561,7 @@ export function firePlayerDirectionalWeapon(params: {
     const targetWithWeakSpot = state.vessels
       .filter((v) => v.status === 'active' && v.weakSpots.length > 0)
       .map((v) => ({ v, d: Math.hypot(v.body.x - playerBody.x, v.body.z - playerBody.z) }))
-      .filter((x) => x.d <= 64)
+      .filter((x) => x.d <= swivelRange)
       .sort((a, b) => a.d - b.d)[0];
 
     if (!targetWithWeakSpot) {
@@ -1172,7 +1616,7 @@ export function firePlayerDirectionalWeapon(params: {
     return {
       state: {
         ...state,
-        swivelCooldown: 1.0,
+        swivelCooldown: Number((1.0 * reloadMult).toFixed(2)),
         vessels: nextVessels,
         salvageCrates: nextSalvage,
         wanted: nextWanted,
@@ -1216,7 +1660,7 @@ export function firePlayerDirectionalWeapon(params: {
     return {
       state: {
         ...state,
-        mortarCooldown: 4.8,
+        mortarCooldown: Number((4.8 * reloadMult).toFixed(2)),
         mortarAmmo: Math.max(0, state.mortarAmmo - 1),
         mortarAimActive: false,
         projectiles: [...state.projectiles, ...shells],
@@ -1251,7 +1695,7 @@ export function firePlayerDirectionalWeapon(params: {
     return {
       state: {
         ...state,
-        sternCooldown: 3.2,
+        sternCooldown: Number((3.2 * reloadMult).toFixed(2)),
         barrelAmmo: Math.max(0, state.barrelAmmo - 1),
         fireBarrels: [...state.fireBarrels, ...dropped],
         log: appendSeaLog(
@@ -1275,8 +1719,8 @@ export function firePlayerDirectionalWeapon(params: {
     const fwdZ = Math.cos(playerBody.yaw);
     const rightX = -fwdZ;
     const rightZ = fwdX;
-    const speed = isDouble ? 46 : 42;
-    const offsets = [-1.4, 1.4];
+    const speed = (isDouble ? 46 : 42) * projSpeedMult;
+    const offsets = [-1.4 * spreadMult, 1.4 * spreadMult];
 
     const shots: OpenSeaProjectile[] = offsets.map((lat) => ({
       id: `osproj-${seaSeq++}`,
@@ -1285,18 +1729,21 @@ export function firePlayerDirectionalWeapon(params: {
       x: playerBody.x + fwdX * 5.2 + rightX * lat,
       y: 2.0,
       z: playerBody.z + fwdZ * 5.2 + rightZ * lat,
+      originX: playerBody.x,
+      originZ: playerBody.z,
+      sniperLongRangeBonusPct: sniperLongBonus,
       vx: fwdX * speed,
       vy: 0.4,
       vz: fwdZ * speed,
       damage: isDouble ? Math.round(profile.chainShotDamage * 1.45) : profile.chainShotDamage,
       appliesRiggingSlow: !isDouble,
-      ttl: 1.9,
+      ttl: Number((1.9 * projRangeMult).toFixed(2)),
     }));
 
     return {
       state: {
         ...state,
-        bowCooldown: isDouble ? 2.4 : 2.8,
+        bowCooldown: Number(((isDouble ? 2.4 : 2.8) * reloadMult).toFixed(2)),
         projectiles: [...state.projectiles, ...shots],
         log: appendSeaLog(
           state.log,
@@ -1331,8 +1778,8 @@ export function firePlayerDirectionalWeapon(params: {
   const fwdZ = Math.cos(playerBody.yaw);
 
   const count = fireHeavy ? 4 : 3;
-  const spread = fireHeavy ? 0.16 : state.isAiming ? 0.04 : 0.11;
-  const speed = fireHeavy ? 36 : 44;
+  const spread = (fireHeavy ? 0.16 : state.isAiming ? 0.04 : 0.11) * spreadMult;
+  const speed = (fireHeavy ? 36 : 44) * projSpeedMult;
   const perBallDamage = fireHeavy
     ? Math.round(profile.heavyShotDamage * 0.42)
     : Math.round(profile.broadsideDamage * 0.46);
@@ -1352,26 +1799,29 @@ export function firePlayerDirectionalWeapon(params: {
       x: playerBody.x + sideX * 3.1 + fwdX * (t * 2.8),
       y: 2.1,
       z: playerBody.z + sideZ * 3.1 + fwdZ * (t * 2.8),
+      originX: playerBody.x,
+      originZ: playerBody.z,
+      sniperLongRangeBonusPct: sniperLongBonus,
       vx,
       vy: fireHeavy ? 0.9 : 1.1,
       vz,
       damage: perBallDamage,
       appliesBurn: fireHeavy || profile.hasHeatedShot,
       createsWeakSpotChance: fireHeavy ? 0.85 : 0.35,
-      ttl: fireHeavy ? 1.15 : 1.85,
+      ttl: Number(((fireHeavy ? 1.15 : 1.85) * projRangeMult).toFixed(2)),
     });
   }
 
   return {
     state: {
       ...state,
-      portCooldown: isPort ? (fireHeavy ? 3.2 : 2.5) : state.portCooldown,
-      starboardCooldown: !isPort ? (fireHeavy ? 3.2 : 2.5) : state.starboardCooldown,
+      portCooldown: isPort ? Number(((fireHeavy ? 3.2 : 2.5) * reloadMult).toFixed(2)) : state.portCooldown,
+      starboardCooldown: !isPort ? Number(((fireHeavy ? 3.2 : 2.5) * reloadMult).toFixed(2)) : state.starboardCooldown,
       heavyAmmo: fireHeavy ? Math.max(0, state.heavyAmmo - 1) : state.heavyAmmo,
       projectiles: [...state.projectiles, ...volley],
       log: appendSeaLog(
         state.log,
-        `${isPort ? 'Port' : 'Starboard'} ${fireHeavy ? 'Heavy Shot' : profile.hasHeatedShot ? 'Heated Broadside' : 'Broadside'} fired!`,
+        `${isPort ? 'Port' : 'Starboard'} ${fireHeavy ? 'Heavy Shot' : profile.hasHeatedShot ? 'Heated Broadside' : 'Broadside'} fired${crewAssists?.sniperActive ? ' (Sniper Tight Aim)' : ''}!`,
         'hit',
       ),
     },
@@ -1382,11 +1832,316 @@ export function firePlayerDirectionalWeapon(params: {
 
 // ======================== OPEN-SEA SIMULATION STEP ========================
 
+export interface ShipCollisionResolution {
+  vessels: OpenSeaEnemyVessel[];
+  salvageCrates: FloatingSalvageCrate[];
+  wanted: WantedLevelState;
+  log: OpenSeaLogEntry[];
+  ramCooldown: number;
+  playerPushX: number;
+  playerPushZ: number;
+  playerSpeedFactor: number;
+  playerRollImpulse: number;
+  playerDamageTaken: number;
+  bracedMitigatedPct: number;
+  playerHitFlashTimer: number;
+  rammedVesselName: string | null;
+  wasBroadsideRam: boolean;
+  clashedVesselName: string | null;
+}
+
+/**
+ * Resolves physical ship-to-ship hull collisions, ramming impacts, and broadside timber clashes:
+ *  - Always separates overlapping hulls along the collision normal so ships never ghost through each other.
+ *  - Player prow ramming deals heavy scaled Naval Ram damage, with a +55% BROADSIDE T-BONE RAM bonus when striking an enemy ship's side flank!
+ *  - Enemy prow ramming deals substantial hull damage to Dawnbreaker (mitigated by Brace [Space]).
+ *  - Side-to-side hull clashing deals mutual timber-scrape damage & physical roll/recoil on both vessels.
+ *  - AI-to-AI overlapping hulls separate physically and take mutual clash damage on high-speed collisions.
+ */
+export function resolveShipHullCollisions(params: {
+  playerBody: HydrodynamicsBody;
+  vessels: OpenSeaEnemyVessel[];
+  profile: ComputedShipyardProfile;
+  crewAssists?: CrewNavalAssists;
+  isBracing: boolean;
+  ramCooldown: number;
+  wanted: WantedLevelState;
+  salvageCrates: FloatingSalvageCrate[];
+  log: OpenSeaLogEntry[];
+}): ShipCollisionResolution {
+  const { playerBody, profile, crewAssists, isBracing } = params;
+  let vessels = params.vessels.map((v) => ({ ...v, body: { ...v.body } }));
+  let salvageCrates = [...params.salvageCrates];
+  let wanted = { ...params.wanted };
+  let log = params.log;
+  let ramCooldown = params.ramCooldown;
+
+  let playerPushX = 0;
+  let playerPushZ = 0;
+  let playerSpeedFactor = 1;
+  let playerRollImpulse = 0;
+  let playerDamageTaken = 0;
+  let bracedMitigatedPct = 0;
+  let playerHitFlashTimer = 0;
+  let rammedVesselName: string | null = null;
+  let wasBroadsideRam = false;
+  let clashedVesselName: string | null = null;
+
+  const playerRadius = 4.6;
+  const pVx = Math.sin(playerBody.yaw) * playerBody.surgeSpeed;
+  const pVz = Math.cos(playerBody.yaw) * playerBody.surgeSpeed;
+  const pFwdX = Math.sin(playerBody.yaw);
+  const pFwdZ = Math.cos(playerBody.yaw);
+
+  // 1. Player vs. Enemy Hull Collisions & Ramming Clashes
+  for (let i = 0; i < vessels.length; i++) {
+    let v = vessels[i];
+    if (v.status === 'sunk' || v.status === 'captured') continue;
+
+    const enemyRadius = 4.35 * v.scale;
+    const minDist = playerRadius + enemyRadius;
+    const dx = v.body.x - playerBody.x;
+    const dz = v.body.z - playerBody.z;
+    const rawDist = Math.hypot(dx, dz);
+    if (rawDist >= minDist) continue;
+
+    const dist = Math.max(0.05, rawDist);
+    // Normal pointing from Player -> Enemy
+    const nx = dx / dist;
+    const nz = dz / dist;
+    const overlap = minDist - dist;
+
+    // Mass ratio: larger capital ships resist push more than Dawnbreaker
+    const enemyMass = Math.max(0.75, v.scale * v.scale);
+    const playerShare = enemyMass / (1.1 + enemyMass);
+    const enemyShare = 1 - playerShare;
+
+    // Always separate colliding hulls so vessels never clip through one another
+    playerPushX -= nx * (overlap * playerShare + 0.35);
+    playerPushZ -= nz * (overlap * playerShare + 0.35);
+    v.body.x = clamp(v.body.x + nx * (overlap * enemyShare + 0.35), -245, 245);
+    v.body.z = clamp(v.body.z + nz * (overlap * enemyShare + 0.35), -275, 125);
+
+    const eVx = Math.sin(v.body.yaw) * v.body.surgeSpeed;
+    const eVz = Math.cos(v.body.yaw) * v.body.surgeSpeed;
+    const closingSpeed = Math.max(0, (pVx - eVx) * nx + (pVz - eVz) * nz);
+
+    const playerBowDot = pFwdX * nx + pFwdZ * nz; // +1 when Dawnbreaker's bow drives straight into enemy
+    const enemyFwdX = Math.sin(v.body.yaw);
+    const enemyFwdZ = Math.cos(v.body.yaw);
+    const enemyBowDot = enemyFwdX * -nx + enemyFwdZ * -nz; // +1 when Enemy's bow drives straight into Dawnbreaker
+
+    // Physical roll jolt & surge recoil from timber clash
+    const sideCross = pFwdX * nz - pFwdZ * nx;
+    playerRollImpulse += clamp((sideCross >= 0 ? 1 : -1) * (0.14 + closingSpeed * 0.014), -0.28, 0.28);
+    playerSpeedFactor = Math.min(playerSpeedFactor, closingSpeed > 5 ? 0.42 : 0.68);
+    v.body.rollVel += clamp((sideCross >= 0 ? -1 : 1) * (0.65 + closingSpeed * 0.08), -1.6, 1.6);
+    v.body.surgeSpeed *= 0.55;
+
+    // Apply Collision / Ramming Damage when cooldown allows
+    if (ramCooldown <= 0) {
+      const playerRamming = playerBowDot > 0.42 && (closingSpeed >= 3.4 || playerBody.surgeSpeed >= 6.5);
+      const enemyRamming =
+        v.status === 'active' &&
+        enemyBowDot > 0.42 &&
+        (closingSpeed >= 3.4 || v.body.surgeSpeed >= 6.5);
+
+      if (playerRamming && !enemyRamming) {
+        // PLAYER PROW RAM IMPACT! Check if we T-Boned the enemy ship's broadside flank for +55% bonus damage!
+        ramCooldown = 2.0;
+        rammedVesselName = v.name;
+        const enemyAlignment = Math.abs(enemyFwdX * nx + enemyFwdZ * nz);
+        const isBroadsideTBone = enemyAlignment < 0.55;
+        if (isBroadsideTBone) {
+          wasBroadsideRam = true;
+          v.body.rollVel = clamp(v.body.rollVel * 1.45, -1.9, 1.9);
+        }
+        const sideBonusMult = isBroadsideTBone ? 1.55 : 1.0;
+        const speedMult = clamp(0.75 + Math.max(closingSpeed, playerBody.surgeSpeed) / 14, 0.85, 1.75);
+        const enemyDmg = Math.max(12, Math.round(profile.ramDamage * speedMult * sideBonusMult));
+        const ramRes = applyDamageToOpenSeaVessel(v, enemyDmg, { createsWeakSpot: true });
+        v = ramRes.vessel;
+
+        // Glancing recoil on Dawnbreaker (significantly reduced by Naval Ram upgrades, Shipwright & Brace)
+        const ramArmorReduction = Math.min(
+          0.78,
+          (profile.ramDamage - 26) * 0.008 + (crewAssists?.ramRecoilReduction ?? 0),
+        );
+        const rawRecoil = Math.max(3, Math.round(enemyDmg * (0.22 * (1 - ramArmorReduction))));
+        const recoilRes = computeBracedPlayerDamage(
+          rawRecoil,
+          isBracing,
+          false,
+          crewAssists?.braceMitigationBonus ?? 0,
+        );
+        playerDamageTaken += recoilRes.finalDamage;
+        bracedMitigatedPct = Math.max(bracedMitigatedPct, recoilRes.mitigatedPct);
+        playerHitFlashTimer = 0.24;
+
+        if (ramRes.becameDisabled) {
+          log = appendSeaLog(
+            log,
+            isBroadsideTBone
+              ? `BROADSIDE T-BONE RAM (+55%)! ${v.name} DISABLED at 1% Red HP — drop sails [S] & Board [F]!`
+              : `RAM IMPACT! ${v.name} DISABLED at 1% Red HP — drop sails [S] and Board [F]!`,
+            'boarding',
+          );
+        } else if (ramRes.becameOverkillSunk) {
+          log = appendSeaLog(
+            log,
+            `RAM OVERKILL! ${v.name} smashed beneath the waves (-50% plunder salvage dropped).`,
+            'warning',
+          );
+          wanted = applyWantedHeatForAction(wanted, {
+            kind: 'sink-or-board-vessel',
+            shipClass: v.shipClass,
+            isPirateHunter: v.isPirateHunter,
+          });
+        } else {
+          log = appendSeaLog(
+            log,
+            isBroadsideTBone
+              ? `BROADSIDE T-BONE RAM! Crushed ${v.name}'s flank for ${enemyDmg} hull dmg (+55% side-ram bonus, took ${recoilRes.finalDamage} recoil)!`
+              : `PROW RAM! Smashed ${v.name} for ${enemyDmg} hull dmg (took ${recoilRes.finalDamage} recoil) — Weak Spot exposed!`,
+            'hit',
+          );
+        }
+        if (ramRes.salvageCrate) salvageCrates.push(ramRes.salvageCrate);
+      } else if (enemyRamming && !playerRamming) {
+        // ENEMY WARSHIP RAMMED DAWNBREAKER!
+        ramCooldown = 2.0;
+        clashedVesselName = v.name;
+        const speedMult = clamp(0.8 + Math.max(closingSpeed, v.body.surgeSpeed) / 14, 0.9, 1.65);
+        const rawPlayerDmg = Math.max(10, Math.round((12 + v.broadsideDamage * 0.65) * speedMult));
+        const dmgRes = computeBracedPlayerDamage(rawPlayerDmg, isBracing, true);
+        playerDamageTaken += dmgRes.finalDamage;
+        bracedMitigatedPct = Math.max(bracedMitigatedPct, dmgRes.mitigatedPct);
+        playerHitFlashTimer = 0.38;
+
+        // Enemy takes modest prow impact damage back
+        const counterDmg = Math.max(6, Math.round(profile.ramDamage * 0.35));
+        const res = applyDamageToOpenSeaVessel(v, counterDmg);
+        v = res.vessel;
+        if (res.salvageCrate) salvageCrates.push(res.salvageCrate);
+
+        log = appendSeaLog(
+          log,
+          isBracing
+            ? `BRACED ${v.name}'s ram! (-${dmgRes.mitigatedPct}% dmg, took ${dmgRes.finalDamage}; enemy took ${counterDmg})`
+            : `${v.name} RAMMED Dawnbreaker's hull for ${dmgRes.finalDamage} dmg! (Enemy took ${counterDmg})`,
+          'warning',
+        );
+      } else {
+        // HEAD-ON CLASH OR SIDE-TO-SIDE HULL SCRAPING!
+        ramCooldown = 1.6;
+        clashedVesselName = v.name;
+        const intensity = clamp(0.65 + closingSpeed / 12, 0.65, 1.5);
+        const enemyClashDmg = Math.max(
+          7,
+          Math.round((profile.ramDamage * (playerBowDot > 0.35 ? 0.72 : 0.42)) * intensity),
+        );
+        const rawPlayerClashDmg = Math.max(
+          5,
+          Math.round((8 + v.broadsideDamage * 0.36) * intensity),
+        );
+        const dmgRes = computeBracedPlayerDamage(rawPlayerClashDmg, isBracing, false);
+        playerDamageTaken += dmgRes.finalDamage;
+        bracedMitigatedPct = Math.max(bracedMitigatedPct, dmgRes.mitigatedPct);
+        playerHitFlashTimer = 0.28;
+
+        const res = applyDamageToOpenSeaVessel(v, enemyClashDmg, {
+          createsWeakSpot: closingSpeed >= 5.0,
+        });
+        v = res.vessel;
+        if (res.salvageCrate) salvageCrates.push(res.salvageCrate);
+
+        if (res.becameDisabled) {
+          log = appendSeaLog(
+            log,
+            `HULL CLASH! ${v.name} splintered to 1% Red HP — pull clear & press [F] to Board!`,
+            'boarding',
+          );
+        } else {
+          log = appendSeaLog(
+            log,
+            `Hulls clashed with ${v.name}! Dealt ${enemyClashDmg} timber dmg (took ${dmgRes.finalDamage}${isBracing ? ' braced' : ''}).`,
+            'hit',
+          );
+        }
+      }
+    }
+
+    vessels[i] = v;
+  }
+
+  // 2. Enemy-to-Enemy Ship Collisions & Clashing (prevents fleet stacking)
+  for (let i = 0; i < vessels.length; i++) {
+    const a = vessels[i];
+    if (a.status === 'sunk' || a.status === 'captured') continue;
+    for (let j = i + 1; j < vessels.length; j++) {
+      const b = vessels[j];
+      if (b.status === 'sunk' || b.status === 'captured') continue;
+      const minDist = 4.2 * (a.scale + b.scale);
+      const dx = b.body.x - a.body.x;
+      const dz = b.body.z - a.body.z;
+      const rawDist = Math.hypot(dx, dz);
+      if (rawDist >= minDist) continue;
+
+      const dist = Math.max(0.05, rawDist);
+      const nx = dx / dist;
+      const nz = dz / dist;
+      const push = (minDist - dist) * 0.5 + 0.25;
+
+      a.body.x = clamp(a.body.x - nx * push, -245, 245);
+      a.body.z = clamp(a.body.z - nz * push, -275, 125);
+      b.body.x = clamp(b.body.x + nx * push, -245, 245);
+      b.body.z = clamp(b.body.z + nz * push, -275, 125);
+
+      const relVx = Math.sin(a.body.yaw) * a.body.surgeSpeed - Math.sin(b.body.yaw) * b.body.surgeSpeed;
+      const relVz = Math.cos(a.body.yaw) * a.body.surgeSpeed - Math.cos(b.body.yaw) * b.body.surgeSpeed;
+      const closing = Math.max(0, relVx * nx + relVz * nz);
+      if (closing >= 4.5) {
+        const clashDmg = Math.max(5, Math.round(closing * 1.4));
+        const resA = applyDamageToOpenSeaVessel(a, clashDmg);
+        const resB = applyDamageToOpenSeaVessel(b, clashDmg);
+        vessels[i] = resA.vessel;
+        vessels[j] = resB.vessel;
+        if (resA.salvageCrate) salvageCrates.push(resA.salvageCrate);
+        if (resB.salvageCrate) salvageCrates.push(resB.salvageCrate);
+      }
+    }
+  }
+
+  return {
+    vessels,
+    salvageCrates,
+    wanted,
+    log,
+    ramCooldown,
+    playerPushX,
+    playerPushZ,
+    playerSpeedFactor,
+    playerRollImpulse,
+    playerDamageTaken,
+    bracedMitigatedPct,
+    playerHitFlashTimer,
+    rammedVesselName,
+    wasBroadsideRam,
+    clashedVesselName,
+  };
+}
+
 export interface StepOpenSeaResult {
   state: OpenSeaNavalState;
   playerDamageTaken: number;
   bracedMitigatedPct: number;
   rammedVesselName: string | null;
+  wasBroadsideRam: boolean;
+  clashedVesselName: string | null;
+  playerPushX: number;
+  playerPushZ: number;
+  playerSpeedFactor: number;
+  playerRollImpulse: number;
   pickedUpSalvage: FloatingSalvageCrate[];
 }
 
@@ -1394,11 +2149,12 @@ export function stepOpenSeaNavalSimulation(params: {
   state: OpenSeaNavalState;
   playerBody: HydrodynamicsBody;
   profile: ComputedShipyardProfile;
+  crewAssists?: CrewNavalAssists;
   wave: OceanWaveField;
   islands: IslandData[];
   dt: number;
 }): StepOpenSeaResult {
-  const { playerBody, profile, wave, islands } = params;
+  const { playerBody, profile, crewAssists, wave, islands } = params;
   const dt = clamp(params.dt, 0.001, 0.12);
   let state = params.state;
   let log = state.log;
@@ -1442,7 +2198,8 @@ export function stepOpenSeaNavalSimulation(params: {
     const dx = playerBody.x - v.body.x;
     const dz = playerBody.z - v.body.z;
     const dist = Math.max(0.1, Math.hypot(dx, dz));
-    const aggroRange = v.isPirateHunter ? 185 : v.shipClass === 'legendary' ? 115 : 88;
+    // Campaign-paced aggro distances so distant patrols do not drag the player into endless chases
+    const aggroRange = v.isPirateHunter ? 112 : v.shipClass === 'legendary' ? 88 : 64;
     const engaged = dist <= aggroRange;
 
     let rudder = 0;
@@ -1607,37 +2364,32 @@ export function stepOpenSeaNavalSimulation(params: {
       }
     }
 
-    // Check high-speed player Ramming collision!
-    if (ramCooldown <= 0 && dist < 7.8 && playerBody.surgeSpeed >= 8.5) {
-      const toEnemyX = (nextBody.x - playerBody.x) / dist;
-      const toEnemyZ = (nextBody.z - playerBody.z) / dist;
-      const bowDot = Math.sin(playerBody.yaw) * toEnemyX + Math.cos(playerBody.yaw) * toEnemyZ;
-      if (bowDot > 0.55) {
-        ramCooldown = 3.5;
-        rammedVesselName = vesselCopy.name;
-        const ramRes = applyDamageToOpenSeaVessel(vesselCopy, profile.ramDamage, {
-          createsWeakSpot: true,
-        });
-        vesselCopy = ramRes.vessel;
-        if (ramRes.becameDisabled) {
-          log = appendSeaLog(
-            log,
-            `RAM IMPACT! ${v.name} DISABLED at 1% Red HP — drop sails [S] and Board [E]!`,
-            'boarding',
-          );
-        } else {
-          log = appendSeaLog(
-            log,
-            `Rammed ${v.name} for ${profile.ramDamage} prow damage — Weak Spot exposed!`,
-            'hit',
-          );
-        }
-        if (ramRes.salvageCrate) salvageCrates.push(ramRes.salvageCrate);
-      }
-    }
-
     return vesselCopy;
   });
+
+  // 2.5 Resolve Physical Ship-to-Ship Collisions, Ramming & Broadside Hull Clashing
+  const collisionRes = resolveShipHullCollisions({
+    playerBody,
+    vessels,
+    profile,
+    crewAssists,
+    isBracing: state.isBracing,
+    ramCooldown,
+    wanted,
+    salvageCrates,
+    log,
+  });
+  vessels = collisionRes.vessels;
+  salvageCrates = collisionRes.salvageCrates;
+  wanted = collisionRes.wanted;
+  log = collisionRes.log;
+  ramCooldown = collisionRes.ramCooldown;
+  playerDamageTaken += collisionRes.playerDamageTaken;
+  bracedMitigatedPct = Math.max(bracedMitigatedPct, collisionRes.bracedMitigatedPct);
+  playerHitFlashTimer = Math.max(playerHitFlashTimer, collisionRes.playerHitFlashTimer);
+  if (collisionRes.rammedVesselName) rammedVesselName = collisionRes.rammedVesselName;
+  const wasBroadsideRam = collisionRes.wasBroadsideRam;
+  const clashedVesselName = collisionRes.clashedVesselName;
 
   // 3. Step Projectiles & Resolve Impacts
   const survivingProjectiles: OpenSeaProjectile[] = [];
@@ -1696,7 +2448,16 @@ export function stepOpenSeaNavalSimulation(params: {
         if (Math.hypot(nx - v.body.x, nz - v.body.z) <= hitRadius) {
           hitSomething = true;
           const openSpot = (proj.createsWeakSpotChance ?? 0) > 0.5;
-          const res = applyDamageToOpenSeaVessel(v, proj.damage, {
+          const flightDist =
+            proj.originX !== undefined && proj.originZ !== undefined
+              ? Math.hypot(nx - proj.originX, nz - proj.originZ)
+              : 0;
+          const longRangeMult =
+            flightDist >= 28 && (proj.sniperLongRangeBonusPct ?? 0) > 0
+              ? 1 + (proj.sniperLongRangeBonusPct ?? 0) / 100
+              : 1;
+          const finalProjDmg = Math.round(proj.damage * longRangeMult);
+          const res = applyDamageToOpenSeaVessel(v, finalProjDmg, {
             createsWeakSpot: openSpot,
             appliesBurn: proj.appliesBurn,
             appliesRiggingSlow: proj.appliesRiggingSlow,
@@ -1802,21 +2563,30 @@ export function stepOpenSeaNavalSimulation(params: {
     }
   }
 
-  // 6. Wanted Level Pirate Hunter Spawner
+  // 6. Wanted Level Pirate Hunter Spawner (heavily paced for campaign breathing room)
   if (wanted.tier > 0) {
     wanted.hunterSpawnTimer = Math.max(0, wanted.hunterSpawnTimer - dt);
     if (wanted.hunterSpawnTimer <= 0) {
-      const spawned = spawnPirateHuntersForWantedTier(wanted.tier, playerBody, vessels);
-      if (spawned.length > 0) {
-        vessels = [...vessels, ...spawned];
-        wanted.hunterSpawnTimer = 42;
-        log = appendSeaLog(
-          log,
-          `WANTED TIER ${wanted.tier}: ${spawned.map((s) => s.name).join(' & ')} spotted on the horizon!`,
-          'warning',
-        );
+      const nearbyActiveCount = vessels.filter(
+        (v) =>
+          v.status === 'active' &&
+          Math.hypot(v.body.x - playerBody.x, v.body.z - playerBody.z) <= 130,
+      ).length;
+      if (nearbyActiveCount >= 2) {
+        wanted.hunterSpawnTimer = CAMPAIGN_HUNTER_RETRY_DELAY_SEC;
       } else {
-        wanted.hunterSpawnTimer = 18;
+        const spawned = spawnPirateHuntersForWantedTier(wanted.tier, playerBody, vessels);
+        if (spawned.length > 0) {
+          vessels = [...vessels, ...spawned];
+          wanted.hunterSpawnTimer = CAMPAIGN_HUNTER_RESPAWN_COOLDOWN_SEC;
+          log = appendSeaLog(
+            log,
+            `WANTED TIER ${wanted.tier}: ${spawned.map((s) => s.name).join(' & ')} spotted on the horizon!`,
+            'warning',
+          );
+        } else {
+          wanted.hunterSpawnTimer = CAMPAIGN_HUNTER_RETRY_DELAY_SEC;
+        }
       }
     }
   }
@@ -1828,7 +2598,7 @@ export function stepOpenSeaNavalSimulation(params: {
       (min, v) => Math.min(min, Math.hypot(v.body.x - playerBody.x, v.body.z - playerBody.z)),
       999,
     );
-  const inCombat = closestThreatDist <= 92;
+  const inCombat = closestThreatDist <= 72;
 
   // Keep selected vessel synced to nearest active/disabled ship if unset
   let selectedVesselId = state.selectedVesselId;
@@ -1882,6 +2652,12 @@ export function stepOpenSeaNavalSimulation(params: {
     playerDamageTaken,
     bracedMitigatedPct,
     rammedVesselName,
+    wasBroadsideRam,
+    clashedVesselName,
+    playerPushX: collisionRes.playerPushX,
+    playerPushZ: collisionRes.playerPushZ,
+    playerSpeedFactor: collisionRes.playerSpeedFactor,
+    playerRollImpulse: collisionRes.playerRollImpulse,
     pickedUpSalvage,
   };
 }

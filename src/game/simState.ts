@@ -51,8 +51,10 @@ export interface SimWorldState {
   patrolYaw: number;
   patrolPhase: number;
   patrolChasing: boolean;
+  patrolInterceptCooldown: number;
 
   cameraYaw: number;
+  manualCameraYawOffset: number;
   cameraPitch: number;
   cameraZoom: number;
   cameraShake: number;
@@ -108,6 +110,7 @@ export function createInitialSimState(): SimWorldState {
     patrolYaw: 0.8,
     patrolPhase: 0,
     patrolChasing: false,
+    patrolInterceptCooldown: 45,
 
     // Crimson Wake Rival Flagship prowling central-north sea lane
     rivalPos: { x: -46, y: 0.25, z: -185 },
@@ -120,6 +123,7 @@ export function createInitialSimState(): SimWorldState {
     seaGatePushToastCooldown: 0,
 
     cameraYaw: 0,
+    manualCameraYawOffset: 0,
     cameraPitch: 0.28,
     cameraZoom: 12.0,
     cameraShake: 0,

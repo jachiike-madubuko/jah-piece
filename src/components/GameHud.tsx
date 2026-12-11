@@ -44,6 +44,11 @@ import {
 } from '../game/variations';
 import { evaluateEscapeTrigger } from '../game/escapeEngine';
 import { SEASON_PALETTES } from '../game/worldMath';
+import {
+  OCEAN_CURRENT_LANES,
+  computeCrewNavalAssists,
+  sampleWindAndSeaCurrent,
+} from '../game/openSeaNavalEngine';
 import { CompactFoldableLog } from './CompactFoldableLog';
 
 function formatTimeOfDay(hour: number): string {
@@ -79,6 +84,14 @@ function MiniMapWidget({ onOpenWorldMap }: { onOpenWorldMap: () => void }) {
     y: Math.max(8, Math.min(104, cy + (wz - pz) * mapScale)),
   });
 
+  const weather = useGameStore((s) => s.weather);
+  const crewAssists = computeCrewNavalAssists(db.crew);
+  const windSample = sampleWindAndSeaCurrent(
+    simWorld.shipPos.x,
+    simWorld.shipPos.z,
+    simWorld.elapsedTime,
+    weather,
+  );
   const shipPt = toMap(simWorld.shipPos.x, simWorld.shipPos.z);
   const patrolPt = toMap(simWorld.patrolPos.x, simWorld.patrolPos.z);
   const rivalPt = toMap(simWorld.rivalPos.x, simWorld.rivalPos.z);
@@ -101,6 +114,28 @@ function MiniMapWidget({ onOpenWorldMap }: { onOpenWorldMap: () => void }) {
         <circle cx="56" cy="56" r="18" fill="none" stroke="rgba(212,162,76,0.18)" strokeWidth="1" />
         <line x1="56" y1="2" x2="56" y2="110" stroke="rgba(212,162,76,0.12)" strokeWidth="1" />
         <line x1="2" y1="56" x2="110" y2="56" stroke="rgba(212,162,76,0.12)" strokeWidth="1" />
+
+        {/* Navigator Upgrade: Sea Current Jetstreams & Wind Vane */}
+        {crewAssists.revealsWindAndCurrents &&
+          OCEAN_CURRENT_LANES.map((lane) => {
+            const pts = lane.points
+              .map((p) => {
+                const m = toMap(p.x, p.z);
+                return `${m.x.toFixed(1)},${m.y.toFixed(1)}`;
+              })
+              .join(' ');
+            return (
+              <polyline
+                key={lane.id}
+                points={pts}
+                fill="none"
+                stroke="#38e8ff"
+                strokeWidth="2.2"
+                strokeOpacity="0.65"
+                strokeDasharray="4 2.5"
+              />
+            );
+          })}
 
         {/* Islands (Base 5 + Saga II Frontier Preview) */}
         {islands.map((isl) => {
@@ -173,10 +208,15 @@ function MiniMapWidget({ onOpenWorldMap }: { onOpenWorldMap: () => void }) {
         {/* Player Center Marker */}
         <polygon points="56,50 60,60 56,57 52,60" fill="#ffffff" stroke="#0c1a27" strokeWidth="0.8" />
 
-        {/* Cardinal N */}
+        {/* Cardinal N & Navigator Wind Readout */}
         <text x="56" y="12" textAnchor="middle" fill="#e7be5d" fontSize="9" fontWeight="700">
           N
         </text>
+        {crewAssists.revealsWindAndCurrents && (
+          <text x="56" y="105" textAnchor="middle" fill="#38e8ff" fontSize="7.5" fontWeight="700">
+            W:{windSample.windCardinal} {windSample.windSpeedKnots}k
+          </text>
+        )}
       </svg>
     </button>
   );

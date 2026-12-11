@@ -44,7 +44,8 @@ export type CrewRole =
   | 'shipwright'
   | 'doctor'
   | 'sniper'
-  | 'musician';
+  | 'musician'
+  | 'helmsman';
 
 export type PowerCategory =
   | 'fruit'

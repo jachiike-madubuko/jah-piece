@@ -20,6 +20,7 @@ export interface InputSnapshot {
   swapCrewIndexJustPressed: number | null; // 1-4: Instant Crew Swap
   orbitDeltaX: number;
   orbitDeltaY: number;
+  cameraRotateX: number; // -1 (Q = rotate left) to +1 (E = rotate right)
   zoomDelta: number;
   // Black Flag Seamless Open-Sea Naval Controls
   sailUpJustPressed: boolean;
@@ -28,6 +29,7 @@ export interface InputSnapshot {
   navalFireJustPressed: boolean;
   mortarToggleJustPressed: boolean;
   swivelJustPressed: boolean;
+  cycleNavalWeaponJustPressed: boolean;
   spyglassToggleJustPressed: boolean;
 }
 
@@ -102,6 +104,8 @@ class InputController {
       | 'KeyI'
       | 'KeyU'
       | 'KeyQ'
+      | 'KeyM'
+      | 'KeyB'
       | 'KeyT'
       | 'Digit1'
       | 'Digit2'
@@ -192,9 +196,10 @@ class InputController {
     if (this.held.has('KeyW') || this.held.has('ArrowUp')) mz -= 1;
     if (this.held.has('KeyS') || this.held.has('ArrowDown')) mz += 1;
 
-    // Keyboard camera orbit fallback (bracket keys)
-    if (this.held.has('BracketLeft')) this.orbitDeltaX -= 1.8 * dt;
-    if (this.held.has('BracketRight')) this.orbitDeltaX += 1.8 * dt;
+    // Manual camera rotation via Q (rotate left) / E (rotate right) + bracket keys fallback
+    let cameraRotateX = 0;
+    if (this.held.has('KeyQ') || this.held.has('BracketLeft')) cameraRotateX -= 1;
+    if (this.held.has('KeyE') || this.held.has('BracketRight')) cameraRotateX += 1;
 
     let gpSprint = false;
     let gpJump = false;
@@ -238,7 +243,7 @@ class InputController {
       jumpJustPressed: this.justPressed.has('Space') || gpJump,
       jumpHeld: this.held.has('Space') || gpJump,
       interactJustPressed: this.justPressed.has('KeyF'),
-      combatJustPressed: this.justPressed.has('KeyE'),
+      combatJustPressed: this.justPressed.has('KeyB'),
       dodgeJustPressed:
         this.justPressed.has('KeyU') || this.justPressed.has('ControlLeft') || gpDodge,
       attackJustPressed: this.justPressed.has('KeyJ') || gpAttack,
@@ -248,14 +253,15 @@ class InputController {
       swapCrewIndexJustPressed,
       orbitDeltaX: this.orbitDeltaX,
       orbitDeltaY: this.orbitDeltaY,
+      cameraRotateX,
       zoomDelta: this.zoomDelta,
       sailUpJustPressed: this.justPressed.has('KeyW') || this.justPressed.has('ArrowUp'),
       sailDownJustPressed: this.justPressed.has('KeyS') || this.justPressed.has('ArrowDown'),
       navalAimHeld: this.rightMouseHeld || this.held.has('KeyR'),
       navalFireJustPressed: this.canvasPrimaryClickPending || this.justPressed.has('KeyJ') || gpAttack,
-      mortarToggleJustPressed: this.justPressed.has('KeyQ'),
-      swivelJustPressed:
-        this.justPressed.has('ShiftLeft') || this.justPressed.has('ShiftRight') || this.justPressed.has('KeyK'),
+      mortarToggleJustPressed: this.justPressed.has('KeyM'),
+      swivelJustPressed: this.justPressed.has('ShiftLeft') || this.justPressed.has('ShiftRight'),
+      cycleNavalWeaponJustPressed: this.justPressed.has('KeyK'),
       spyglassToggleJustPressed: this.justPressed.has('KeyT'),
     };
 

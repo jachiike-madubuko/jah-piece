@@ -103,6 +103,14 @@ export interface BoardingDeckMeta {
   flagCutDone?: boolean;
 }
 
+export interface PendingCombatAction {
+  kind: 'direct' | 'aoe';
+  powerId: string | null;
+  label: string;
+  range: number;
+  aoeRadius: number;
+}
+
 export interface CombatState {
   encounterId: string;
   encounterName: string;
@@ -118,6 +126,8 @@ export interface CombatState {
   coverPoints: CombatCoverPoint[];
   selectedTargetId: string | null;
   selectedPowerId: string | null;
+  pendingAction?: PendingCombatAction | null;
+  aoeHoverPoint?: { x: number; z: number } | null;
   moveMode: boolean;
   diceFeed: DiceRollEntry[];
   outcome: 'ongoing' | 'victory' | 'defeat';
@@ -786,6 +796,167 @@ export function executeCombatAction(params: {
       combatants,
       selectedTargetId: nextSelectedTarget,
       selectedPowerId: null,
+      pendingAction: null,
+      aoeHoverPoint: null,
+      diceFeed: feed.slice(-16),
+    },
+    encounter,
+  );
+}
+
+/**
+ * Execute an Area-of-Effect (AoE) tactical power centered at a player-chosen battlefield coordinate.
+ * Strikes every living enemy inside `power.aoeRadius`, auto-stepping within movement if needed.
+ */
+export function executeAoeCombatAction(params: {
+  state: CombatState;
+  encounter: EncounterData;
+  targetPoint: { x: number; z: number };
+  power: PowerData;
+  rng?: RngFn;
+}): CombatState {
+  const { state, encounter, targetPoint, power } = params;
+  const rng = params.rng ?? Math.random;
+  if (state.outcome !== 'ongoing') return state;
+
+  const combatants = state.combatants.map((c) => ({ ...c, statuses: [...c.statuses] }));
+  const actor = combatants[state.turnIndex];
+  if (!actor || actor.hp <= 0) return state;
+
+  const isBonus = power.actionType === 'bonus';
+  if (isBonus && !actor.bonusAvailable) return state;
+  if (!isBonus && !actor.actionAvailable) return state;
+  if (actor.stamina < power.staminaCost) return state;
+
+  const feed = [...state.diceFeed];
+  const radius = Math.max(1.5, power.aoeRadius ?? 3.2);
+  const clampedCenter =
+    state.arenaKind === 'ship-deck'
+      ? clampPointToShipDeck(targetPoint.x, targetPoint.z, state.arenaCenter)
+      : { x: targetPoint.x, y: state.arenaCenter.y, z: targetPoint.z };
+
+  const dist = Math.hypot(actor.position.x - clampedCenter.x, actor.position.z - clampedCenter.z);
+  if (dist > power.range) {
+    const needed = dist - (power.range - 0.3);
+    if (needed <= actor.movementLeft && dist > 0.01) {
+      const ratio = needed / dist;
+      const stepX = actor.position.x + (clampedCenter.x - actor.position.x) * ratio;
+      const stepZ = actor.position.z + (clampedCenter.z - actor.position.z) * ratio;
+      const deckPos =
+        state.arenaKind === 'ship-deck'
+          ? clampPointToShipDeck(stepX, stepZ, state.arenaCenter)
+          : null;
+      actor.position = deckPos
+        ? { x: deckPos.x, y: deckPos.y, z: deckPos.z }
+        : { ...actor.position, x: stepX, z: stepZ };
+      actor.movementLeft = Math.max(0, Number((actor.movementLeft - needed).toFixed(1)));
+      actor.inCover = isPositionInCover(actor.position, state.coverPoints);
+    } else {
+      feed.push({
+        id: `roll-${rollSeq++}`,
+        timestamp: Date.now(),
+        actorName: actor.name,
+        label: 'AoE Out of Range',
+        total: Math.round(dist),
+        detail: `Target zone is ${dist.toFixed(1)}m away (max reach ${(power.range + actor.movementLeft).toFixed(1)}m). Choose a closer spot or move.`,
+      });
+      return { ...state, diceFeed: feed.slice(-16) };
+    }
+  }
+
+  actor.stamina = Math.max(0, actor.stamina - power.staminaCost);
+  if (isBonus) actor.bonusAvailable = false;
+  else actor.actionAvailable = false;
+
+  const enemiesInZone = combatants.filter(
+    (c) =>
+      c.team === 'enemy' &&
+      c.hp > 0 &&
+      Math.hypot(c.position.x - clampedCenter.x, c.position.z - clampedCenter.z) <= radius + 0.35,
+  );
+
+  if (enemiesInZone.length === 0) {
+    feed.push({
+      id: `roll-${rollSeq++}`,
+      timestamp: Date.now(),
+      actorName: actor.name,
+      label: `${power.name} (AoE)`,
+      total: 0,
+      isMiss: true,
+      detail: `Blast (${radius.toFixed(1)}m radius) detonated on empty ground — 0 foes caught.`,
+    });
+    return evaluateOutcome(
+      {
+        ...state,
+        combatants,
+        selectedPowerId: null,
+        pendingAction: null,
+        aoeHoverPoint: null,
+        diceFeed: feed.slice(-16),
+      },
+      encounter,
+    );
+  }
+
+  const scalingStatVal = actor[power.scalingStat];
+  const bolsterBonus = hasStatus(actor, 'bolstered') ? 3 : 0;
+  const attackMod = statToModifier(scalingStatVal) + 2 + bolsterBonus;
+  const baseRoll = rollDiceExpression(power.damageDice, rng);
+
+  let hitsCount = 0;
+  let totalDealt = 0;
+  const perTargetNotes: string[] = [];
+
+  for (const target of enemiesInZone) {
+    const d20 = rollD20(rng);
+    const totalRoll = d20 + attackMod;
+    const targetAc = getEffectiveDefense(target);
+    const isCrit = d20 === 20;
+    const directHit = isCrit || (d20 !== 1 && totalRoll >= targetAc);
+    // AoE deals full damage on hit, or half splash damage on graze/save!
+    const dmg = isCrit
+      ? Math.round(baseRoll.total * 1.5)
+      : directHit
+        ? baseRoll.total
+        : Math.max(2, Math.floor(baseRoll.total * 0.5));
+    target.hp = Math.max(0, target.hp - dmg);
+    totalDealt += dmg;
+    if (directHit) hitsCount += 1;
+
+    if (directHit && power.statusEffect && target.hp > 0) {
+      target.statuses = target.statuses.filter((s) => s.id !== power.statusEffect);
+      target.statuses.push({ id: power.statusEffect, turnsLeft: 2 });
+    }
+    perTargetNotes.push(
+      `${target.name.split(' ')[0]} ${dmg}${isCrit ? ' CRIT' : directHit ? '' : ' (glanced)'}`,
+    );
+  }
+
+  feed.push({
+    id: `roll-${rollSeq++}`,
+    timestamp: Date.now(),
+    actorName: actor.name,
+    label: `${power.name} (${radius.toFixed(1)}m AoE)`,
+    total: totalDealt,
+    damage: totalDealt,
+    isCrit: hitsCount === enemiesInZone.length && enemiesInZone.length >= 2,
+    detail: `Caught ${enemiesInZone.length} foe${enemiesInZone.length > 1 ? 's' : ''}: ${perTargetNotes.join(', ')}`,
+  });
+
+  let nextSelectedTarget = state.selectedTargetId;
+  const currentSelected = combatants.find((c) => c.id === nextSelectedTarget);
+  if (!currentSelected || currentSelected.hp <= 0) {
+    nextSelectedTarget = combatants.find((c) => c.team === 'enemy' && c.hp > 0)?.id ?? null;
+  }
+
+  return evaluateOutcome(
+    {
+      ...state,
+      combatants,
+      selectedTargetId: nextSelectedTarget,
+      selectedPowerId: null,
+      pendingAction: null,
+      aoeHoverPoint: null,
       diceFeed: feed.slice(-16),
     },
     encounter,

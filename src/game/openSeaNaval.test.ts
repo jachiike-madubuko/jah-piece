@@ -2,21 +2,35 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BLACK_FLAG_VESSEL_BLUEPRINTS,
+  CAMPAIGN_HUNTER_INITIAL_DELAY_SEC,
+  CAMPAIGN_HUNTER_RESPAWN_COOLDOWN_SEC,
+  CAMPAIGN_PATROL_INTERCEPT_COOLDOWN_SEC,
+  CAMPAIGN_POST_BATTLE_GRACE_SEC,
+  OCEAN_CURRENT_LANES,
   applyDamageToOpenSeaVessel,
+  applyNavalFiringOption,
   applyWantedHeatForAction,
   buildPostBoardingSettlement,
   classifyWaveRegime,
   computeBracedPlayerDamage,
+  computeCrewNavalAssists,
   computeWaveEncounterFrequency,
   createInitialHydrodynamicsBody,
   createInitialOpenSeaNavalState,
   createOpenSeaEnemyVessel,
+  cycleNavalFiringOption,
   firePlayerDirectionalWeapon,
+  getActiveNavalFiringOption,
+  getCameraYawForNavalFiringOption,
   getHarbourmasterBribeCost,
   resolveCameraWeaponSector,
+  resolveShipHullCollisions,
+  sampleWindAndSeaCurrent,
   spawnPirateHuntersForWantedTier,
   stepHydrodynamics6DOF,
+  stepOpenSeaNavalSimulation,
   stepSailGear,
+  stepSailingCameraYaw,
   validateGrappleBoarding,
 } from './openSeaNavalEngine';
 import {
@@ -28,6 +42,7 @@ import {
 import {
   createCombatState,
   cutEnemyMastFlag,
+  executeAoeCombatAction,
   firePreBoardingSwivel,
 } from './combatEngine';
 import { createSeedDatabase } from '../data/database';
@@ -476,3 +491,504 @@ test('Store Integration: Post-Boarding Settlement resolves fleet capture, repair
   assert.equal(bribeResult, true);
   assert.equal(useGameStore.getState().openSeaNaval.wanted.tier, 0);
 });
+
+// ============================================================================
+// SHIP COLLISION, RAMMING & CLASHING + CAMERA SWIVEL & Q/E MANUAL ROTATION
+// ============================================================================
+
+test('Ship Collision: Player prow ramming deals heavy damage, exposes weak spot, and separates hulls physically', () => {
+  const profile = computeShipyardNavalProfile({ installedUpgrades: ['hm-ram-1'], crewBonuses: {} });
+  const playerBody = {
+    ...createInitialHydrodynamicsBody(50, 50, 0), // Facing +Z
+    surgeSpeed: 12.5,
+  };
+  const enemy = createOpenSeaEnemyVessel({
+    shipClass: 'brig',
+    x: 50,
+    z: 56, // Overlapping directly in front of Dawnbreaker's prow
+    yaw: Math.PI / 2, // Presenting broadside to Dawnbreaker
+  });
+
+  const res = resolveShipHullCollisions({
+    playerBody,
+    vessels: [enemy],
+    profile,
+    isBracing: false,
+    ramCooldown: 0,
+    wanted: { tier: 0, heatProgress: 0, hunterSpawnTimer: 0 },
+    salvageCrates: [],
+    log: [],
+  });
+
+  assert.equal(res.rammedVesselName, enemy.name);
+  assert.ok(res.vessels[0].hull < enemy.maxHull, 'Rammed enemy must take heavy hull damage');
+  assert.ok(res.vessels[0].weakSpots.length >= 1, 'Prow ram should expose a Weak Spot');
+  assert.ok(res.playerDamageTaken > 0, 'Prow ram applies modest glancing recoil');
+  assert.ok(res.playerPushZ < 0, 'Dawnbreaker must physically bounce back along -Z');
+  assert.ok(res.vessels[0].body.z > enemy.body.z, 'Enemy vessel must physically push forward along +Z');
+  assert.ok(res.playerSpeedFactor < 1, 'Ram impact dampens forward momentum');
+});
+
+test('Ship Collision: Enemy ramming Dawnbreaker & broadside hull clashing deal damage (Brace-mitigated) and separate AI fleets', () => {
+  const profile = computeShipyardNavalProfile({ installedUpgrades: [], crewBonuses: {} });
+  const playerBody = {
+    ...createInitialHydrodynamicsBody(50, 50, Math.PI / 2), // Facing +X (presenting broadside to +Z)
+    surgeSpeed: 2,
+  };
+  const rammingEnemy = {
+    ...createOpenSeaEnemyVessel({
+      shipClass: 'frigate',
+      x: 50,
+      z: 57, // Directly north (+Z) of player
+      yaw: Math.PI, // Facing -Z straight into Dawnbreaker's flank
+    }),
+  };
+  rammingEnemy.body.surgeSpeed = 12;
+
+  const unbraced = resolveShipHullCollisions({
+    playerBody,
+    vessels: [rammingEnemy],
+    profile,
+    isBracing: false,
+    ramCooldown: 0,
+    wanted: { tier: 0, heatProgress: 0, hunterSpawnTimer: 0 },
+    salvageCrates: [],
+    log: [],
+  });
+  const braced = resolveShipHullCollisions({
+    playerBody,
+    vessels: [rammingEnemy],
+    profile,
+    isBracing: true,
+    ramCooldown: 0,
+    wanted: { tier: 0, heatProgress: 0, hunterSpawnTimer: 0 },
+    salvageCrates: [],
+    log: [],
+  });
+
+  assert.equal(unbraced.clashedVesselName, rammingEnemy.name);
+  assert.ok(unbraced.playerDamageTaken > braced.playerDamageTaken, 'Bracing must mitigate enemy ram damage');
+  assert.ok(unbraced.vessels[0].hull < rammingEnemy.maxHull, 'Ramming enemy also takes counter impact damage');
+
+  // Verify AI-to-AI overlapping warships physically separate and clash at speed
+  const aiA = createOpenSeaEnemyVessel({ shipClass: 'brig', x: 100, z: 100, yaw: 0 });
+  const aiB = createOpenSeaEnemyVessel({ shipClass: 'brig', x: 100, z: 104, yaw: Math.PI });
+  aiA.body.surgeSpeed = 8;
+  aiB.body.surgeSpeed = 8;
+  const aiRes = resolveShipHullCollisions({
+    playerBody: createInitialHydrodynamicsBody(0, 0, 0),
+    vessels: [aiA, aiB],
+    profile,
+    isBracing: false,
+    ramCooldown: 0,
+    wanted: { tier: 0, heatProgress: 0, hunterSpawnTimer: 0 },
+    salvageCrates: [],
+    log: [],
+  });
+  assert.ok(
+    Math.hypot(
+      aiRes.vessels[1].body.x - aiRes.vessels[0].body.x,
+      aiRes.vessels[1].body.z - aiRes.vessels[0].body.z,
+    ) > 4,
+    'Overlapping enemy ships must physically push apart',
+  );
+  assert.ok(aiRes.vessels[0].hull < aiA.maxHull && aiRes.vessels[1].hull < aiB.maxHull);
+});
+
+test('Sailing Camera: Camera swivels with ship yaw changes and Q/E keys manually rotate camera around vessel', () => {
+  // Initial ship facing yaw=0, camera behind stern at yaw=PI (looking forward -> 'bow')
+  const shipYaw0 = 0;
+  let camYaw = Math.PI;
+
+  // Ship turns +0.6 rad (port turn); camera should swivel by +0.6 rad keeping sector locked on 'bow'
+  const shipYaw1 = 0.6;
+  camYaw = stepSailingCameraYaw({
+    cameraYaw: camYaw,
+    shipYawDelta: shipYaw1 - shipYaw0,
+    manualOrbitDeltaX: 0,
+    keyRotateX: 0,
+    dt: 0.05,
+  });
+  assert.equal(resolveCameraWeaponSector(camYaw + Math.PI, shipYaw1), 'bow');
+
+  // Hold Q (keyRotateX = -1) for 0.6s -> camera rotates left to aim Port broadside
+  let qCam = Math.PI;
+  for (let i = 0; i < 12; i++) {
+    qCam = stepSailingCameraYaw({
+      cameraYaw: qCam,
+      shipYawDelta: 0,
+      manualOrbitDeltaX: 0,
+      keyRotateX: -1,
+      dt: 0.05,
+    });
+  }
+  assert.equal(resolveCameraWeaponSector(qCam + Math.PI, 0), 'port');
+
+  // Hold E (keyRotateX = +1) for 0.6s -> camera rotates right to aim Starboard broadside
+  let eCam = Math.PI;
+  for (let i = 0; i < 12; i++) {
+    eCam = stepSailingCameraYaw({
+      cameraYaw: eCam,
+      shipYawDelta: 0,
+      manualOrbitDeltaX: 0,
+      keyRotateX: 1,
+      dt: 0.05,
+    });
+  }
+  assert.equal(resolveCameraWeaponSector(eCam + Math.PI, 0), 'starboard');
+});
+
+test('D&D Tactical Mode: Direct-hit attacks require explicit target selection and AoE powers hit enemies inside chosen ground radius', () => {
+  const db = createSeedDatabase();
+  const encounter = db.encounters[0];
+  const galePalm = db.powers.find((p) => p.id === 'pwr-gale-palm');
+  assert.ok(galePalm && (galePalm.aoeRadius ?? 0) >= 3.0, 'Gale Palm must define an AoE radius');
+
+  // Build deterministic combat state with Captain Rowan acting first and 3 enemies
+  const baseState = createCombatState({
+    encounter: {
+      ...encounter,
+      enemyIds: ['navy-ensign', 'navy-ensign', 'navy-rifleman'],
+    },
+    party: [db.crew[0]],
+    enemiesDb: db.enemies,
+    weaponsDb: db.weapons,
+    arenaCenter: { x: 0, y: 1, z: 0 },
+    coverPoints: [],
+    getGroundHeight: () => 1,
+    rng: () => 0.75,
+  });
+
+  // Place actor at (0,0), two enemies clustered near (5,0) and one enemy far away at (14,0)
+  const actorIdx = baseState.combatants.findIndex((c) => c.team === 'party');
+  assert.ok(actorIdx >= 0);
+  const enemies = baseState.combatants.filter((c) => c.team === 'enemy');
+  assert.equal(enemies.length, 3);
+
+  const positioned = baseState.combatants.map((c) => {
+    if (c.team === 'party') return { ...c, position: { x: 0, y: 1, z: 0 }, stamina: 30, actionAvailable: true };
+    if (c.id === enemies[0].id) return { ...c, position: { x: 4.8, y: 1, z: 0.4 }, hp: 40, maxHp: 40 };
+    if (c.id === enemies[1].id) return { ...c, position: { x: 6.2, y: 1, z: -0.6 }, hp: 40, maxHp: 40 };
+    return { ...c, position: { x: 14.0, y: 1, z: 5.0 }, hp: 40, maxHp: 40 };
+  });
+
+  const riggedState = { ...baseState, turnIndex: actorIdx, combatants: positioned };
+  const afterAoe = executeAoeCombatAction({
+    state: riggedState,
+    encounter,
+    targetPoint: { x: 5.5, z: 0 },
+    power: galePalm,
+    rng: () => 0.85,
+  });
+
+  const e0After = afterAoe.combatants.find((c) => c.id === enemies[0].id)!;
+  const e1After = afterAoe.combatants.find((c) => c.id === enemies[1].id)!;
+  const e2After = afterAoe.combatants.find((c) => c.id === enemies[2].id)!;
+
+  assert.ok(e0After.hp < 40, 'First enemy inside 3.6m AoE radius must take damage');
+  assert.ok(e1After.hp < 40, 'Second enemy inside 3.6m AoE radius must take damage');
+  assert.equal(e2After.hp, 40, 'Distant enemy outside AoE blast radius must remain unharmed');
+
+  // Verify store direct-hit & AoE pending targeting workflow
+  useGameStore.setState({
+    phase: 'combat',
+    combat: riggedState,
+  });
+  useGameStore.getState().combatBeginTargeting(undefined);
+  assert.equal(useGameStore.getState().combat?.pendingAction?.kind, 'direct');
+
+  useGameStore.getState().combatBeginTargeting('pwr-gale-palm');
+  assert.equal(useGameStore.getState().combat?.pendingAction?.kind, 'aoe');
+  assert.equal(useGameStore.getState().combat?.pendingAction?.aoeRadius, galePalm.aoeRadius);
+
+  useGameStore.getState().combatCancelTargeting();
+  assert.equal(useGameStore.getState().combat?.pendingAction, null);
+});
+
+test('Naval Battle: K-key firing option cycles Starboard -> Port -> Stern -> Mortar -> Bow -> Starboard with manual lock', () => {
+  const state0 = createInitialOpenSeaNavalState();
+  assert.equal(getActiveNavalFiringOption(state0), 'starboard');
+
+  const expectedOrder = ['port', 'stern', 'mortar', 'bow', 'starboard'] as const;
+  let cur = state0;
+  for (const expected of expectedOrder) {
+    const nextOpt = cycleNavalFiringOption(getActiveNavalFiringOption(cur));
+    assert.equal(nextOpt, expected);
+    cur = applyNavalFiringOption(cur, nextOpt);
+    assert.equal(getActiveNavalFiringOption(cur), expected);
+    assert.equal(cur.manualWeaponLock, true);
+    if (expected === 'mortar') {
+      assert.equal(cur.mortarAimActive, true);
+    } else {
+      assert.equal(cur.mortarAimActive, false);
+      assert.equal(cur.activeSector, expected);
+    }
+  }
+});
+
+test('Naval Battle: T-Bone ramming the side flank of an enemy ship deals +55% bonus damage vs stern/head-on ram', () => {
+  const profile = computeShipyardNavalProfile({ installedUpgrades: [], crewBonuses: {} });
+  const makePlayer = () => ({
+    ...createInitialHydrodynamicsBody(0, 0, 0), // heading +Z
+    surgeSpeed: 15,
+  });
+
+  // Case A: T-bone perpendicular broadside ram (enemy facing +X, yaw = PI/2)
+  const sideEnemy = createOpenSeaEnemyVessel({ shipClass: 'frigate', x: 0, z: 6, yaw: Math.PI / 2 });
+  const sideRes = resolveShipHullCollisions({
+    vessels: [sideEnemy],
+    playerBody: makePlayer(),
+    profile,
+    isBracing: false,
+    ramCooldown: 0,
+    wanted: { tier: 0, heatProgress: 0, hunterSpawnTimer: 0 },
+    salvageCrates: [],
+    log: [],
+  });
+
+  // Case B: Stern/inline ram (enemy facing +Z, yaw = 0)
+  const inlineEnemy = createOpenSeaEnemyVessel({ shipClass: 'frigate', x: 0, z: 6, yaw: 0 });
+  const inlineRes = resolveShipHullCollisions({
+    vessels: [inlineEnemy],
+    playerBody: makePlayer(),
+    profile,
+    isBracing: false,
+    ramCooldown: 0,
+    wanted: { tier: 0, heatProgress: 0, hunterSpawnTimer: 0 },
+    salvageCrates: [],
+    log: [],
+  });
+
+  const sideDamage = sideEnemy.maxHull - sideRes.vessels[0].hull;
+  const inlineDamage = inlineEnemy.maxHull - inlineRes.vessels[0].hull;
+
+  assert.equal(sideRes.wasBroadsideRam, true, 'Perpendicular flank collision must flag wasBroadsideRam');
+  assert.equal(inlineRes.wasBroadsideRam, false, 'Inline stern/bow collision must not flag wasBroadsideRam');
+  assert.ok(
+    sideDamage >= Math.round(inlineDamage * 1.45),
+    `Broadside T-bone ram damage (${sideDamage}) should exceed inline ram damage (${inlineDamage}) by ~55%`,
+  );
+  assert.ok(sideRes.vessels[0].weakSpots.length >= 1, 'T-bone broadside ram must expose a weak spot');
+});
+
+test('Naval Crew Assists: Gunners speed reload, Sniper boosts long-range precision, Helmsman improves turn rate, Navigator unlocks Wind & Sea Currents', () => {
+  const db = createSeedDatabase();
+  const profile = computeShipyardNavalProfile({ installedUpgrades: [], crewBonuses: {} });
+  const soloCrew = db.crew.map((c, idx) => ({ ...c, recruited: idx === 0 }));
+  const fullCrew = db.crew.map((c) => ({ ...c, recruited: true }));
+
+  const soloAssists = computeCrewNavalAssists(soloCrew, null);
+  const fullAssists = computeCrewNavalAssists(fullCrew, 'capt-rowan');
+
+  // 1. Faster reload with larger recruited crew / gunners
+  assert.ok(
+    fullAssists.reloadMultiplier < soloAssists.reloadMultiplier,
+    'Recruited combat crew must reduce cannon reload cooldowns',
+  );
+  const starboardState = { ...createInitialOpenSeaNavalState(), activeSector: 'starboard' as const };
+  const baseFire = firePlayerDirectionalWeapon({
+    state: starboardState,
+    playerBody: createInitialHydrodynamicsBody(0, 0, 0),
+    profile,
+    crewAssists: soloAssists,
+  });
+  const crewFire = firePlayerDirectionalWeapon({
+    state: starboardState,
+    playerBody: createInitialHydrodynamicsBody(0, 0, 0),
+    profile,
+    crewAssists: fullAssists,
+  });
+  assert.ok(
+    crewFire.state.starboardCooldown < baseFire.state.starboardCooldown,
+    'Crew gunners must shorten actual fired broadside reload timer',
+  );
+
+  // 2. Sniper (Flint Hawkeye) tightens spread, extends range/TTL & Swivel reach, adds long-range bonus
+  assert.equal(soloAssists.sniperActive, false);
+  assert.equal(fullAssists.sniperActive, true);
+  assert.ok(fullAssists.spreadMultiplier < 0.6, 'Sniper must substantially tighten shot spread');
+  assert.ok(fullAssists.longRangeDamageBonusPct >= 25, 'Sniper must grant long-range damage bonus');
+  assert.ok(
+    crewFire.state.projectiles[0].ttl > baseFire.state.projectiles[0].ttl,
+    'Sniper projectiles must travel farther / live longer',
+  );
+
+  // 3. Helmsman improves rudder turning authority in 6DOF hydrodynamics
+  assert.equal(soloAssists.helmsmanActive, false);
+  assert.equal(fullAssists.helmsmanActive, true);
+  const wave = { elapsedSec: 0, waveFreqRad: 1.2, waveAmplitude: 0.25, waveDirectionRad: 0 };
+  const bodyA = { ...createInitialHydrodynamicsBody(0, 0, 0), surgeSpeed: 10 };
+  const bodyB = { ...createInitialHydrodynamicsBody(0, 0, 0), surgeSpeed: 10 };
+  const steppedNoHelm = stepHydrodynamics6DOF(
+    bodyA,
+    { rudder: 1, sailGear: 'full', maxCombatSpeed: 16, inCombatOrStorm: true, turnAuthorityMultiplier: soloAssists.turnAuthorityMultiplier },
+    wave,
+    0.1,
+  );
+  const steppedWithHelm = stepHydrodynamics6DOF(
+    bodyB,
+    { rudder: 1, sailGear: 'full', maxCombatSpeed: 16, inCombatOrStorm: true, turnAuthorityMultiplier: fullAssists.turnAuthorityMultiplier },
+    wave,
+    0.1,
+  );
+  assert.ok(
+    Math.abs(steppedWithHelm.yawRate) > Math.abs(steppedNoHelm.yawRate) * 1.15,
+    'Helmsman must noticeably increase yaw turning rate',
+  );
+
+  // 4. Navigator unlocks Wind & Sea Currents on map and accelerates Dawnbreaker inside a current lane
+  assert.equal(soloAssists.revealsWindAndCurrents, false);
+  assert.equal(fullAssists.revealsWindAndCurrents, true);
+  const lane0 = OCEAN_CURRENT_LANES[0];
+  const sampleInLane = sampleWindAndSeaCurrent(lane0.points[1].x, lane0.points[1].z, 10, 'breezy');
+  assert.equal(sampleInLane.activeCurrent?.id, lane0.id, 'Sampling midpoint of current lane must detect active jetstream');
+  assert.ok(sampleInLane.currentSurgeBoost > 0, 'Active sea current must provide positive surge boost');
+
+  const noCurrentStep = stepHydrodynamics6DOF(
+    { ...createInitialHydrodynamicsBody(0, 0, 0), surgeSpeed: 10 },
+    { rudder: 0, sailGear: 'full', maxCombatSpeed: 16, inCombatOrStorm: false, seaCurrentBoost: 0 },
+    wave,
+    0.1,
+  );
+  const withNavCurrentStep = stepHydrodynamics6DOF(
+    { ...createInitialHydrodynamicsBody(0, 0, 0), surgeSpeed: 10 },
+    {
+      rudder: 0,
+      sailGear: 'full',
+      maxCombatSpeed: 16,
+      inCombatOrStorm: false,
+      seaCurrentBoost: sampleInLane.currentSurgeBoost * fullAssists.currentBoostMultiplier,
+    },
+    wave,
+    0.1,
+  );
+  assert.ok(
+    withNavCurrentStep.surgeSpeed > noCurrentStep.surgeSpeed,
+    'Riding a Navigator-charted sea current must accelerate ship surge speed',
+  );
+});
+
+test('Campaign Pacing: Enemy hunter & patrol respawn timers are heavily nerfed with post-battle grace periods', () => {
+  assert.ok(CAMPAIGN_HUNTER_INITIAL_DELAY_SEC >= 90, 'Initial Pirate Hunter delay should be >= 90s for campaign pacing');
+  assert.ok(CAMPAIGN_HUNTER_RESPAWN_COOLDOWN_SEC >= 180, 'Pirate Hunter respawn cooldown should be >= 180s');
+  assert.ok(CAMPAIGN_PATROL_INTERCEPT_COOLDOWN_SEC >= 180, 'Navy patrol auto-intercept cooldown should be >= 180s');
+  assert.ok(CAMPAIGN_POST_BATTLE_GRACE_SEC >= 120, 'Post-battle calm grace period should be >= 120s');
+
+  // Escalating to Wanted Tier 1 sets the long initial delay rather than 14s
+  const w1 = applyWantedHeatForAction(
+    { tier: 0, heatProgress: 0, hunterSpawnTimer: 0 },
+    { kind: 'sink-or-board-vessel', shipClass: 'frigate', isPirateHunter: false },
+  );
+  assert.equal(w1.tier, 1);
+  assert.ok(w1.hunterSpawnTimer >= CAMPAIGN_HUNTER_INITIAL_DELAY_SEC);
+
+  // Sinking a Pirate Hunter preserves tier AND grants post-battle calm grace
+  const wAfterHunter = applyWantedHeatForAction(
+    { tier: 1, heatProgress: 110, hunterSpawnTimer: 5 },
+    { kind: 'sink-or-board-vessel', shipClass: 'frigate', isPirateHunter: true },
+  );
+  assert.equal(wAfterHunter.tier, 1);
+  assert.ok(wAfterHunter.hunterSpawnTimer >= CAMPAIGN_POST_BATTLE_GRACE_SEC);
+
+  // Stepping open-sea simulation when hunter timer expires sets 180s respawn cooldown and defers if >=2 active foes nearby
+  const db = createSeedDatabase();
+  const profile = computeShipyardNavalProfile({ installedUpgrades: [], crewBonuses: {} });
+  const wave = { elapsedSec: 0, waveFreqRad: 1.1, waveAmplitude: 0.25, waveDirectionRad: 0 };
+  const playerBody = createInitialHydrodynamicsBody(0, 0, 0);
+
+  const crowdedState = {
+    ...createInitialOpenSeaNavalState(),
+    vessels: [
+      createOpenSeaEnemyVessel({ shipClass: 'schooner', x: 35, z: 10 }),
+      createOpenSeaEnemyVessel({ shipClass: 'brig', x: -35, z: 15 }),
+    ],
+    wanted: { tier: 1 as const, heatProgress: 120, hunterSpawnTimer: 0.01 },
+  };
+  const crowdedStep = stepOpenSeaNavalSimulation({
+    state: crowdedState,
+    playerBody,
+    profile,
+    wave,
+    islands: db.islands,
+    dt: 0.05,
+  });
+  assert.equal(
+    crowdedStep.state.vessels.length,
+    2,
+    'Should not stack additional Pirate Hunters when 2+ active hostiles are already nearby',
+  );
+  assert.ok(crowdedStep.state.wanted.hunterSpawnTimer >= 60);
+
+  const clearSeaState = {
+    ...createInitialOpenSeaNavalState(),
+    vessels: [],
+    wanted: { tier: 1 as const, heatProgress: 120, hunterSpawnTimer: 0.01 },
+  };
+  const clearStep = stepOpenSeaNavalSimulation({
+    state: clearSeaState,
+    playerBody,
+    profile,
+    wave,
+    islands: db.islands,
+    dt: 0.05,
+  });
+  assert.equal(clearStep.state.vessels.length, 1);
+  assert.ok(
+    clearStep.state.wanted.hunterSpawnTimer >= CAMPAIGN_HUNTER_RESPAWN_COOLDOWN_SEC,
+    'After spawning a Pirate Hunter, next respawn timer must wait full 180s campaign cooldown',
+  );
+});
+
+test('Naval Camera Auto-Switch: Switching firing stations automatically rotates camera to face the exact shot corridor', () => {
+  const shipYaw = 0.72;
+  const sectors = ['bow', 'starboard', 'port', 'stern'] as const;
+
+  for (const sector of sectors) {
+    const targetCamYaw = getCameraYawForNavalFiringOption(sector, shipYaw);
+    // Verify the look direction (camYaw + PI) resolves cleanly to the exact matching firing sector
+    assert.equal(
+      resolveCameraWeaponSector(targetCamYaw + Math.PI, shipYaw),
+      sector,
+      `Auto-aligned camera for ${sector} must face directly down the ${sector} firing corridor`,
+    );
+
+    // Verify stepSailingCameraYaw smoothly converges from an arbitrary starting yaw with zero manual input
+    let camYaw = 0;
+    for (let i = 0; i < 18; i++) {
+      camYaw = stepSailingCameraYaw({
+        cameraYaw: camYaw,
+        shipYawDelta: 0,
+        manualOrbitDeltaX: 0,
+        keyRotateX: 0,
+        dt: 0.05,
+        autoAlignTargetYaw: targetCamYaw,
+        autoAlignSpeed: 9.0,
+      });
+    }
+    assert.equal(
+      resolveCameraWeaponSector(camYaw + Math.PI, shipYaw),
+      sector,
+      `Camera should auto-swing into ${sector} view without manual rotation`,
+    );
+  }
+
+  // Mortar option aligns toward target bearing when a target ship bearing is supplied
+  const targetBearing = -1.1;
+  const mortarCamYaw = getCameraYawForNavalFiringOption('mortar', shipYaw, targetBearing);
+  const mortarLookYaw = Math.atan2(Math.sin(mortarCamYaw + Math.PI), Math.cos(mortarCamYaw + Math.PI));
+  assert.ok(Math.abs(mortarLookYaw - targetBearing) < 0.01, 'Mortar auto-camera should face the target bearing');
+
+  // Manual Q/E rotation immediately overrides auto-alignment so player keeps full control
+  const manualStepped = stepSailingCameraYaw({
+    cameraYaw: Math.PI,
+    shipYawDelta: 0,
+    manualOrbitDeltaX: 0,
+    keyRotateX: 1,
+    dt: 0.1,
+    autoAlignTargetYaw: Math.PI, // trying to hold bow, but E is pressed
+  });
+  assert.ok(Math.abs(manualStepped - Math.PI) > 0.1, 'Manual Q/E rotation must override auto-alignment immediately');
+});
+
+
+

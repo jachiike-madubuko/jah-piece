@@ -36,8 +36,14 @@ import { soundFx } from '../game/audio';
 import { getActiveCombatant } from '../game/combatEngine';
 import { canBoardEnemyShip } from '../game/navalEngine';
 import {
+  CAMPAIGN_PATROL_INTERCEPT_COOLDOWN_SEC,
+  computeCrewNavalAssists,
+  getActiveNavalFiringOption,
+  getCameraYawForNavalFiringOption,
   resolveCameraWeaponSector,
+  sampleWindAndSeaCurrent,
   stepHydrodynamics6DOF,
+  stepSailingCameraYaw,
 } from '../game/openSeaNavalEngine';
 import { SHIPWRECK_DIVE_SITES, computeShipyardNavalProfile } from '../game/harbourmasterTechTree';
 import { OpenSeaNavalLayer } from './OpenSeaNavalLayer';
@@ -457,16 +463,22 @@ function PlacedStructuresLayer() {
   );
 }
 
-/** 3D Tactical Combat Arena Overlay: fighters, movement ring, cover barricades, clickable ground plane */
+/** 3D Tactical Combat Arena Overlay: fighters, movement ring, cover barricades, clickable ground plane & AoE targeting */
 function TacticalCombatArenaLayer() {
   const combat = useGameStore((s) => s.combat);
   const navalBattle = useGameStore((s) => s.navalBattle);
   const combatSelectTarget = useGameStore((s) => s.combatSelectTarget);
   const combatMoveTo = useGameStore((s) => s.combatMoveTo);
+  const combatConfirmTarget = useGameStore((s) => s.combatConfirmTarget);
+  const combatConfirmAoePoint = useGameStore((s) => s.combatConfirmAoePoint);
+  const combatSetAoeHoverPoint = useGameStore((s) => s.combatSetAoeHoverPoint);
   const combatTriggerDeckHazard = useGameStore((s) => s.combatTriggerDeckHazard);
 
   if (!combat) return null;
   const active = getActiveCombatant(combat);
+  const pending = combat.pendingAction ?? null;
+  const isAoeAiming = pending?.kind === 'aoe' && active?.team === 'party';
+  const isDirectAiming = pending?.kind === 'direct' && active?.team === 'party';
   const isShipDeck = combat.arenaKind === 'ship-deck';
   const rawBoardingFaction =
     combat.boardingMeta?.enemyFaction ??
@@ -476,6 +488,13 @@ function TacticalCombatArenaLayer() {
     rawBoardingFaction === 'navy' ? 'navy' : 'rival';
   const barrageDamageRatio = combat.boardingMeta?.barrageDamageRatio ?? 0.25;
   const deckHazards = combat.boardingMeta?.deckHazards ?? [];
+
+  const aoeHover = combat.aoeHoverPoint ?? null;
+  const aoeInReach =
+    isAoeAiming && aoeHover && active
+      ? Math.hypot(active.position.x - aoeHover.x, active.position.z - aoeHover.z) <=
+        pending.range + active.movementLeft
+      : true;
 
   return (
     <group>
@@ -489,7 +508,7 @@ function TacticalCombatArenaLayer() {
         </group>
       )}
 
-      {/* Clickable tactical arena floor for movement (deck-aligned planks on ships, circle on land) */}
+      {/* Clickable tactical arena floor for movement OR AoE ground area placement */}
       {isShipDeck ? (
         <group position={[combat.arenaCenter.x, 0, combat.arenaCenter.z]}>
           {[
@@ -503,8 +522,17 @@ function TacticalCombatArenaLayer() {
               key={idx}
               position={zone.pos}
               rotation={[-Math.PI / 2, 0, 0]}
+              onPointerMove={(e) => {
+                if (isAoeAiming) {
+                  e.stopPropagation();
+                  combatSetAoeHoverPoint({ x: e.point.x, z: e.point.z });
+                }
+              }}
               onClick={(e) => {
-                if (combat.moveMode && active.team === 'party') {
+                if (isAoeAiming) {
+                  e.stopPropagation();
+                  combatConfirmAoePoint(e.point.x, e.point.z);
+                } else if (combat.moveMode && active.team === 'party') {
                   e.stopPropagation();
                   combatMoveTo(e.point.x, e.point.z);
                 }
@@ -512,9 +540,9 @@ function TacticalCombatArenaLayer() {
             >
               <planeGeometry args={zone.size} />
               <meshBasicMaterial
-                color={idx === 2 ? '#f4c96b' : '#2aa89c'}
+                color={isAoeAiming ? '#ff7b3b' : idx === 2 ? '#f4c96b' : '#2aa89c'}
                 transparent
-                opacity={combat.moveMode ? (idx === 2 ? 0.24 : 0.18) : 0.001}
+                opacity={isAoeAiming ? 0.14 : combat.moveMode ? (idx === 2 ? 0.24 : 0.18) : 0.001}
                 depthWrite={false}
               />
             </mesh>
@@ -524,8 +552,17 @@ function TacticalCombatArenaLayer() {
         <mesh
           position={[combat.arenaCenter.x, combat.arenaCenter.y + 0.08, combat.arenaCenter.z]}
           rotation={[-Math.PI / 2, 0, 0]}
+          onPointerMove={(e) => {
+            if (isAoeAiming) {
+              e.stopPropagation();
+              combatSetAoeHoverPoint({ x: e.point.x, z: e.point.z });
+            }
+          }}
           onClick={(e) => {
-            if (combat.moveMode && active.team === 'party') {
+            if (isAoeAiming) {
+              e.stopPropagation();
+              combatConfirmAoePoint(e.point.x, e.point.z);
+            } else if (combat.moveMode && active.team === 'party') {
               e.stopPropagation();
               combatMoveTo(e.point.x, e.point.z);
             }
@@ -533,12 +570,37 @@ function TacticalCombatArenaLayer() {
         >
           <circleGeometry args={[18, 36]} />
           <meshBasicMaterial
-            color={combat.moveMode ? '#2aa89c' : '#d4a24c'}
+            color={isAoeAiming ? '#ff7b3b' : combat.moveMode ? '#2aa89c' : '#d4a24c'}
             transparent
-            opacity={combat.moveMode ? 0.22 : 0.08}
+            opacity={isAoeAiming ? 0.14 : combat.moveMode ? 0.22 : 0.08}
             depthWrite={false}
           />
         </mesh>
+      )}
+
+      {/* Live 3D AoE Area-of-Effect Landing Preview Disc & Perimeter Ring */}
+      {isAoeAiming && aoeHover && (
+        <group position={[aoeHover.x, combat.arenaCenter.y + 0.16, aoeHover.z]}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <circleGeometry args={[pending.aoeRadius, 36]} />
+            <meshBasicMaterial
+              color={aoeInReach ? '#ff8b3d' : '#ff3b3b'}
+              transparent
+              opacity={0.28}
+              side={THREE.DoubleSide}
+              depthWrite={false}
+            />
+          </mesh>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
+            <ringGeometry args={[Math.max(0.4, pending.aoeRadius - 0.18), pending.aoeRadius + 0.04, 36]} />
+            <meshBasicMaterial
+              color={aoeInReach ? '#ffd166' : '#ff5252'}
+              transparent
+              opacity={0.92}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+        </group>
       )}
 
       {/* Interactive 3D Ship-Deck Boarding Hazards (Enemy Powder Kegs & Rail Swivel Grapeshot) */}
@@ -598,19 +660,23 @@ function TacticalCombatArenaLayer() {
           );
         })}
 
-      {/* Active fighter movement range ring */}
+      {/* Active fighter movement or casting range ring */}
       {active && active.hp > 0 && (
         <mesh
           position={[active.position.x, active.position.y + 0.12, active.position.z]}
           rotation={[-Math.PI / 2, 0, 0]}
         >
           <ringGeometry
-            args={[Math.max(0.5, active.movementLeft - 0.18), Math.max(0.7, active.movementLeft), 36]}
+            args={[
+              Math.max(0.5, (pending ? pending.range : active.movementLeft) - 0.18),
+              Math.max(0.7, pending ? pending.range : active.movementLeft),
+              36,
+            ]}
           />
           <meshBasicMaterial
-            color={active.team === 'party' ? '#3be3cf' : '#e85b48'}
+            color={pending ? '#ffd166' : active.team === 'party' ? '#3be3cf' : '#e85b48'}
             transparent
-            opacity={0.75}
+            opacity={0.78}
             side={THREE.DoubleSide}
           />
         </mesh>
@@ -635,22 +701,46 @@ function TacticalCombatArenaLayer() {
         if (c.hp <= 0) return null;
         const isActive = active?.id === c.id;
         const isSelected = combat.selectedTargetId === c.id;
-        const ringColor = isSelected
-          ? '#ff4d3d'
-          : isActive
-            ? '#3be3cf'
-            : c.team === 'party'
-              ? '#e7be5d'
-              : '#c84236';
+        const caughtInAoe =
+          isAoeAiming &&
+          c.team === 'enemy' &&
+          aoeHover !== null &&
+          Math.hypot(c.position.x - aoeHover.x, c.position.z - aoeHover.z) <= pending.aoeRadius + 0.35;
+
+        const ringColor = caughtInAoe
+          ? '#ffd166'
+          : isDirectAiming && c.team === 'enemy'
+            ? '#ff6b4a'
+            : isSelected
+              ? '#ff4d3d'
+              : isActive
+                ? '#3be3cf'
+                : c.team === 'party'
+                  ? '#e7be5d'
+                  : '#c84236';
 
         return (
           <group
             key={c.id}
             position={[c.position.x, c.position.y, c.position.z]}
             rotation={[0, c.team === 'party' ? Math.PI : 0, 0]}
+            onPointerMove={(e) => {
+              if (isAoeAiming && c.team === 'enemy') {
+                e.stopPropagation();
+                combatSetAoeHoverPoint({ x: c.position.x, z: c.position.z });
+              }
+            }}
             onClick={(e) => {
               e.stopPropagation();
-              if (c.team === 'enemy') combatSelectTarget(c.id);
+              if (c.team === 'enemy') {
+                if (isDirectAiming) {
+                  combatConfirmTarget(c.id);
+                } else if (isAoeAiming) {
+                  combatConfirmAoePoint(c.position.x, c.position.z);
+                } else {
+                  combatSelectTarget(c.id);
+                }
+              }
             }}
           >
             <PirateCharacterMesh
@@ -658,7 +748,7 @@ function TacticalCombatArenaLayer() {
               accentColor={c.accentColor}
               hatStyle={c.team === 'enemy' ? 'navy' : c.role === 'captain' ? 'straw' : 'bandana'}
               highlightRingColor={ringColor}
-              scale={isActive ? 1.15 : 1.05}
+              scale={isActive || caughtInAoe ? 1.16 : 1.05}
             />
           </group>
         );
@@ -1115,6 +1205,32 @@ function WorldSimulationController() {
     simWorld.cameraZoom = THREE.MathUtils.clamp(simWorld.cameraZoom + inp.zoomDelta, 7, 26);
 
     if (inp.interactJustPressed && !state.activePanel) {
+      if (state.isSailing) {
+        const bonusesNow = computeCrewShipBonuses(state.db);
+        const shipyardNow = computeShipyardNavalProfile({
+          installedUpgrades: state.ship.upgradesInstalled,
+          crewBonuses: bonusesNow,
+        });
+        const disabledShip = state.openSeaNaval.vessels.find(
+          (v) =>
+            v.status === 'disabled' &&
+            Math.hypot(v.body.x - simWorld.shipHydro.x, v.body.z - simWorld.shipHydro.z) <=
+              shipyardNow.grappleRange + 4,
+        );
+        if (disabledShip) {
+          state.boardOpenSeaVessel(disabledShip.id);
+          return;
+        }
+        const nearWreck = SHIPWRECK_DIVE_SITES.find(
+          (s) =>
+            !state.openSeaNaval.divedShipwreckIds.includes(s.id) &&
+            Math.hypot(s.x - simWorld.shipHydro.x, s.z - simWorld.shipHydro.z) <= 18,
+        );
+        if (nearWreck) {
+          state.diveShipwreckSite(nearWreck.id);
+          return;
+        }
+      }
       state.triggerNearbyInteraction();
     }
 
@@ -1171,14 +1287,71 @@ function WorldSimulationController() {
     const bonuses = computeCrewShipBonuses(state.db);
     const weatherFactor = state.weather === 'squall' ? 1.55 : state.weather === 'breezy' ? 1.2 : 0.9;
 
-    // 4. SAILING (BLACK FLAG 6DOF HYDRODYNAMICS & CAMERA-AIMED ARCS) OR ON-FOOT CONTROLLER
+    // 4. SAILING (BLACK FLAG 6DOF HYDRODYNAMICS, CREW STATIONS, WIND/CURRENTS & K-KEY WEAPON CYCLE)
     if (state.isSailing) {
       const shipyardProfile = computeShipyardNavalProfile({
         installedUpgrades: state.ship.upgradesInstalled,
         crewBonuses: bonuses,
       });
+      const crewAssists = computeCrewNavalAssists(
+        state.db.crew,
+        state.openSeaNaval.assignedHelmsmanId,
+      );
+      const windSample = sampleWindAndSeaCurrent(
+        simWorld.shipHydro.x,
+        simWorld.shipHydro.z,
+        simWorld.elapsedTime,
+        state.weather,
+      );
+      // Align ship heading with current/wind for smooth speed boost (Navigator amplifies sea currents & tailwinds!)
+      const shipFwdX = Math.sin(simWorld.shipHydro.yaw);
+      const shipFwdZ = Math.cos(simWorld.shipHydro.yaw);
+      const currentAlign = windSample.activeCurrent
+        ? Math.max(0.25, shipFwdX * windSample.currentDirX + shipFwdZ * windSample.currentDirZ)
+        : 0;
+      const seaCurrentBoost = windSample.activeCurrent
+        ? windSample.currentSurgeBoost * currentAlign * crewAssists.currentBoostMultiplier
+        : 0;
+      const windDot =
+        shipFwdX * Math.sin(windSample.windDirRad) + shipFwdZ * Math.cos(windSample.windDirRad);
+      const tailwindMultiplier =
+        windDot > 0.25 ? 1 + (crewAssists.tailwindSpeedMultiplier - 1) * windDot : 1.0;
 
-      // Discrete 4-Gear Sail Controls: W steps up, S steps down (auto-locks out Travel-Sail in combat/storms)
+      state.setOpenSeaCurrentTelemetry(
+        windSample.activeCurrent ? windSample.activeCurrent.name : null,
+        windSample.activeCurrent
+          ? Math.round(windSample.currentSpeedBonusKnots * crewAssists.currentBoostMultiplier)
+          : 0,
+      );
+
+      // Step 6DOF Hydrodynamics Solver for Dawnbreaker first so camera swivels cleanly with ship yaw
+      const prevShipYaw = simWorld.shipHydro.yaw;
+      const rudder = -inp.moveX;
+      const inCombatOrStorm = state.openSeaNaval.inCombat || state.weather === 'squall';
+      const nextHydro = stepHydrodynamics6DOF(
+        simWorld.shipHydro,
+        {
+          rudder,
+          sailGear: simWorld.shipHydro.sailGear,
+          maxCombatSpeed: shipyardProfile.baseSpeed,
+          inCombatOrStorm,
+          turnAuthorityMultiplier: crewAssists.turnAuthorityMultiplier,
+          pivotBoostMultiplier: crewAssists.pivotBoostMultiplier,
+          swayDampingMultiplier: crewAssists.swayDampingMultiplier,
+          seaCurrentBoost,
+          tailwindMultiplier,
+        },
+        {
+          elapsedSec: simWorld.elapsedTime,
+          waveFreqRad: 1.15 * Math.sqrt(weatherFactor),
+          waveAmplitude: 0.48 * weatherFactor,
+          waveDirectionRad: windSample.windDirRad,
+        },
+        dt,
+      );
+      const shipYawDelta = normalizeAngle(nextHydro.yaw - prevShipYaw);
+
+      // Discrete 4-Gear Sail Controls: W steps up, S steps down (K cycles firing options via OpenSeaNavalHud keydown)
       if (!state.activePanel) {
         if (inp.sailUpJustPressed) state.stepOpenSeaSailGear(1);
         if (inp.sailDownJustPressed) state.stepOpenSeaSailGear(-1);
@@ -1187,18 +1360,58 @@ function WorldSimulationController() {
         state.setOpenSeaAiming(inp.navalAimHeld);
         state.setOpenSeaBracing(inp.jumpHeld);
 
-        // Camera orbit around Dawnbreaker selects directional weapon sector (Port / Starboard / Bow / Stern)
-        if (Math.abs(inp.orbitDeltaX) > 0.0001) {
-          simWorld.cameraYaw = normalizeAngle(simWorld.cameraYaw - inp.orbitDeltaX);
+        // Camera swivels smoothly with Dawnbreaker's rudder turn, auto-switches to the active firing station
+        // (Bow / Starboard / Port / Stern / Mortar) when cycled via [K]/[M], and rotates manually with Q/E or mouse drag.
+        const userRotatedCamera = Math.abs(inp.orbitDeltaX) > 0.015 || inp.cameraRotateX !== 0;
+        const latestNaval = useGameStore.getState().openSeaNaval;
+        const activeOption = getActiveNavalFiringOption(latestNaval);
+        let autoAlignTargetYaw: number | null = null;
+        if (!userRotatedCamera && latestNaval.manualWeaponLock) {
+          let mortarTargetBearing: number | null = null;
+          if (activeOption === 'mortar') {
+            const targetShip =
+              latestNaval.vessels.find(
+                (v) => v.id === latestNaval.selectedVesselId && (v.status === 'active' || v.status === 'disabled'),
+              ) ??
+              latestNaval.vessels.find(
+                (v) =>
+                  v.status === 'active' &&
+                  Math.hypot(v.body.x - nextHydro.x, v.body.z - nextHydro.z) <= 105,
+              );
+            if (targetShip) {
+              const mdx = targetShip.body.x - nextHydro.x;
+              const mdz = targetShip.body.z - nextHydro.z;
+              if (mdx * mdx + mdz * mdz > 16) {
+                mortarTargetBearing = Math.atan2(mdx, mdz);
+              }
+            }
+          }
+          autoAlignTargetYaw = getCameraYawForNavalFiringOption(
+            activeOption,
+            nextHydro.yaw,
+            mortarTargetBearing,
+          );
         }
+
+        simWorld.cameraYaw = stepSailingCameraYaw({
+          cameraYaw: simWorld.cameraYaw,
+          shipYawDelta,
+          manualOrbitDeltaX: inp.orbitDeltaX,
+          keyRotateX: inp.cameraRotateX,
+          dt,
+          autoAlignTargetYaw,
+          autoAlignSpeed: 9.0,
+        });
         const camLookYaw = normalizeAngle(simWorld.cameraYaw + Math.PI);
-        const activeSector = resolveCameraWeaponSector(camLookYaw, simWorld.shipHydro.yaw);
-        if (activeSector !== state.openSeaNaval.activeSector) {
-          state.setOpenSeaActiveSector(activeSector);
+        if (userRotatedCamera || !latestNaval.manualWeaponLock) {
+          const activeSector = resolveCameraWeaponSector(camLookYaw, nextHydro.yaw);
+          if (activeSector !== latestNaval.activeSector || (userRotatedCamera && latestNaval.manualWeaponLock)) {
+            state.setOpenSeaActiveSector(activeSector, userRotatedCamera);
+          }
         }
 
         // Update Mortar impact offset along camera look direction when Mortar Aim is active
-        if (state.openSeaNaval.mortarAimActive) {
+        if (useGameStore.getState().openSeaNaval.mortarAimActive) {
           const mortarRange = THREE.MathUtils.clamp(64 - simWorld.cameraPitch * 34, 24, 92);
           state.setOpenSeaMortarOffset(
             Math.sin(camLookYaw) * mortarRange,
@@ -1212,8 +1425,8 @@ function WorldSimulationController() {
           let bestAngle = 0.42;
           for (const v of state.openSeaNaval.vessels) {
             if (v.status === 'sunk' || v.status === 'captured') continue;
-            const dx = v.body.x - simWorld.shipHydro.x;
-            const dz = v.body.z - simWorld.shipHydro.z;
+            const dx = v.body.x - nextHydro.x;
+            const dz = v.body.z - nextHydro.z;
             const d = Math.hypot(dx, dz);
             if (d > 240) continue;
             const bearing = Math.atan2(dx, dz);
@@ -1226,55 +1439,16 @@ function WorldSimulationController() {
           state.setOpenSeaSpyglassTarget(bestId);
         }
 
-        // Fire Active Directional Weapon (Left-Click / J) or Swivel Gun (Shift / K)
+        // Fire Active Directional Weapon (Left-Click / J) or Swivel Gun (Shift)
         if (inp.swivelJustPressed) {
           state.fireOpenSeaWeapon('swivel');
         } else if (inp.navalFireJustPressed) {
           state.fireOpenSeaWeapon('sector');
         }
-
-        // [E] Context Action on Open Sea: Grapple 1% Disabled Ship OR Dive Shipwreck Site!
-        if (inp.combatJustPressed) {
-          const disabledShip = state.openSeaNaval.vessels.find(
-            (v) =>
-              v.status === 'disabled' &&
-              Math.hypot(v.body.x - simWorld.shipHydro.x, v.body.z - simWorld.shipHydro.z) <=
-                shipyardProfile.grappleRange + 4,
-          );
-          if (disabledShip) {
-            state.boardOpenSeaVessel(disabledShip.id);
-            return;
-          }
-          const nearWreck = SHIPWRECK_DIVE_SITES.find(
-            (s) =>
-              !state.openSeaNaval.divedShipwreckIds.includes(s.id) &&
-              Math.hypot(s.x - simWorld.shipHydro.x, s.z - simWorld.shipHydro.z) <= 18,
-          );
-          if (nearWreck) {
-            state.diveShipwreckSite(nearWreck.id);
-          }
-        }
+      } else {
+        // Still swivel camera gently with hull drift even if a menu is open
+        simWorld.cameraYaw = normalizeAngle(simWorld.cameraYaw + shipYawDelta);
       }
-
-      // Step 6DOF Hydrodynamics Solver for Dawnbreaker
-      const rudder = -inp.moveX;
-      const inCombatOrStorm = state.openSeaNaval.inCombat || state.weather === 'squall';
-      const nextHydro = stepHydrodynamics6DOF(
-        simWorld.shipHydro,
-        {
-          rudder,
-          sailGear: simWorld.shipHydro.sailGear,
-          maxCombatSpeed: shipyardProfile.baseSpeed,
-          inCombatOrStorm,
-        },
-        {
-          elapsedSec: simWorld.elapsedTime,
-          waveFreqRad: 1.15 * Math.sqrt(weatherFactor),
-          waveAmplitude: 0.48 * weatherFactor,
-          waveDirectionRad: 0.65,
-        },
-        dt,
-      );
 
       // Coastline collision + Locked Ocean Iron Sea-Gate barrier enforcement
       const terrainAtNext = getWorldTerrainHeight(islands, nextHydro.x, nextHydro.z).height;
@@ -2011,30 +2185,44 @@ function WorldSimulationController() {
       }
     }
 
-    // 5. NAVY PATROL CUTTER AI (Cruises sea lane; engages seamlessly on open sea instead of teleporting arenas)
+    // 5. NAVY PATROL CUTTER AI (Campaign-paced cooldown so open-sea travel has breathing room)
+    simWorld.patrolInterceptCooldown = Math.max(0, simWorld.patrolInterceptCooldown - dt);
     const tier = getCurrentBountyTier(state.db, state.bounty);
     const distToShip = Math.hypot(simWorld.patrolPos.x - simWorld.shipPos.x, simWorld.patrolPos.z - simWorld.shipPos.z);
-    if (state.isSailing && distToShip < tier.patrolAggroRadius) {
+    const activeSeaHostilesNearby = state.openSeaNaval.vessels.filter(
+      (v) =>
+        v.status === 'active' &&
+        Math.hypot(v.body.x - simWorld.shipPos.x, v.body.z - simWorld.shipPos.z) <= 135,
+    ).length;
+    const canPatrolIntercept =
+      state.isSailing &&
+      simWorld.patrolInterceptCooldown <= 0 &&
+      !state.openSeaNaval.inCombat &&
+      activeSeaHostilesNearby < 2 &&
+      distToShip < tier.patrolAggroRadius;
+
+    if (canPatrolIntercept) {
       simWorld.patrolChasing = true;
       const dx = simWorld.shipPos.x - simWorld.patrolPos.x;
       const dz = simWorld.shipPos.z - simWorld.patrolPos.z;
       simWorld.patrolYaw = Math.atan2(dx, dz);
-      const chaseSpeed = 6.4 * tier.patrolSpeedMultiplier;
+      const chaseSpeed = 5.6 * tier.patrolSpeedMultiplier;
       simWorld.patrolPos.x += Math.sin(simWorld.patrolYaw) * chaseSpeed * dt;
       simWorld.patrolPos.z += Math.cos(simWorld.patrolYaw) * chaseSpeed * dt;
-      if (distToShip < 16 && !state.openSeaNaval.inCombat) {
-        state.spawnNearbyOpenSeaSquadron({ kind: 'patrol' });
-        simWorld.patrolPos.x = 128;
-        simWorld.patrolPos.z = -92;
+      if (distToShip < 16) {
+        state.spawnNearbyOpenSeaSquadron({ kind: 'patrol', maxShips: 1 });
+        simWorld.patrolInterceptCooldown = CAMPAIGN_PATROL_INTERCEPT_COOLDOWN_SEC;
+        simWorld.patrolPos.x = 148;
+        simWorld.patrolPos.z = -112;
       }
     } else {
       simWorld.patrolChasing = false;
-      simWorld.patrolPhase += dt * 0.18;
-      const targetX = 96 + Math.cos(simWorld.patrolPhase) * 34;
-      const targetZ = -52 + Math.sin(simWorld.patrolPhase) * 28;
+      simWorld.patrolPhase += dt * 0.14;
+      const targetX = 112 + Math.cos(simWorld.patrolPhase) * 34;
+      const targetZ = -68 + Math.sin(simWorld.patrolPhase) * 28;
       simWorld.patrolYaw = Math.atan2(targetX - simWorld.patrolPos.x, targetZ - simWorld.patrolPos.z);
-      simWorld.patrolPos.x = THREE.MathUtils.lerp(simWorld.patrolPos.x, targetX, dt * 1.4);
-      simWorld.patrolPos.z = THREE.MathUtils.lerp(simWorld.patrolPos.z, targetZ, dt * 1.4);
+      simWorld.patrolPos.x = THREE.MathUtils.lerp(simWorld.patrolPos.x, targetX, dt * 1.2);
+      simWorld.patrolPos.z = THREE.MathUtils.lerp(simWorld.patrolPos.z, targetZ, dt * 1.2);
     }
     simWorld.patrolPos.y = getWaveHeight(simWorld.patrolPos.x, simWorld.patrolPos.z, simWorld.elapsedTime, weatherFactor) + 0.16;
 
@@ -2083,9 +2271,17 @@ function WorldSimulationController() {
       );
     }
 
-    // 7. CHARACTER-FOLLOWING, FREE-ORBIT NAVAL AIM CAMERA & SPYGLASS ZOOM
+    // 7. CHARACTER-FOLLOWING, SHIP-SWIVELING NAVAL CAMERA & Q/E MANUAL ROTATION
     if (!state.isSailing) {
-      const desiredCamYaw = computeDesiredCameraYaw(simWorld.playerYaw, simWorld.playerPos, lockTargetPos);
+      if (!state.activePanel && (Math.abs(inp.cameraRotateX) > 0.001 || Math.abs(inp.orbitDeltaX) > 0.0001)) {
+        simWorld.manualCameraYawOffset = normalizeAngle(
+          simWorld.manualCameraYawOffset - inp.cameraRotateX * 2.15 * dt - inp.orbitDeltaX,
+        );
+      }
+      const baseCamYaw = computeDesiredCameraYaw(simWorld.playerYaw, simWorld.playerPos, lockTargetPos);
+      const desiredCamYaw = lockTargetPos
+        ? baseCamYaw
+        : normalizeAngle(baseCamYaw + simWorld.manualCameraYawOffset);
       simWorld.cameraYaw = dampAngle(simWorld.cameraYaw, desiredCamYaw, 10.5, dt);
     }
 
@@ -2094,15 +2290,22 @@ function WorldSimulationController() {
     const focusZ = state.isSailing ? simWorld.shipPos.z : simWorld.playerPos.z;
     const isSpyglass = state.isSailing && state.openSeaNaval.spyglassActive;
     const isMortar = state.isSailing && state.openSeaNaval.mortarAimActive;
+    const firingOption = state.isSailing ? getActiveNavalFiringOption(state.openSeaNaval) : 'bow';
     const zoom = isSpyglass
       ? 4.2
       : isMortar
         ? simWorld.cameraZoom + 14.0
         : state.isSailing
-          ? simWorld.cameraZoom + 7.5
+          ? simWorld.cameraZoom + (firingOption === 'port' || firingOption === 'starboard' ? 8.5 : 7.5)
           : simWorld.cameraZoom;
 
-    const pitchEff = isMortar ? Math.max(0.68, simWorld.cameraPitch + 0.35) : isSpyglass ? 0.04 : simWorld.cameraPitch;
+    const pitchEff = isMortar
+      ? Math.max(0.68, simWorld.cameraPitch + 0.35)
+      : isSpyglass
+        ? 0.04
+        : state.isSailing && firingOption === 'stern'
+          ? Math.max(0.35, simWorld.cameraPitch + 0.08)
+          : simWorld.cameraPitch;
     const horizDist = Math.cos(pitchEff) * zoom;
     const vertDist = Math.sin(pitchEff) * zoom;
     const lookYaw = normalizeAngle(simWorld.cameraYaw + Math.PI);
@@ -2130,6 +2333,19 @@ function WorldSimulationController() {
         focusX + state.openSeaNaval.mortarTargetOffset.x * 0.55,
         1.2,
         focusZ + state.openSeaNaval.mortarTargetOffset.z * 0.55,
+      );
+    } else if (state.isSailing) {
+      // Lead the sailing camera look-at slightly down the active firing lane so the player clearly sees where shots land
+      const lookLead =
+        firingOption === 'port' || firingOption === 'starboard'
+          ? 14
+          : firingOption === 'stern'
+            ? 11
+            : 10;
+      _camTarget.set(
+        focusX + Math.sin(lookYaw) * lookLead,
+        focusY - 0.55,
+        focusZ + Math.cos(lookYaw) * lookLead,
       );
     } else if (lockTargetPos && !state.isSailing) {
       _camTarget.set(

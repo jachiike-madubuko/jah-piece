@@ -33,6 +33,11 @@ import { computeDodgeProfile } from '../game/openWorldCombat';
 import { evaluateRouteGate, validateStoryReferences } from '../game/storyEngine';
 import { SAGA2_BIOMES, createSaga2PreviewIsland } from '../game/variations';
 import {
+  OCEAN_CURRENT_LANES,
+  computeCrewNavalAssists,
+  sampleWindAndSeaCurrent,
+} from '../game/openSeaNavalEngine';
+import {
   AlmanacReportRecord,
   CampaignTableKey,
   UploadedPackRecord,
@@ -744,11 +749,36 @@ export function ManagementDrawers() {
           )}
 
           {/* ===================== WORLD MAP & FAST TRAVEL ===================== */}
-          {activePanel === 'map' && (
+          {activePanel === 'map' && (() => {
+            const navAssists = computeCrewNavalAssists(db.crew);
+            const mapWind = sampleWindAndSeaCurrent(
+              simWorld.shipPos.x,
+              simWorld.shipPos.z,
+              simWorld.elapsedTime,
+              weather,
+            );
+            return (
             <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
               {/* Interactive Sea Chart SVG */}
-              <div className="lg:col-span-2 nautical-card rounded-lg p-3 flex flex-col items-center justify-center">
-                <svg viewBox="-195 -265 445 355" className="w-full max-w-[360px] h-auto rounded bg-[#0c2135] border border-[#d4a24c]/35">
+              <div className="lg:col-span-2 nautical-card rounded-lg p-3 flex flex-col items-center self-start">
+                <svg
+                  data-testid="world-map-svg"
+                  viewBox="-195 -265 445 355"
+                  className="w-full max-w-[360px] h-auto rounded bg-[#0c2135] border border-[#d4a24c]/35"
+                >
+                  <defs>
+                    <marker
+                      id="sea-current-arrow"
+                      viewBox="0 0 10 10"
+                      refX="6"
+                      refY="5"
+                      markerWidth="5"
+                      markerHeight="5"
+                      orient="auto-start-reverse"
+                    >
+                      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38e8ff" />
+                    </marker>
+                  </defs>
                   {/* Chart latitude/longitude grid */}
                   {[-140, -70, 0, 70, 140, 210].map((x) => (
                     <line key={`vx-${x}`} x1={x} y1="-265" x2={x} y2="90" stroke="rgba(212,162,76,0.12)" strokeWidth="1" />
@@ -756,6 +786,64 @@ export function ManagementDrawers() {
                   {[-220, -160, -100, -40, 20].map((y) => (
                     <line key={`hy-${y}`} x1="-195" y1={y} x2="250" y2={y} stroke="rgba(212,162,76,0.12)" strokeWidth="1" />
                   ))}
+
+                  {/* Navigator Chart Upgrade: Sea Current Jetstreams & Wind Vane */}
+                  {navAssists.revealsWindAndCurrents && (
+                    <g data-testid="world-map-navigator-currents">
+                      {OCEAN_CURRENT_LANES.map((lane) => (
+                        <g key={lane.id}>
+                          <polyline
+                            points={lane.points.map((p) => `${p.x},${p.z}`).join(' ')}
+                            fill="none"
+                            stroke="#38e8ff"
+                            strokeWidth="4.5"
+                            strokeOpacity="0.62"
+                            strokeDasharray="10 6"
+                            markerEnd="url(#sea-current-arrow)"
+                          />
+                          <text
+                            x={lane.points[1]?.x ?? lane.points[0].x}
+                            y={(lane.points[1]?.z ?? lane.points[0].z) - 8}
+                            textAnchor="middle"
+                            fill="#7ef4ff"
+                            fontSize="8.5"
+                            fontWeight="700"
+                          >
+                            +{lane.speedBonusKnots}kn
+                          </text>
+                        </g>
+                      ))}
+                      {/* Live Trade Wind Compass Box */}
+                      <g transform="translate(178, -238)">
+                        <rect
+                          x="-24"
+                          y="-20"
+                          width="82"
+                          height="44"
+                          rx="6"
+                          fill="#091a2a"
+                          fillOpacity="0.88"
+                          stroke="#38e8ff"
+                          strokeWidth="1.2"
+                        />
+                        <text x="17" y="-6" textAnchor="middle" fill="#7ef4ff" fontSize="8" fontWeight="700">
+                          WIND {mapWind.windCardinal}
+                        </text>
+                        <text x="17" y="7" textAnchor="middle" fill="#f5ebd6" fontSize="9.5" fontWeight="700">
+                          {mapWind.windSpeedKnots} kn
+                        </text>
+                        <line
+                          x1={17 - Math.sin(mapWind.windDirRad) * 10}
+                          y1={16 - Math.cos(mapWind.windDirRad) * 6}
+                          x2={17 + Math.sin(mapWind.windDirRad) * 10}
+                          y2={16 + Math.cos(mapWind.windDirRad) * 6}
+                          stroke="#38e8ff"
+                          strokeWidth="2"
+                          markerEnd="url(#sea-current-arrow)"
+                        />
+                      </g>
+                    </g>
+                  )}
 
                   {/* Sea Route Connections (Open = teal solid, Gated = gold dashed) */}
                   {(db.story?.seaRoutes ?? []).map((route) => {
@@ -846,6 +934,11 @@ export function ManagementDrawers() {
                   <span>■ Blue: Navy Patrol</span>
                   <span>▲ Coral: Rival Flagship</span>
                   <span>○ White Ring: Current Island</span>
+                  {navAssists.revealsWindAndCurrents ? (
+                    <span className="text-[#38e8ff] font-semibold">≈ Cyan: Sea Currents &amp; Wind (Navigator Active)</span>
+                  ) : (
+                    <span className="text-[#e7be5d]">Recruit Navigator Mira Solis to reveal Wind &amp; Sea Currents</span>
+                  )}
                 </div>
               </div>
 
@@ -933,7 +1026,8 @@ export function ManagementDrawers() {
                 })()}
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* ===================== QUESTS PANEL ===================== */}
           {activePanel === 'quests' && (

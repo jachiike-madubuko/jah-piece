@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import {
   Anchor,
   Binoculars,
@@ -6,12 +6,14 @@ import {
   Crosshair,
   Flame,
   Lock,
+  RefreshCw,
   Shield,
   Ship,
   Skull,
   Swords,
   Target,
   Trophy,
+  Users,
   Waves,
   Wind,
   Wrench,
@@ -22,6 +24,7 @@ import { SHIPWRECK_DIVE_SITES, computeShipyardNavalProfile } from '../game/harbo
 import {
   BLACK_FLAG_VESSEL_BLUEPRINTS,
   SailGear,
+  computeCrewNavalAssists,
   validateGrappleBoarding,
 } from '../game/openSeaNavalEngine';
 import { CompactFoldableLog } from './CompactFoldableLog';
@@ -53,6 +56,8 @@ export function OpenSeaNavalHud() {
   const toggleOpenSeaSpyglass = useGameStore((s) => s.toggleOpenSeaSpyglass);
   const toggleOpenSeaBowDoubleShot = useGameStore((s) => s.toggleOpenSeaBowDoubleShot);
   const fireOpenSeaWeapon = useGameStore((s) => s.fireOpenSeaWeapon);
+  const cycleOpenSeaWeaponOption = useGameStore((s) => s.cycleOpenSeaWeaponOption);
+  const assignOpenSeaHelmsman = useGameStore((s) => s.assignOpenSeaHelmsman);
   const selectOpenSeaVessel = useGameStore((s) => s.selectOpenSeaVessel);
   const spawnNearbyOpenSeaSquadron = useGameStore((s) => s.spawnNearbyOpenSeaSquadron);
   const boardOpenSeaVessel = useGameStore((s) => s.boardOpenSeaVessel);
@@ -61,6 +66,11 @@ export function OpenSeaNavalHud() {
   const setActivePanel = useGameStore((s) => s.setActivePanel);
 
   const bonuses = useMemo(() => computeCrewShipBonuses(db), [db]);
+  const crewAssists = useMemo(
+    () => computeCrewNavalAssists(db.crew, openSea.assignedHelmsmanId),
+    [db.crew, openSea.assignedHelmsmanId],
+  );
+  const recruitedCrew = useMemo(() => db.crew.filter((c) => c.recruited), [db.crew]);
   const profile = useMemo(
     () =>
       computeShipyardNavalProfile({
@@ -69,6 +79,24 @@ export function OpenSeaNavalHud() {
       }),
     [ship.upgradesInstalled, bonuses],
   );
+
+  useEffect(() => {
+    if (phase !== 'playing' || !isSailing || activePanel) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyK' || e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      cycleOpenSeaWeaponOption();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [phase, isSailing, activePanel, cycleOpenSeaWeaponOption]);
 
   if (phase !== 'playing') return null;
 
@@ -201,7 +229,7 @@ export function OpenSeaNavalHud() {
           className="fixed inset-0 z-20 pointer-events-none"
         >
           {/* LEFT EDGE: 4-Gear Sail Ladder + Wave Sea Regime + Tactical Pivot Indicator */}
-          <div className="fixed left-3 top-1/2 -translate-y-1/2 pointer-events-auto bg-[#0b1826]/90 border border-[#d4a24c]/35 rounded-lg p-2 w-28 space-y-1.5">
+          <div className="fixed left-3 bottom-24 pointer-events-auto bg-[#0b1826]/90 border border-[#d4a24c]/35 rounded-lg p-2 w-28 space-y-1.5">
             <div className="flex items-center justify-between text-[10px] font-mono-num uppercase text-[#9ec7d8]">
               <span className="flex items-center gap-1">
                 <Wind className="w-3 h-3 text-[#f4c96b]" /> Sails
@@ -244,9 +272,20 @@ export function OpenSeaNavalHud() {
                 <Waves className="w-3 h-3 text-[#4fd1c5]" />
                 <span className="uppercase text-[#f7eed9]">{hudWaveRegime} sea</span>
               </div>
+              {openSea.activeCurrentName && (openSea.activeCurrentBonusKnots ?? 0) > 0 && (
+                <div
+                  data-testid="sail-current-boost-badge"
+                  className="text-[#4fd1c5] font-bold text-center bg-[#0d2d3a] border border-[#4fd1c5]/40 rounded px-1 py-0.5"
+                >
+                  CURRENT +{openSea.activeCurrentBonusKnots}kn
+                </div>
+              )}
               {hudIsPivoting && (
                 <div className="text-[#f4c96b] font-bold uppercase text-center">Pivot Turn!</div>
               )}
+              <div className="text-[9px] text-[#b4c8d8] text-center pt-0.5 border-t border-[#d4a24c]/15">
+                [Q/E] Cam · [K] Cycle
+              </div>
             </div>
           </div>
 
@@ -374,6 +413,53 @@ export function OpenSeaNavalHud() {
                 )}
               </div>
             )}
+
+            {/* Crew Naval Battle Stations & Helmsman Assignment Card */}
+            <div
+              data-testid="open-sea-crew-stations-card"
+              className="bg-[#0b1826]/90 border border-[#d4a24c]/30 rounded-lg px-2.5 py-2 w-full space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2 text-[10px] font-mono-num uppercase text-[#9ec7d8]">
+                <span className="flex items-center gap-1">
+                  <Users className="w-3 h-3 text-[#4fd1c5]" /> Crew Stations
+                </span>
+                <button
+                  type="button"
+                  data-testid="assign-helmsman-btn"
+                  onClick={() => {
+                    if (recruitedCrew.length === 0) return;
+                    const curIdx = recruitedCrew.findIndex((c) => c.id === openSea.assignedHelmsmanId);
+                    const nextMember =
+                      curIdx === -1
+                        ? recruitedCrew[recruitedCrew.length > 1 ? 1 : 0]
+                        : curIdx + 1 < recruitedCrew.length
+                          ? recruitedCrew[curIdx + 1]
+                          : null;
+                    assignOpenSeaHelmsman(nextMember ? nextMember.id : null);
+                  }}
+                  className="text-[9.5px] px-1.5 py-0.5 rounded bg-[#132c40] hover:bg-[#1b3d59] text-[#f4c96b] border border-[#d4a24c]/35 cursor-pointer"
+                >
+                  Helm: {crewAssists.helmsmanName ? crewAssists.helmsmanName.split(' ')[0] : 'Assign'}
+                </button>
+              </div>
+              {crewAssists.stationBadges.length > 0 ? (
+                <div className="flex flex-wrap gap-1">
+                  {crewAssists.stationBadges.map((b) => (
+                    <span
+                      key={b.id}
+                      className="text-[9.5px] font-mono-num px-1.5 py-0.5 rounded bg-[#112638] text-[#d8f3f0] border border-[#4fd1c5]/30"
+                      title={`${b.crewName} (${b.station}): ${b.perk}`}
+                    >
+                      {b.station}: {b.perk}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-[10px] text-[#8fa9be]">
+                  Assign a Helmsman or recruit Sniper / Navigator crew for battle assists.
+                </div>
+              )}
+            </div>
           </div>
 
           {/* BOTTOM-CENTER: Hull Nodes, Brace Cue, Camera-Aimed Weapons & Contextual Board/Dive (Hidden during Spyglass zoom) */}
@@ -394,7 +480,7 @@ export function OpenSeaNavalHud() {
                   <Anchor className="w-4 h-4" />
                   <span>
                     {grappleCheck.allowed
-                      ? `[E] Grapple & Board ${nearestDisabled.name} (100% Plunder)`
+                      ? `[F] Grapple & Board ${nearestDisabled.name} (100% Plunder)`
                       : grappleCheck.reason}
                   </span>
                 </button>
@@ -409,7 +495,7 @@ export function OpenSeaNavalHud() {
                 >
                   <Compass className="w-4 h-4 text-[#f4c96b]" />
                   <span>
-                    [E] Dive {nearbyWreck.site.name} ({nearbyWreck.dist}m ·{' '}
+                    [F] Dive {nearbyWreck.site.name} ({nearbyWreck.dist}m ·{' '}
                     {profile.hasDivingBell ? 'Diving Bell Ready' : 'Requires Diving Bell'})
                   </span>
                 </button>
@@ -482,6 +568,18 @@ export function OpenSeaNavalHud() {
                 <span>[Click/J] {activeSectorLabel}</span>
               </button>
 
+              {/* [K] Cycle Firing Option (Bow -> Starboard -> Port -> Stern Barrels -> Mortar) */}
+              <button
+                type="button"
+                data-testid="open-sea-cycle-weapon-btn"
+                onClick={() => cycleOpenSeaWeaponOption()}
+                title="Cycle Naval Firing Option [K]: Bow Front -> Starboard -> Port -> Stern Barrels -> Mortar"
+                className="px-2.5 py-1.5 rounded text-xs font-bold bg-[#1a344c] hover:bg-[#244766] text-[#f4c96b] border border-[#d4a24c]/45 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>[K] Cycle</span>
+              </button>
+
               {/* Aim Toggle (Tightens Water Ribbon for Round/Heated vs Heavy Shot) */}
               <button
                 type="button"
@@ -512,7 +610,7 @@ export function OpenSeaNavalHud() {
               >
                 <Target className="w-3.5 h-3.5" />
                 <span>
-                  [Q] {openSea.mortarAimActive ? 'Launch Mortar' : `Mortar (${openSea.mortarAmmo})`}
+                  [M] {openSea.mortarAimActive ? 'Launch Mortar' : `Mortar (${openSea.mortarAmmo})`}
                 </span>
               </button>
 

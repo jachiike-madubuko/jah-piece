@@ -13,6 +13,9 @@ import {
   Wind,
   Flame,
   Anchor,
+  Crosshair,
+  Target,
+  X,
 } from 'lucide-react';
 import { useGameStore } from '../game/store';
 import { getActiveCombatant, getEffectiveDefense, getHeightAdvantage } from '../game/combatEngine';
@@ -33,7 +36,11 @@ export function CombatHud() {
 
   const combatSelectTarget = useGameStore((s) => s.combatSelectTarget);
   const combatToggleMoveMode = useGameStore((s) => s.combatToggleMoveMode);
-  const combatAttackTarget = useGameStore((s) => s.combatAttackTarget);
+  const combatBeginTargeting = useGameStore((s) => s.combatBeginTargeting);
+  const combatCancelTargeting = useGameStore((s) => s.combatCancelTargeting);
+  const combatConfirmTarget = useGameStore((s) => s.combatConfirmTarget);
+  const combatConfirmAoePoint = useGameStore((s) => s.combatConfirmAoePoint);
+  const combatSetAoeHoverPoint = useGameStore((s) => s.combatSetAoeHoverPoint);
   const combatDash = useGameStore((s) => s.combatDash);
   const combatUseFood = useGameStore((s) => s.combatUseFood);
   const combatTriggerDeckHazard = useGameStore((s) => s.combatTriggerDeckHazard);
@@ -77,6 +84,8 @@ export function CombatHud() {
   const activePowers = db.powers.filter((p) => active.skills.includes(p.id));
   const foodItems = db.items.filter((i) => i.category === 'food' && (inventory[i.id] ?? 0) > 0);
   const selectedTarget = combat.combatants.find((c) => c.id === combat.selectedTargetId);
+  const livingEnemies = combat.combatants.filter((c) => c.team === 'enemy' && c.hp > 0);
+  const pendingAction = combat.pendingAction ?? null;
   const heightInfo = selectedTarget ? getHeightAdvantage(active, selectedTarget) : null;
 
   return (
@@ -210,7 +219,16 @@ export function CombatHud() {
                   key={c.id}
                   type="button"
                   disabled={dead}
-                  onClick={() => c.team === 'enemy' && combatSelectTarget(c.id)}
+                  onClick={() => {
+                    if (c.team !== 'enemy') return;
+                    if (pendingAction?.kind === 'direct') {
+                      combatConfirmTarget(c.id);
+                    } else if (pendingAction?.kind === 'aoe') {
+                      combatConfirmAoePoint(c.position.x, c.position.z);
+                    } else {
+                      combatSelectTarget(c.id);
+                    }
+                  }}
                   className={`px-2.5 py-1 rounded-md text-left border transition-colors shrink-0 ${
                     dead
                       ? 'opacity-40 bg-[#101820] border-[#404b56]'
@@ -320,15 +338,111 @@ export function CombatHud() {
             </div>
           </div>
 
+          {/* Explicit D&D Targeting Prompt (Direct-Hit Enemy Selection OR AoE Area Landing Placement) */}
+          {isPartyTurn && pendingAction && (
+            <div
+              data-testid="combat-targeting-banner"
+              className="mb-2.5 rounded-md px-3 py-2 bg-[#1a2232] border border-[#f4c96b] flex flex-wrap items-center justify-between gap-2"
+            >
+              <div className="flex items-center gap-2 text-xs">
+                {pendingAction.kind === 'aoe' ? (
+                  <Target className="w-4 h-4 text-[#ff8b3d] shrink-0" />
+                ) : (
+                  <Crosshair className="w-4 h-4 text-[#ff5f52] shrink-0" />
+                )}
+                <div>
+                  <div className="font-bold text-[#fff3d6]">
+                    {pendingAction.kind === 'aoe'
+                      ? `Place ${pendingAction.label} Area (${pendingAction.aoeRadius.toFixed(1)}m Blast)`
+                      : `Select Target for ${pendingAction.label}`}
+                  </div>
+                  <div className="text-[10.5px] text-[#b4c8d8]">
+                    {pendingAction.kind === 'aoe'
+                      ? 'Click anywhere on the 3D battlefield floor to drop the AoE blast, or quick-aim on a foe:'
+                      : 'Click an enemy in the 3D arena, top ribbon, or choose a target below:'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {livingEnemies.map((enemy) => {
+                  const dist = Math.hypot(
+                    active.position.x - enemy.position.x,
+                    active.position.z - enemy.position.z,
+                  );
+                  const inReach = dist <= pendingAction.range + active.movementLeft;
+                  const enemiesCaughtIfCentered =
+                    pendingAction.kind === 'aoe'
+                      ? livingEnemies.filter(
+                          (other) =>
+                            Math.hypot(
+                              other.position.x - enemy.position.x,
+                              other.position.z - enemy.position.z,
+                            ) <=
+                            pendingAction.aoeRadius + 0.35,
+                        ).length
+                      : 1;
+                  return (
+                    <button
+                      key={enemy.id}
+                      type="button"
+                      data-testid={`combat-target-pick-${enemy.id}`}
+                      onMouseEnter={() => {
+                        if (pendingAction.kind === 'aoe') {
+                          combatSetAoeHoverPoint({ x: enemy.position.x, z: enemy.position.z });
+                        }
+                      }}
+                      onClick={() =>
+                        pendingAction.kind === 'aoe'
+                          ? combatConfirmAoePoint(enemy.position.x, enemy.position.z)
+                          : combatConfirmTarget(enemy.id)
+                      }
+                      className={`px-2.5 py-1 rounded text-[11px] font-bold font-mono-num cursor-pointer border transition-colors ${
+                        inReach
+                          ? pendingAction.kind === 'aoe'
+                            ? 'bg-[#6e2f14] hover:bg-[#8a3c1a] text-[#fff2d6] border-[#ffae42]'
+                            : 'bg-[#7d2320] hover:bg-[#9c2c28] text-[#fff2e6] border-[#f4c96b]'
+                          : 'bg-[#1a2430] text-[#8fa4b8] border-[#425569]'
+                      }`}
+                    >
+                      {enemy.name} · {dist.toFixed(1)}m
+                      {pendingAction.kind === 'aoe'
+                        ? ` (${enemiesCaughtIfCentered} hit)`
+                        : ` · AC ${getEffectiveDefense(enemy)}`}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  data-testid="combat-cancel-target-btn"
+                  onClick={() => combatCancelTargeting()}
+                  className="px-2 py-1 rounded text-[11px] font-semibold bg-[#132130] hover:bg-[#1e3247] text-[#c7d8e6] border border-[#d4a24c]/35 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Action Buttons Row */}
           {isPartyTurn ? (
             <div className="flex flex-wrap items-center gap-1.5">
-              {/* Primary Weapon Attack */}
+              {/* Primary Weapon Attack (Direct-Hit -> enters Target Selection) */}
               <button
                 type="button"
-                disabled={!active.actionAvailable || !selectedTarget}
-                onClick={() => combatAttackTarget(undefined)}
-                className="px-3 py-2 rounded-md text-xs font-bold flex items-center gap-1.5 cursor-pointer bg-[#c84236] hover:bg-[#dc5144] disabled:opacity-40 text-[#fff6e5] border border-[#f2cf72]"
+                data-testid="combat-weapon-attack-btn"
+                disabled={!active.actionAvailable || livingEnemies.length === 0}
+                onClick={() =>
+                  pendingAction && pendingAction.powerId === null
+                    ? combatCancelTargeting()
+                    : combatBeginTargeting(undefined)
+                }
+                className={`px-3 py-2 rounded-md text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40 text-[#fff6e5] border ${
+                  pendingAction && pendingAction.powerId === null
+                    ? 'bg-[#e35a4b] border-[#ffffff] ring-1 ring-[#f4c96b]'
+                    : 'bg-[#c84236] hover:bg-[#dc5144] border-[#f2cf72]'
+                }`}
               >
                 <Swords className="w-3.5 h-3.5" />
                 <span>
@@ -337,9 +451,11 @@ export function CombatHud() {
                 </span>
               </button>
 
-              {/* Powers (Fruit, Willpower, Weapon Technique, Crew Combo) */}
+              {/* Powers (Direct-Hit enters Target Selection; AoE enters Ground Placement; Buff/Heal applies immediately) */}
               {activePowers.map((pwr) => {
                 const isBonus = pwr.actionType === 'bonus';
+                const isAoe = Boolean(pwr.aoeRadius && pwr.aoeRadius > 0);
+                const isPendingThis = pendingAction?.powerId === pwr.id;
                 const canUse =
                   (isBonus ? active.bonusAvailable : active.actionAvailable) &&
                   active.stamina >= pwr.staminaCost;
@@ -347,17 +463,31 @@ export function CombatHud() {
                   <button
                     key={pwr.id}
                     type="button"
+                    data-testid={`combat-power-${pwr.id}`}
                     disabled={!canUse}
-                    onClick={() => combatAttackTarget(pwr.id)}
+                    onClick={() =>
+                      isPendingThis ? combatCancelTargeting() : combatBeginTargeting(pwr.id)
+                    }
                     title={pwr.description}
                     className={`px-2.5 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-40 border ${
-                      isBonus
-                        ? 'bg-[#4f3918] hover:bg-[#694d21] border-[#e7be5d]/60 text-[#ffebc2]'
-                        : 'bg-[#193b52] hover:bg-[#23506e] border-[#4fd1c5]/50 text-[#e1f9ff]'
+                      isPendingThis
+                        ? 'bg-[#7d3816] border-[#ffd166] text-[#fff6e5] ring-1 ring-[#ffd166]'
+                        : isBonus
+                          ? 'bg-[#4f3918] hover:bg-[#694d21] border-[#e7be5d]/60 text-[#ffebc2]'
+                          : 'bg-[#193b52] hover:bg-[#23506e] border-[#4fd1c5]/50 text-[#e1f9ff]'
                     }`}
                   >
-                    <Sparkles className="w-3.5 h-3.5" />
+                    {isAoe ? (
+                      <Target className="w-3.5 h-3.5 text-[#ffae42]" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
                     <span>{pwr.name}</span>
+                    {isAoe && (
+                      <span className="text-[9.5px] font-mono-num px-1 py-0.2 rounded bg-[#5c250e] text-[#ffd166]">
+                        AoE {pwr.aoeRadius}m
+                      </span>
+                    )}
                     <span className="text-[10px] font-mono-num opacity-80">({pwr.staminaCost} STA)</span>
                   </button>
                 );

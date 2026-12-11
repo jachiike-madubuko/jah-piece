@@ -19,6 +19,7 @@ import {
   clampPointToShipDeck,
   createCombatState,
   cutEnemyMastFlag,
+  executeAoeCombatAction,
   executeCombatAction,
   executeCombatDash,
   firePreBoardingSwivel,
@@ -133,16 +134,22 @@ import {
   computeShipyardNavalProfile,
 } from './harbourmasterTechTree';
 import {
+  CAMPAIGN_PATROL_INTERCEPT_COOLDOWN_SEC,
+  CAMPAIGN_POST_BATTLE_GRACE_SEC,
   OpenSeaNavalState,
   PostBoardingResolution,
   SailGear,
   WaveSeaRegime,
   WeaponSector,
+  applyNavalFiringOption,
   applyWantedHeatForAction,
   buildPostBoardingSettlement,
+  computeCrewNavalAssists,
   createInitialOpenSeaNavalState,
   createOpenSeaEnemyVessel,
+  cycleNavalFiringOption,
   firePlayerDirectionalWeapon,
+  getActiveNavalFiringOption,
   getHarbourmasterBribeCost,
   stepOpenSeaNavalSimulation,
   stepSailGear,
@@ -452,6 +459,11 @@ export interface GameStoreState {
   combatToggleMoveMode: () => void;
   combatMoveTo: (x: number, z: number) => void;
   combatAttackTarget: (powerId?: string) => void;
+  combatBeginTargeting: (powerId?: string) => void;
+  combatCancelTargeting: () => void;
+  combatConfirmTarget: (targetId: string) => void;
+  combatConfirmAoePoint: (x: number, z: number) => void;
+  combatSetAoeHoverPoint: (pt: { x: number; z: number } | null) => void;
   combatDash: () => void;
   combatUseFood: (foodItemId: string) => void;
   combatTriggerDeckHazard: (hazardId: string) => void;
@@ -485,13 +497,16 @@ export interface GameStoreState {
   toggleOpenSeaSpyglass: () => void;
   setOpenSeaSpyglassTarget: (vesselId: string | null) => void;
   toggleOpenSeaBowDoubleShot: () => void;
-  setOpenSeaActiveSector: (sector: WeaponSector) => void;
+  setOpenSeaActiveSector: (sector: WeaponSector, releaseManualLock?: boolean) => void;
+  cycleOpenSeaWeaponOption: () => void;
+  assignOpenSeaHelmsman: (crewId: string | null) => void;
+  setOpenSeaCurrentTelemetry: (currentName: string | null, bonusKnots: number) => void;
   selectOpenSeaVessel: (vesselId: string | null) => void;
   fireOpenSeaWeapon: (
     explicitWeapon?: 'sector' | 'mortar' | 'swivel' | 'fire-barrels' | 'chain-shot' | 'heavy-shot' | 'round-shot',
   ) => void;
   stepOpenSeaNaval: (dt: number, weatherFactor: number) => void;
-  spawnNearbyOpenSeaSquadron: (opts?: { kind?: 'patrol' | 'convoy' | 'legendary' }) => void;
+  spawnNearbyOpenSeaSquadron: (opts?: { kind?: 'patrol' | 'convoy' | 'legendary'; maxShips?: number }) => void;
   boardOpenSeaVessel: (vesselId?: string) => boolean;
   resolvePostBoardingSettlement: (choice: PostBoardingResolution) => void;
   diveShipwreckSite: (siteId: string) => boolean;
@@ -2632,7 +2647,18 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set((s) => (s.combat ? { combat: { ...s.combat, selectedPowerId: powerId, moveMode: false } } : {})),
 
   combatToggleMoveMode: () =>
-    set((s) => (s.combat ? { combat: { ...s.combat, moveMode: !s.combat.moveMode } } : {})),
+    set((s) =>
+      s.combat
+        ? {
+            combat: {
+              ...s.combat,
+              moveMode: !s.combat.moveMode,
+              pendingAction: null,
+              aoeHoverPoint: null,
+            },
+          }
+        : {},
+    ),
 
   combatMoveTo: (x, z) => {
     const state = get();
@@ -2644,8 +2670,138 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         ? clampPointToShipDeck(wx, wz, deckCenter).y
         : getWorldTerrainHeight(state.db.islands, wx, wz).height,
     );
-    set({ combat: next });
+    set({ combat: { ...next, pendingAction: null, aoeHoverPoint: null } });
     soundFx.playJump();
+  },
+
+  combatBeginTargeting: (powerId) => {
+    const state = get();
+    if (!state.combat || state.combat.outcome !== 'ongoing') return;
+    const actor = getActiveCombatant(state.combat);
+    if (!actor || actor.team !== 'party' || actor.hp <= 0) return;
+
+    const power = powerId ? state.db.powers.find((p) => p.id === powerId) : undefined;
+    const weapon = actor.weaponId ? state.db.weapons.find((w) => w.id === actor.weaponId) : undefined;
+
+    // Self-buffs and heals resolve immediately without forcing target/ground aim
+    if (power && (power.healAmount || power.damageDice === '0d0')) {
+      get().combatAttackTarget(powerId);
+      return;
+    }
+
+    const isAoe = Boolean(power && power.aoeRadius && power.aoeRadius > 0);
+    const label = power ? power.name : weapon?.name ?? 'Weapon Strike';
+    const range = power ? power.range : weapon?.range ?? actor.attackRange;
+    const aoeRadius = power?.aoeRadius ?? 0;
+
+    // Default initial AoE hover onto currently selected or first living enemy so preview ring appears immediately
+    const defaultEnemy =
+      state.combat.combatants.find((c) => c.id === state.combat!.selectedTargetId && c.hp > 0) ??
+      state.combat.combatants.find((c) => c.team === 'enemy' && c.hp > 0);
+
+    set({
+      combat: {
+        ...state.combat,
+        moveMode: false,
+        selectedPowerId: powerId ?? null,
+        pendingAction: {
+          kind: isAoe ? 'aoe' : 'direct',
+          powerId: powerId ?? null,
+          label,
+          range,
+          aoeRadius,
+        },
+        aoeHoverPoint:
+          isAoe && defaultEnemy
+            ? { x: defaultEnemy.position.x, z: defaultEnemy.position.z }
+            : null,
+      },
+    });
+  },
+
+  combatCancelTargeting: () =>
+    set((s) =>
+      s.combat
+        ? {
+            combat: {
+              ...s.combat,
+              pendingAction: null,
+              aoeHoverPoint: null,
+              selectedPowerId: null,
+            },
+          }
+        : {},
+    ),
+
+  combatSetAoeHoverPoint: (pt) =>
+    set((s) => (s.combat ? { combat: { ...s.combat, aoeHoverPoint: pt } } : {})),
+
+  combatConfirmTarget: (targetId) => {
+    const state = get();
+    if (!state.combat) return;
+    const pending = state.combat.pendingAction;
+    if (!pending || pending.kind !== 'direct') {
+      get().combatSelectTarget(targetId);
+      return;
+    }
+    const encounter: EncounterData =
+      state.db.encounters.find((e) => e.id === state.combat!.encounterId) ?? {
+        id: state.combat.encounterId,
+        name: state.combat.encounterName,
+        islandId: state.combat.islandId,
+        description: 'Ship deck boarding action',
+        enemyIds: [],
+        victoryReputationGain: 8,
+        bountyReward: 350000,
+      };
+    const actor = getActiveCombatant(state.combat);
+    const power = pending.powerId
+      ? state.db.powers.find((p) => p.id === pending.powerId)
+      : undefined;
+    const weapon = actor.weaponId ? state.db.weapons.find((w) => w.id === actor.weaponId) : undefined;
+
+    const next = executeCombatAction({
+      state: { ...state.combat, selectedTargetId: targetId },
+      encounter,
+      targetId,
+      weapon,
+      power,
+    });
+    soundFx.playDiceRoll();
+    soundFx.playSlash();
+    simWorld.cameraShake = 0.35;
+    set({ combat: { ...next, pendingAction: null, aoeHoverPoint: null } });
+  },
+
+  combatConfirmAoePoint: (x, z) => {
+    const state = get();
+    if (!state.combat) return;
+    const pending = state.combat.pendingAction;
+    if (!pending || pending.kind !== 'aoe' || !pending.powerId) return;
+    const power = state.db.powers.find((p) => p.id === pending.powerId);
+    if (!power) return;
+
+    const encounter: EncounterData =
+      state.db.encounters.find((e) => e.id === state.combat!.encounterId) ?? {
+        id: state.combat.encounterId,
+        name: state.combat.encounterName,
+        islandId: state.combat.islandId,
+        description: 'Ship deck boarding action',
+        enemyIds: [],
+        victoryReputationGain: 8,
+        bountyReward: 350000,
+      };
+
+    const next = executeAoeCombatAction({
+      state: state.combat,
+      encounter,
+      targetPoint: { x, z },
+      power,
+    });
+    soundFx.playDiceRoll();
+    soundFx.playSlash();
+    simWorld.cameraShake = 0.45;
+    set({ combat: next });
   },
 
   combatAttackTarget: (powerId) => {
@@ -2685,13 +2841,19 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     soundFx.playDiceRoll();
     soundFx.playSlash();
     simWorld.cameraShake = 0.35;
-    set({ combat: next });
+    set({ combat: { ...next, pendingAction: null, aoeHoverPoint: null } });
   },
 
   combatDash: () => {
     const state = get();
     if (!state.combat) return;
-    set({ combat: executeCombatDash(state.combat) });
+    set({
+      combat: {
+        ...executeCombatDash(state.combat),
+        pendingAction: null,
+        aoeHoverPoint: null,
+      },
+    });
     soundFx.playJump();
   },
 
@@ -4826,13 +4988,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   toggleOpenSeaMortarAim: () => {
-    set((s) => ({
-      openSeaNaval: {
-        ...s.openSeaNaval,
-        mortarAimActive: !s.openSeaNaval.mortarAimActive,
-        spyglassActive: false,
-      },
-    }));
+    set((s) => {
+      const nextMortar = !s.openSeaNaval.mortarAimActive;
+      return {
+        openSeaNaval: {
+          ...s.openSeaNaval,
+          mortarAimActive: nextMortar,
+          manualWeaponLock: nextMortar ? true : s.openSeaNaval.manualWeaponLock,
+          spyglassActive: false,
+        },
+      };
+    });
   },
 
   setOpenSeaMortarOffset: (x, z) => {
@@ -4880,9 +5046,52 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }));
   },
 
-  setOpenSeaActiveSector: (sector) => {
-    if (get().openSeaNaval.activeSector === sector) return;
-    set((s) => ({ openSeaNaval: { ...s.openSeaNaval, activeSector: sector } }));
+  setOpenSeaActiveSector: (sector, releaseManualLock = false) => {
+    const cur = get().openSeaNaval;
+    if (cur.activeSector === sector && (!releaseManualLock || !cur.manualWeaponLock)) return;
+    set((s) => ({
+      openSeaNaval: {
+        ...s.openSeaNaval,
+        activeSector: sector,
+        manualWeaponLock: releaseManualLock ? false : s.openSeaNaval.manualWeaponLock,
+      },
+    }));
+  },
+
+  cycleOpenSeaWeaponOption: () => {
+    const state = get();
+    if (state.phase !== 'playing' || !state.isSailing) return;
+    const currentOpt = getActiveNavalFiringOption(state.openSeaNaval);
+    const nextOpt = cycleNavalFiringOption(currentOpt);
+    const nextState = applyNavalFiringOption(state.openSeaNaval, nextOpt);
+    soundFx.playJump();
+    set({ openSeaNaval: nextState });
+  },
+
+  assignOpenSeaHelmsman: (crewId) => {
+    const state = get();
+    const member = crewId ? state.db.crew.find((c) => c.id === crewId && c.recruited) : null;
+    set((s) => ({
+      openSeaNaval: {
+        ...s.openSeaNaval,
+        assignedHelmsmanId: member?.id ?? null,
+      },
+    }));
+    if (member) {
+      state.pushToast(`${member.name} took the Helmsman wheel (+32% rudder agility & tighter pivots)!`, 'teal');
+    }
+  },
+
+  setOpenSeaCurrentTelemetry: (currentName, bonusKnots) => {
+    const cur = get().openSeaNaval;
+    if (cur.activeCurrentName === currentName && cur.activeCurrentBonusKnots === bonusKnots) return;
+    set((s) => ({
+      openSeaNaval: {
+        ...s.openSeaNaval,
+        activeCurrentName: currentName,
+        activeCurrentBonusKnots: bonusKnots,
+      },
+    }));
   },
 
   selectOpenSeaVessel: (vesselId) => {
@@ -4897,10 +5106,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       installedUpgrades: state.ship.upgradesInstalled,
       crewBonuses: bonuses,
     });
+    const crewAssists = computeCrewNavalAssists(
+      state.db.crew,
+      state.openSeaNaval.assignedHelmsmanId,
+    );
     const res = firePlayerDirectionalWeapon({
       state: state.openSeaNaval,
       playerBody: simWorld.shipHydro,
       profile,
+      crewAssists,
       explicitWeapon,
     });
     if (res.firedKind) {
@@ -4920,10 +5134,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       installedUpgrades: state.ship.upgradesInstalled,
       crewBonuses: bonuses,
     });
+    const crewAssists = computeCrewNavalAssists(
+      state.db.crew,
+      state.openSeaNaval.assignedHelmsmanId,
+    );
     const stepRes = stepOpenSeaNavalSimulation({
       state: state.openSeaNaval,
       playerBody: simWorld.shipHydro,
       profile,
+      crewAssists,
       wave: {
         elapsedSec: simWorld.elapsedTime,
         waveFreqRad: 1.15 * Math.sqrt(weatherFactor),
@@ -4954,9 +5173,35 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       soundFx.playGather();
     }
 
+    if (Math.abs(stepRes.playerPushX) > 0.001 || Math.abs(stepRes.playerPushZ) > 0.001) {
+      const pushedX = Math.max(-255, Math.min(255, simWorld.shipHydro.x + stepRes.playerPushX));
+      const pushedZ = Math.max(-285, Math.min(135, simWorld.shipHydro.z + stepRes.playerPushZ));
+      const terrainAtPush = getWorldTerrainHeight(state.db.islands, pushedX, pushedZ).height;
+      if (terrainAtPush < 0.25) {
+        simWorld.shipHydro.x = pushedX;
+        simWorld.shipHydro.z = pushedZ;
+        simWorld.shipPos.x = pushedX;
+        simWorld.shipPos.z = pushedZ;
+        simWorld.playerPos.x = pushedX;
+        simWorld.playerPos.z = pushedZ;
+      }
+      simWorld.shipHydro.surgeSpeed *= stepRes.playerSpeedFactor;
+      simWorld.shipHydro.rollVel = Math.max(
+        -1.8,
+        Math.min(1.8, simWorld.shipHydro.rollVel + stepRes.playerRollImpulse * 4.2),
+      );
+    }
+
     if (stepRes.rammedVesselName) {
       soundFx.playSlash();
-      simWorld.cameraShake = 0.65;
+      soundFx.playCannon();
+      simWorld.cameraShake = stepRes.wasBroadsideRam ? 0.85 : 0.72;
+      if (stepRes.wasBroadsideRam) {
+        state.pushToast(`BROADSIDE T-BONE RAM (+55% flank breach) on ${stepRes.rammedVesselName}!`, 'gold');
+      }
+    } else if (stepRes.clashedVesselName) {
+      soundFx.playSlash();
+      simWorld.cameraShake = Math.max(simWorld.cameraShake, 0.48);
     }
 
     // Auto-step down from Travel-Sail when entering combat or squall
@@ -5018,7 +5263,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const rightZ = fwdX;
 
     const kind = opts?.kind ?? 'patrol';
-    const spawned =
+    const rawSpawned =
       kind === 'legendary'
         ? [
             createOpenSeaEnemyVessel({
@@ -5059,6 +5304,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
                 yaw: pyaw - Math.PI * 0.65,
               }),
             ];
+    const spawned = opts?.maxShips ? rawSpawned.slice(0, Math.max(1, opts.maxShips)) : rawSpawned;
 
     soundFx.playAlarmBell();
     set({
@@ -5248,6 +5494,19 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       }
     }
 
+    // Grant generous campaign breathing room after capturing a ship so waves never feel endless
+    simWorld.patrolInterceptCooldown = Math.max(
+      simWorld.patrolInterceptCooldown,
+      CAMPAIGN_PATROL_INTERCEPT_COOLDOWN_SEC,
+    );
+    const calmedWanted =
+      nextWanted.tier > 0
+        ? {
+            ...nextWanted,
+            hunterSpawnTimer: Math.max(nextWanted.hunterSpawnTimer, CAMPAIGN_POST_BATTLE_GRACE_SEC),
+          }
+        : nextWanted;
+
     soundFx.playVictory();
     set({
       gold: state.gold + totalGold,
@@ -5257,7 +5516,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       openSeaNaval: {
         ...state.openSeaNaval,
         fleet: nextFleet,
-        wanted: nextWanted,
+        wanted: calmedWanted,
         pendingSettlement: null,
         log: [
           ...state.openSeaNaval.log,

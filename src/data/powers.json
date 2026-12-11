@@ -5,11 +5,12 @@
     "category": "fruit",
     "actionType": "action",
     "range": 6.5,
+    "aoeRadius": 3.6,
     "staminaCost": 18,
     "damageDice": "2d6+4",
     "scalingStat": "powerMastery",
     "statusEffect": "stunned",
-    "description": "Unleash a compressed burst of cyclonic wind that batters foes at mid-range and can stun."
+    "description": "Unleash a compressed cyclonic blast (3.6m AoE) that batters all foes in the zone and can stun."
   },
   {
     "id": "pwr-squall-bolt",
@@ -17,11 +18,12 @@
     "category": "fruit",
     "actionType": "action",
     "range": 8.5,
+    "aoeRadius": 3.4,
     "staminaCost": 20,
     "damageDice": "2d6+3",
     "scalingStat": "powerMastery",
     "statusEffect": "stunned",
-    "description": "Call a crackling barometric lance from above, bypassing low cover."
+    "description": "Call down a barometric lightning burst (3.4m AoE), bypassing low cover across a cluster."
   },
   {
     "id": "pwr-iron-will",
@@ -88,11 +90,12 @@
     "category": "weapon-technique",
     "actionType": "action",
     "range": 3.6,
+    "aoeRadius": 3.0,
     "staminaCost": 20,
     "damageDice": "2d8+5",
     "scalingStat": "strength",
     "statusEffect": "stunned",
-    "description": "Crushing shipwright blow capable of staggering heavily armored officers."
+    "description": "Crushing shipwright shockwave (3.0m AoE) capable of staggering armored officers."
   },
   {
     "id": "pwr-galley-tonic",
@@ -125,10 +128,11 @@
     "category": "crew-combo",
     "actionType": "action",
     "range": 7.5,
+    "aoeRadius": 4.2,
     "staminaCost": 26,
     "damageDice": "3d6+5",
     "scalingStat": "powerMastery",
     "statusEffect": "burning",
-    "description": "Coordinated Captain + Crew strike combining gale force and steel for devastating impact."
+    "description": "Coordinated Captain + Crew barrage (4.2m AoE) combining gale force and steel across an area."
   }
 ]
