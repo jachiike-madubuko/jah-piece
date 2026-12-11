@@ -5,7 +5,7 @@
 
 export type MovementMode = 'walk' | 'run' | 'jump' | 'climb' | 'glide' | 'swim' | 'sail';
 
-export type CompanionBehavior = 'roam' | 'gather' | 'combat' | 'deck' | 'ko';
+export type CompanionBehavior = 'roam' | 'gather' | 'combat' | 'deck' | 'ko' | 'split_mission' | 'returning';
 
 export interface CompanionSimState {
   crewId: string;
@@ -55,6 +55,17 @@ export interface SimWorldState {
   maxStaminaLive: number;
   elapsedTime: number;
 
+  // Visible Crimson Wake / Saga II Rival Flagship patrolling the sea lanes
+  rivalPos: { x: number; y: number; z: number };
+  rivalYaw: number;
+  rivalPhase: number;
+
+  // Story proximity auto-trigger hysteresis (prevents modal re-open loop when dismissed)
+  lastAutoTriggeredBeatId: string | null;
+  dismissedBeatAnchorId: string | null;
+  autoTriggerCooldown: number;
+  seaGatePushToastCooldown: number;
+
   // High-speed DBZ dodge dash state
   dodgeDashTimer: number;
   dodgeDirX: number;
@@ -67,8 +78,8 @@ export interface SimWorldState {
 
 export function createInitialSimState(): SimWorldState {
   return {
-    // Spawn on Windward Cay clear landing zone facing inland toward the tall Lighthouse landmark
-    playerPos: { x: 0, y: 1.2, z: 22 },
+    // Spawn on enlarged Windward Cay landing zone facing inland toward the Spring/Autumn divide & Beacon
+    playerPos: { x: 0, y: 1.35, z: 38 },
     playerVel: { x: 0, y: 0, z: 0 },
     playerYaw: Math.PI, // facing -Z (north toward Windward Beacon Lighthouse)
     playerMode: 'walk',
@@ -77,8 +88,8 @@ export function createInitialSimState(): SimWorldState {
     jumpBufferTimer: 0,
     walkDistance: 0,
 
-    // Ship moored cleanly on the starboard side of Windward Cay timber dock
-    shipPos: { x: 7.2, y: 0.25, z: 34.5 },
+    // Ship moored cleanly on the starboard side of enlarged Windward Cay timber dock
+    shipPos: { x: 8.2, y: 0.25, z: 56.5 },
     shipYaw: -0.35,
     shipSpeed: 0,
     shipPitch: 0,
@@ -86,10 +97,20 @@ export function createInitialSimState(): SimWorldState {
     sailOpen: false,
 
     // Navy Patrol Cutter cruising east-northeast sea lane between Windward Cay and Saltspire Outpost
-    patrolPos: { x: 56, y: 0.25, z: -26 },
+    patrolPos: { x: 96, y: 0.25, z: -48 },
     patrolYaw: 0.8,
     patrolPhase: 0,
     patrolChasing: false,
+
+    // Crimson Wake Rival Flagship prowling central-north sea lane
+    rivalPos: { x: -46, y: 0.25, z: -185 },
+    rivalYaw: 0.45,
+    rivalPhase: 1.2,
+
+    lastAutoTriggeredBeatId: null,
+    dismissedBeatAnchorId: null,
+    autoTriggerCooldown: 0,
+    seaGatePushToastCooldown: 0,
 
     cameraYaw: 0,
     cameraPitch: 0.28,

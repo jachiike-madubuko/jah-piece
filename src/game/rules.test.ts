@@ -4,9 +4,29 @@ import { createSeedDatabase, exportGameDatabaseJson, importGameDatabaseJson } fr
 import {
   generateIslandPropPlacements,
   getIslandLandingWorldPos,
+  getIslandSeasonAt,
+  getIslandZoneAt,
   getWorldTerrainHeight,
   getWaveHeight,
 } from './worldMath';
+import {
+  applyGeminiAgentUpdate,
+  computeBreakoffDesire,
+  createInitialCrewAutonomyMap,
+  evaluateAutonomousBreakoff,
+  issueCaptainOrder,
+  stepAutonomousCrewMissions,
+} from './crewAutonomy';
+import {
+  applyBoardingDefeatToNaval,
+  applyBoardingVictoryToNaval,
+  canBoardEnemyShip,
+  computePlayerNavalStats,
+  createNavalBattleState,
+  firePlayerBroadside,
+  stepNavalBattleSim,
+  usePlayerHullRepair,
+} from './navalEngine';
 import {
   advanceCombatTurn,
   createCombatState,
@@ -22,8 +42,11 @@ import { simWorld } from './simState';
 import {
   computeDesiredCameraYaw,
   computeDodgeProfile,
+  createBossTestFightState,
   createOpenWorldFightState,
+  getAbilityCooldownDuration,
   getFighterAttackSlots,
+  isPositionInsideBossTelegraph,
   normalizeAngle,
   resolveOpenWorldAllyAction,
   resolveOpenWorldEnemyAttack,
@@ -41,6 +64,30 @@ import {
   handleCombatStoryWriteback,
   validateStoryReferences,
 } from './storyEngine';
+import {
+  computeActiveStoryWaypoint,
+  createSaga2PreviewIsland,
+  getBeatWorldAnchor,
+  getCardinalDirection,
+  getPoneglyphWorldPlacements,
+  getSeaGateWorldBarriers,
+  isIslandFeastActive,
+  SAGA2_PREVIEW_ISLAND_ID,
+} from './variations';
+import {
+  applyEscapeArenaOutcome,
+  createEscapeState,
+  enterEscapeArenaBattle,
+  evaluateBranchAffinity,
+  evaluateEscapeTrigger,
+  projectChoiceOnChart,
+  regroupEscapeCrew,
+  resolveEscapeAction,
+  setEscapeBranchRole,
+  splitEscapeCrew,
+  tickEscapeClock,
+  WRONG_PATHS_VICE_ADMIRAL_THRESHOLD,
+} from './escapeEngine';
 
 test('seed database loads 5 islands, 5 factions, 8 crew roles, and passes JSON export/import round-trip', () => {
   const db = createSeedDatabase();
@@ -601,3 +648,762 @@ test('Rival crew rivalry memory persists wins/losses and store completes campaig
   assert.equal(useGameStore.getState().story.beatStates['beat-wc-land'].status, 'completed');
   assert.equal(useGameStore.getState().story.beatStates['beat-wc-meet-wound'].status, 'available');
 });
+
+test('v3 Combat Feel Presets scale dodge charges, recharge times, and ability cooldowns across balanced/anime_brawl/heavy_tactical', () => {
+  const balanced = computeDodgeProfile(14, 'balanced');
+  const anime = computeDodgeProfile(14, 'anime_brawl');
+  const tactical = computeDodgeProfile(14, 'heavy_tactical');
+
+  assert.ok(anime.maxCharges > balanced.maxCharges, 'Anime brawl preset should grant extra dodge charges');
+  assert.ok(anime.cooldownSeconds < balanced.cooldownSeconds, 'Anime brawl preset should reduce dodge recharge time');
+  assert.ok(tactical.cooldownSeconds > balanced.cooldownSeconds, 'Heavy tactical preset should lengthen dodge cooldown');
+  assert.ok(tactical.maxCharges <= balanced.maxCharges, 'Heavy tactical preset should tighten dodge economy');
+
+  const db = createSeedDatabase();
+  const power = db.powers.find((p) => p.category === 'fruit')!;
+  const cdBal = getAbilityCooldownDuration(power, undefined, 'balanced');
+  const cdAnime = getAbilityCooldownDuration(power, undefined, 'anime_brawl');
+  const cdTact = getAbilityCooldownDuration(power, undefined, 'heavy_tactical');
+  assert.ok(cdAnime < cdBal && cdBal < cdTact, 'Ability cooldowns must scale Anime < Balanced < Tactical');
+});
+
+test('v3 Boss archetypes stage multi-phase fights and accurately evaluate ring, cone, and wave telegraph hit zones', () => {
+  const db = createSeedDatabase();
+  const captain = db.crew[0];
+
+  const ringFight = createBossTestFightState({
+    archetypeId: 'vane_titan',
+    telegraphStyle: 'ring',
+    feelPreset: 'balanced',
+    activeFighter: captain,
+    islandId: 'windward-cay',
+    centerPos: { x: 0, y: 1, z: 0 },
+    facingYaw: 0,
+    getGroundHeight: () => 1,
+  });
+  const boss = ringFight.enemies[0];
+  assert.equal(boss.isBoss, true);
+  assert.equal(boss.bossArchetype, 'vane_titan');
+  assert.equal(boss.bossPhase, 1);
+
+  // Ring: inside radius hits, outside misses
+  assert.equal(isPositionInsideBossTelegraph(boss, { x: boss.x + 2, z: boss.z }), true);
+  assert.equal(isPositionInsideBossTelegraph(boss, { x: boss.x + 12, z: boss.z }), false);
+
+  // Cone facing +Z (angle 0): in front hits, directly behind misses
+  const coneBoss = {
+    ...boss,
+    telegraphStyle: 'cone' as const,
+    telegraphOriginX: 0,
+    telegraphOriginZ: 0,
+    telegraphAngle: 0,
+    telegraphRadius: 6,
+  };
+  assert.equal(isPositionInsideBossTelegraph(coneBoss, { x: 0, z: 4 }), true, 'Target directly inside cone front should hit');
+  assert.equal(isPositionInsideBossTelegraph(coneBoss, { x: 0, z: -4 }), false, 'Target behind cone should be safe');
+
+  // Wave + Phase 2 expansion: slightly beyond Phase 1 radius is safe in P1, hits in P2
+  const waveBossP1 = {
+    ...boss,
+    bossPhase: 1 as const,
+    telegraphStyle: 'wave' as const,
+    telegraphOriginX: 0,
+    telegraphOriginZ: 0,
+    telegraphRadius: 5,
+  };
+  const waveBossP2 = { ...waveBossP1, bossPhase: 2 as const };
+  assert.equal(isPositionInsideBossTelegraph(waveBossP1, { x: 5.5, z: 0 }), false);
+  assert.equal(isPositionInsideBossTelegraph(waveBossP2, { x: 5.5, z: 0 }), true);
+});
+
+test('v3 Saga II preview islands, 3D story anchors, Poneglyph placements, Sea-Gate barriers, and compass waypoints resolve deterministically', () => {
+  const db = createSeedDatabase();
+  const story = createInitialStorySaveState(db);
+
+  // Saga II Preview biomes generate 3 distinct themed 6th islands
+  const volcanic = createSaga2PreviewIsland('volcanic_spire');
+  const glacial = createSaga2PreviewIsland('glacial_atoll');
+  const abyssal = createSaga2PreviewIsland('abyssal_reef');
+  assert.equal(volcanic.id, SAGA2_PREVIEW_ISLAND_ID);
+  assert.notEqual(volcanic.name, glacial.name);
+  assert.notEqual(glacial.palette.accent, abyssal.palette.accent);
+
+  // Cardinal bearings in Three.js world space (-Z = North, +X = East, +Z = South, -X = West)
+  assert.equal(getCardinalDirection(0, -10), 'N');
+  assert.equal(getCardinalDirection(10, 0), 'E');
+  assert.equal(getCardinalDirection(0, 10), 'S');
+  assert.equal(getCardinalDirection(-10, 0), 'W');
+
+  // Active story beat anchor & compass waypoint
+  const firstBeat = db.story!.beats[0];
+  const anchor = getBeatWorldAnchor(db, firstBeat);
+  assert.ok(anchor !== null);
+  assert.equal(anchor!.islandId, firstBeat.locationIslandId);
+
+  const waypoint = computeActiveStoryWaypoint(db, story, { x: 0, z: 0 });
+  assert.ok(waypoint !== null);
+  assert.equal(waypoint!.beatId, 'beat-wc-land');
+  assert.ok(waypoint!.distanceMeters >= 0);
+
+  // Poneglyph placements & locked Sea-Gate barriers
+  const poneglyphs = getPoneglyphWorldPlacements(db, story);
+  assert.equal(poneglyphs.length, db.story!.poneglyphClues.length);
+  const barriers = getSeaGateWorldBarriers(db, story);
+  assert.ok(barriers.length >= 2, 'Should place physical Iron Sea-Gate barriers on gated straits');
+  assert.ok(barriers.some((b) => !b.unlocked), 'Initial voyage should have locked sea-gate barriers');
+
+  // Island feast state is false before resolution and true once resolved
+  assert.equal(isIslandFeastActive(db, story, 'windward-cay'), false);
+  const resolvedStory = {
+    ...story,
+    islandStoryStates: {
+      ...story.islandStoryStates,
+      'windward-cay': { ...story.islandStoryStates['windward-cay'], status: 'resolved' as const },
+    },
+  };
+  assert.equal(isIslandFeastActive(db, resolvedStory, 'windward-cay'), true);
+});
+
+test('Escape the Island triggers on non-allied departure, Navy in sight, or post-boss pursuit, and skips allied clear harbors', () => {
+  const db = createSeedDatabase();
+  const neutralIsland = db.islands.find((i) => i.id === 'windward-cay')!; // neutral
+  const alliedIsland = db.islands.find((i) => i.id === 'coralhaven-atoll')!; // allied
+
+  const neutralDepart = evaluateEscapeTrigger({
+    island: neutralIsland,
+    playerPos: { x: 0, z: 0 },
+    patrolPos: { x: 240, z: 240 },
+    patrolChasing: false,
+  });
+  assert.equal(neutralDepart.shouldTrigger, true);
+  assert.equal(neutralDepart.reason, 'non-allied-departure');
+
+  const alliedClear = evaluateEscapeTrigger({
+    island: alliedIsland,
+    playerPos: { x: 0, z: 0 },
+    patrolPos: { x: 240, z: 240 },
+    patrolChasing: false,
+  });
+  assert.equal(alliedClear.shouldTrigger, false);
+  assert.equal(alliedClear.reason, null);
+
+  const alliedNavyNear = evaluateEscapeTrigger({
+    island: alliedIsland,
+    playerPos: { x: 0, z: 0 },
+    patrolPos: { x: 40, z: 0 },
+    patrolChasing: false,
+  });
+  assert.equal(alliedNavyNear.shouldTrigger, true);
+  assert.equal(alliedNavyNear.reason, 'navy-in-sight');
+
+  const postBoss = evaluateEscapeTrigger({
+    island: neutralIsland,
+    playerPos: { x: 0, z: 0 },
+    patrolPos: { x: 240, z: 240 },
+    patrolChasing: false,
+    afterBossVictory: true,
+  });
+  assert.equal(postBoss.shouldTrigger, true);
+  assert.equal(postBoss.reason, 'post-boss-pursuit');
+});
+
+test('Escape the Island handles d20 rolls, Marine intercept pass/fail Arena, 3 Wrong Paths -> Vice Admiral ambush, Crew Splitting, and timeout', () => {
+  const db = createSeedDatabase();
+  const island = db.islands.find((i) => i.id === 'saltspire-outpost')!;
+  const recruited = db.crew.filter((c) => c.recruited);
+
+  // 1. Marine intercept success buys time; failure triggers Marine Squad 3D Arena
+  let st = createEscapeState({
+    island,
+    recruitedCrew: recruited,
+    triggerReason: 'post-boss-pursuit',
+    triggerHeadline: 'Test Buster Call',
+  });
+  assert.equal(st.squads.length, 1);
+  assert.ok(st.units.length >= 3, 'Volunteer deckhands should fill crew so splitting is always possible');
+
+  const marineChoice = st.currentChoices.find((c) => c.kind === 'marine_intercept')!;
+  const timeBefore = st.timeRemainingSeconds;
+  const passedMarine = resolveEscapeAction({ state: st, choiceId: marineChoice.id, rng: () => 0.96 });
+  assert.equal(passedMarine.lastRoll?.outcome, 'crit_success');
+  assert.ok(passedMarine.timeRemainingSeconds > timeBefore, 'Successful Marine intercept should add net escape time');
+  assert.equal(passedMarine.pendingArena, null);
+
+  const failedMarine = resolveEscapeAction({ state: st, choiceId: marineChoice.id, rng: () => 0.01 });
+  assert.equal(failedMarine.lastRoll?.outcome, 'fail_ambush');
+  assert.equal(failedMarine.pendingArena?.kind, 'marine_squad');
+  assert.equal(failedMarine.pendingArena?.encounterId, 'enc-escape-marine-squad');
+
+  // Entering Arena deducts entry delay; winning advances progress and deducts round time
+  const inArena = enterEscapeArenaBattle(failedMarine);
+  assert.equal(inArena.pendingArena, null);
+  assert.equal(inArena.activeArena?.kind, 'marine_squad');
+  const afterArenaWin = applyEscapeArenaOutcome({ state: inArena, result: 'victory', combatRounds: 2 });
+  assert.equal(afterArenaWin.activeArena, null);
+  assert.equal(afterArenaWin.arenasFought, 1);
+  assert.ok(afterArenaWin.squads[0].progress > failedMarine.squads[0].progress);
+  assert.ok(afterArenaWin.timeRemainingSeconds < inArena.timeRemainingSeconds);
+
+  // 2. Taking 3 Wrong Paths triggers Vice Admiral Garrick Mini-Boss Ambush
+  let wrongState = createEscapeState({
+    island,
+    recruitedCrew: recruited,
+    triggerReason: 'non-allied-departure',
+    triggerHeadline: 'Wrong path escalation test',
+  });
+  for (let i = 0; i < WRONG_PATHS_VICE_ADMIRAL_THRESHOLD; i++) {
+    const dash = wrongState.currentChoices.find((c) => c.kind === 'route_dash')!;
+    wrongState = resolveEscapeAction({ state: wrongState, choiceId: dash.id, rng: () => 0.01 });
+  }
+  assert.equal(wrongState.wrongPaths, WRONG_PATHS_VICE_ADMIRAL_THRESHOLD);
+  assert.equal(wrongState.viceAdmiralTriggered, true);
+  assert.equal(wrongState.pendingArena?.kind, 'vice_admiral');
+  assert.equal(wrongState.pendingArena?.encounterId, 'enc-escape-vice-admiral');
+
+  // Breakout from Vice Admiral Arena deducts heavy breakout penalty but returns to escape loop
+  const inBossArena = enterEscapeArenaBattle(wrongState);
+  const afterBreakout = applyEscapeArenaOutcome({ state: inBossArena, result: 'breakout', combatRounds: 1 });
+  assert.equal(afterBreakout.activeArena, null);
+  assert.ok(afterBreakout.timeRemainingSeconds < inBossArena.timeRemainingSeconds);
+
+  // 3. Manual Crew Split creates 2 squads on separate chart tracks, alternates turns, and supports Regroup
+  let splitSt = splitEscapeCrew(st, [st.units[st.units.length - 1].id]);
+  assert.equal(splitSt.isSplit, true);
+  assert.equal(splitSt.squads.length, 2);
+  assert.equal(splitSt.activeSquadIndex, 1, 'Newly branched Squad B acts first');
+
+  // Advance Squad B by 1 turn -> rotates to Squad A
+  const sqBChoice = splitSt.currentChoices[0];
+  splitSt = resolveEscapeAction({ state: splitSt, choiceId: sqBChoice.id, rng: () => 0.9 });
+  assert.equal(splitSt.activeSquadIndex, 0, 'Turn should alternate to Squad A after Squad B acts');
+  assert.ok(splitSt.squads[1].chartPoints.length > splitSt.squads[0].chartPoints.length);
+
+  // When gap > 20%, regroup is blocked; when Squad A catches up, regroup reunites them
+  if (Math.abs(splitSt.squads[0].progress - splitSt.squads[1].progress) > 20) {
+    assert.equal(regroupEscapeCrew(splitSt).isSplit, true);
+  }
+  const sqAChoice = splitSt.currentChoices[0];
+  splitSt = resolveEscapeAction({ state: splitSt, choiceId: sqAChoice.id, rng: () => 0.9 });
+  const reunited = regroupEscapeCrew(splitSt);
+  assert.equal(reunited.isSplit, false);
+  assert.equal(reunited.squads.length, 1);
+
+  // 4. Clock reaching 0 triggers captured outcome
+  const timedOut = tickEscapeClock(st, st.timeRemainingSeconds + 5);
+  assert.equal(timedOut.timeRemainingSeconds, 0);
+  assert.equal(timedOut.outcome?.status, 'captured');
+});
+
+test('Escape Mode store lifecycle: departing non-allied island enters Escape, launches Tactical Arena, breaks out, and returns to sailing', () => {
+  const store = useGameStore.getState();
+  store.resetNewVoyage();
+
+  // Start on Windward Cay (neutral) on foot -> clicking Board/Escape Ship triggers Escape Mode
+  assert.equal(useGameStore.getState().isSailing, false);
+  useGameStore.getState().boardOrDisembarkShip();
+  assert.equal(useGameStore.getState().phase, 'escape');
+  assert.ok(useGameStore.getState().escapeState !== null);
+
+  // Manual Crew Split via store action
+  const units = useGameStore.getState().escapeState!.units;
+  useGameStore.getState().splitEscapeCrewAction([units[units.length - 1].id]);
+  assert.equal(useGameStore.getState().escapeState!.isSplit, true);
+  assert.equal(useGameStore.getState().escapeState!.squads.length, 2);
+
+  // Simulate a pending Marine Arena ambush, launch 3D Tactical Arena, then Break Out back to Escape Mode
+  const esc = useGameStore.getState().escapeState!;
+  const marineOpt = esc.currentChoices.find((c) => c.kind === 'marine_intercept')!;
+  const forcedAmbush = resolveEscapeAction({ state: esc, choiceId: marineOpt.id, rng: () => 0.01 });
+  useGameStore.setState({ escapeState: forcedAmbush });
+
+  useGameStore.getState().launchEscapeArenaBattle();
+  assert.equal(useGameStore.getState().phase, 'combat');
+  assert.ok(useGameStore.getState().combat !== null);
+  assert.ok(useGameStore.getState().escapeState?.activeArena !== null);
+
+  useGameStore.getState().breakoutFromEscapeArena();
+  assert.equal(useGameStore.getState().phase, 'escape');
+  assert.equal(useGameStore.getState().combat, null);
+  assert.equal(useGameStore.getState().escapeState?.activeArena, null);
+
+  // Complete escape with escaped outcome -> returns to 'playing' aboard ship
+  const doneState = useGameStore.getState().escapeState!;
+  useGameStore.setState({
+    escapeState: {
+      ...doneState,
+      outcome: {
+        status: 'escaped',
+        rank: 'A',
+        timeRemainingSeconds: 95,
+        turnsTaken: 5,
+        wrongPaths: 0,
+        arenasFought: 1,
+        viceAdmiralFought: false,
+        bountyReward: 700000,
+        goldReward: 250,
+        headline: 'Escaped test!',
+      },
+    },
+  });
+  const bountyBefore = useGameStore.getState().bounty;
+  useGameStore.getState().finishEscapeSequence();
+  assert.equal(useGameStore.getState().phase, 'playing');
+  assert.equal(useGameStore.getState().isSailing, true);
+  assert.equal(useGameStore.getState().escapeState, null);
+  assert.equal(useGameStore.getState().bounty, bountyBefore + 700000);
+});
+
+test('Crew branch logic supports multi-member splits, Scout Beacon (-2 DC), Decoy wrong-path clear, Ship Covering Fire, and chart trajectory projections', () => {
+  const db = createSeedDatabase();
+  const island = db.islands.find((i) => i.id === 'saltspire-outpost')!;
+  const recruited = db.crew.filter((c) => c.recruited);
+
+  let st = createEscapeState({
+    island,
+    recruitedCrew: recruited,
+    triggerReason: 'post-boss-pursuit',
+    triggerHeadline: 'Branch Synergy Test',
+  });
+
+  // 1. Chart projection computes pass/fail progress, remaining time, and pass %
+  const dashProj = projectChoiceOnChart(st, st.currentChoices[0].id);
+  assert.ok(dashProj !== null);
+  assert.ok(dashProj!.passProgress > dashProj!.failProgress);
+  assert.ok(dashProj!.passChancePct >= 5 && dashProj!.passChancePct <= 95);
+  assert.ok(dashProj!.passTimeRemainingSeconds > dashProj!.failTimeRemainingSeconds);
+
+  // 2. Multi-member branch split with Scout Ahead role grants Navigator affinity (+2) & drops Scout Beacon (-2 DC for Squad A!)
+  const branchMemberIds = [st.units[1].id, st.units[2].id];
+  const affinity = evaluateBranchAffinity(st.units, branchMemberIds, 'flank_scout');
+  assert.equal(affinity.hasRoleAffinity, true);
+  assert.equal(affinity.specialistBonus, 2);
+
+  st = splitEscapeCrew(st, branchMemberIds, 'flank_scout');
+  assert.equal(st.squads[0].memberIds.length, 1);
+  assert.equal(st.squads[1].memberIds.length, 2);
+  assert.equal(st.squads[1].branchRole, 'flank_scout');
+
+  const scoutChoice = st.currentChoices.find((c) => c.kind === 'scout_beacon')!;
+  assert.ok(scoutChoice, 'Scout branch squad must receive Signal Secret Roof Shortcut choice');
+  st = resolveEscapeAction({ state: st, choiceId: scoutChoice.id, rng: () => 0.85 });
+  assert.equal(st.scoutBeaconForSquadId, 'vanguard', 'Passing Scout Beacon must target Squad A');
+  assert.equal(st.scoutBeaconBonusDc, 2);
+  // Squad A's next choice DC should reflect the -2 Beacon discount!
+  const squadADash = st.currentChoices[0];
+  assert.equal(squadADash.dc, Math.max(6, (squadADash.baseDc ?? squadADash.dc) - 2));
+
+  // Verify every plotted chart point records remaining time cleanly
+  const latestFlankPt = st.squads[1].chartPoints[st.squads[1].chartPoints.length - 1];
+  assert.equal(latestFlankPt.marker, 'scout_beacon');
+  assert.ok(latestFlankPt.timeRemainingSeconds > 0);
+  assert.ok(latestFlankPt.timeRemainingPct > 0 && latestFlankPt.timeRemainingPct <= 100);
+
+  // 3. Pivot Squad B to Decoy Diversion mid-escape -> clears 1 Wrong Path & buys clock time
+  st = { ...st, wrongPaths: 2 };
+  // Squad A acts (consumes beacon), rotating turn back to Squad B
+  st = resolveEscapeAction({ state: st, choiceId: st.currentChoices[0].id, rng: () => 0.85 });
+  assert.equal(st.scoutBeaconForSquadId, null, 'Scout Beacon should be consumed after Squad A acts');
+
+  st = setEscapeBranchRole(st, 'decoy_diversion');
+  assert.equal(st.squads[1].branchRole, 'decoy_diversion');
+  const decoyOpt = st.currentChoices.find((c) => c.kind === 'decoy_diversion')!;
+  assert.ok(decoyOpt, 'Decoy branch squad must receive Draw Navy Decoy Diversion choice');
+  const wrongBeforeDecoy = st.wrongPaths;
+  st = resolveEscapeAction({ state: st, choiceId: decoyOpt.id, rng: () => 0.9 });
+  assert.equal(st.wrongPaths, wrongBeforeDecoy - 1, 'Successful Decoy Diversion must clear 1 Wrong Path');
+
+  // 4. Ship Covering Fire: push Squad A to 100% while Squad B is still running -> +2 roll bonus for Squad B!
+  st = {
+    ...st,
+    activeSquadIndex: 0,
+    squads: [
+      { ...st.squads[0], progress: 90, escaped: false },
+      { ...st.squads[1], progress: 45, escaped: false },
+    ],
+  };
+  st = resolveEscapeAction({ state: st, choiceId: st.currentChoices[0].id, rng: () => 0.9 });
+  assert.equal(st.squads[0].escaped, true);
+  assert.equal(st.shipCoveringFireActive, true, 'Squad A reaching Ship first must activate Ship Covering Fire');
+  assert.ok((st.currentChoices[0].specialistBonus ?? 0) >= 2, 'Remaining squad must receive +2 Covering Fire bonus');
+});
+
+test('v5 Enlarged seasonal & split-season islands have non-overlapping radii, dual-season terrain zones, and named districts', () => {
+  const db = createSeedDatabase();
+  const validation = validateStoryReferences(db);
+  assert.equal(validation.ok, true, `Story references must remain valid: ${validation.errors.join(', ')}`);
+
+  for (const isl of db.islands) {
+    assert.ok(isl.radius >= 54, `${isl.name} should be enlarged to radius >= 54 (got ${isl.radius})`);
+    assert.ok((isl.zones?.length ?? 0) >= 4, `${isl.name} should define at least 4 named districts`);
+    assert.ok(isl.seasonProfile, `${isl.name} should define a seasonProfile`);
+  }
+
+  for (let i = 0; i < db.islands.length; i++) {
+    for (let j = i + 1; j < db.islands.length; j++) {
+      const a = db.islands[i];
+      const b = db.islands[j];
+      const dist = Math.hypot(
+        a.travelPosition.x - b.travelPosition.x,
+        a.travelPosition.z - b.travelPosition.z,
+      );
+      assert.ok(
+        dist > a.radius + b.radius + 25,
+        `${a.name} and ${b.name} must keep clear ocean channel spacing (dist=${dist.toFixed(1)})`,
+      );
+    }
+  }
+
+  const windward = db.islands.find((i) => i.id === 'windward-cay')!;
+  assert.equal(windward.seasonProfile?.mode, 'split');
+  // Windward splits South (Spring, Z > 0) vs North (Autumn, Z < 0)
+  assert.equal(getIslandSeasonAt(windward, 0, 32), 'spring');
+  assert.equal(getIslandSeasonAt(windward, 0, -32), 'autumn');
+  const props = generateIslandPropPlacements(windward);
+  assert.ok(props.seamMarkers.length >= 4, 'Split-season islands should generate visible seam landmarks');
+
+  const saltspire = db.islands.find((i) => i.id === 'saltspire-outpost')!;
+  assert.equal(saltspire.seasonProfile?.mode, 'split');
+  // Saltspire splits West (Winter, X < 0) vs East (Summer, X > 0)
+  assert.equal(getIslandSeasonAt(saltspire, -32, 0), 'winter');
+  assert.equal(getIslandSeasonAt(saltspire, 32, 0), 'summer');
+
+  for (const z of windward.zones ?? []) {
+    const resolved = getIslandZoneAt(
+      windward,
+      windward.travelPosition.x + z.offsetX,
+      windward.travelPosition.z + z.offsetZ,
+    );
+    assert.equal(resolved?.id, z.id, `Zone lookup should resolve ${z.name}`);
+  }
+});
+
+test('v5 Crew autonomy: unresolved backstory & gold temptation drive thief break-off that jeopardizes stealth cover', () => {
+  const db = createSeedDatabase();
+  const story = createInitialStorySaveState(db);
+  const windward = db.islands.find((i) => i.id === 'windward-cay')!;
+  const goldDistrict = windward.zones!.find((z) => z.temptationTags.includes('gold'))!;
+  const flint = { ...db.crew.find((c) => c.id === 'flint-hawk')!, recruited: true };
+  const initialMap = createInitialCrewAutonomyMap(db, story);
+
+  const unresolvedState = { ...initialMap[flint.id], backstoryResolved: false };
+  const resolvedState = { ...initialMap[flint.id], backstoryResolved: true };
+  const desireUnresolved = computeBreakoffDesire({
+    member: flint,
+    autonomy: unresolvedState,
+    island: windward,
+    currentZone: null,
+    loyalty: 85,
+  });
+  const desireResolved = computeBreakoffDesire({
+    member: flint,
+    autonomy: resolvedState,
+    island: windward,
+    currentZone: null,
+    loyalty: 85,
+  });
+  assert.ok(
+    desireUnresolved >= desireResolved + 20,
+    `Unresolved backstory should raise desire by >=20 (got ${desireUnresolved} vs ${desireResolved})`,
+  );
+  const desireInGoldDistrict = computeBreakoffDesire({
+    member: flint,
+    autonomy: resolvedState,
+    island: windward,
+    currentZone: goldDistrict,
+    loyalty: 85,
+  });
+  assert.ok(
+    desireInGoldDistrict > desireResolved,
+    `Spotting a gold district should elevate greedy crew break-off desire (${desireInGoldDistrict} vs ${desireResolved})`,
+  );
+
+  const saltspire = db.islands.find((i) => i.id === 'saltspire-outpost')!;
+  const guardedGoldDistrict = saltspire.zones!.find(
+    (z) => z.temptationTags.includes('gold') && z.stealthRisk === 'high',
+  )!;
+  const check = evaluateAutonomousBreakoff({
+    member: flint,
+    autonomy: unresolvedState,
+    island: saltspire,
+    currentZone: guardedGoldDistrict,
+    stealthCover: 100,
+    roll01: 0.05,
+  });
+  assert.equal(check.brokeOff, true, 'Greedy/thief crewmate with unresolved backstory should break off on low roll');
+  assert.equal(check.nextAutonomy.assignment, 'autonomous-breakoff');
+  assert.equal(check.nextAutonomy.stealthPenaltyApplied, true);
+  assert.ok(check.stealthDelta <= -20, `Thief break-off in guarded zone should heavily drop stealth cover (got ${check.stealthDelta})`);
+});
+
+test('v5 Captain field orders split crew off to district, resolve personal backstory quest, and physically rejoin crew', () => {
+  const db = createSeedDatabase();
+  const story = createInitialStorySaveState(db);
+  const windward = db.islands.find((i) => i.id === 'windward-cay')!;
+  const targetZone = windward.zones![2];
+  const kaelen = { ...db.crew.find((c) => c.id === 'kaelen-voss')!, recruited: true };
+  const crewList = db.crew.map((c) => (c.id === kaelen.id ? kaelen : c));
+  const autMap = createInitialCrewAutonomyMap(db, story);
+
+  const orderRes = issueCaptainOrder({
+    member: kaelen,
+    autonomy: autMap[kaelen.id],
+    island: windward,
+    orderType: 'personal-quest',
+    zoneId: targetZone.id,
+  });
+  assert.equal(orderRes.nextAutonomy.assignment, 'captain-order');
+  assert.equal(orderRes.nextAutonomy.targetZoneId, targetZone.id);
+  assert.ok(orderRes.nextAutonomy.targetWorldPos !== null);
+
+  let curMap = { ...autMap, [kaelen.id]: orderRes.nextAutonomy };
+  const compAtTarget = {
+    [kaelen.id]: {
+      x: orderRes.nextAutonomy.targetWorldPos!.x,
+      z: orderRes.nextAutonomy.targetWorldPos!.z,
+    },
+  };
+  let completedEvent = false;
+  for (let i = 0; i < 12; i++) {
+    const step = stepAutonomousCrewMissions({
+      crew: crewList,
+      autonomyMap: curMap,
+      island: windward,
+      companionPositions: compAtTarget,
+      playerPos: { x: 0, z: 38 },
+      dt: 2.0,
+      rng: () => 0.85,
+    });
+    curMap = step.nextMap;
+    if (step.events.some((e) => e.kind === 'mission-finished')) {
+      completedEvent = true;
+      break;
+    }
+  }
+  assert.equal(completedEvent, true, 'Personal quest should resolve once progress hits 100%');
+  assert.equal(curMap[kaelen.id].backstoryResolved, true, 'Successful personal quest should resolve crew backstory');
+  assert.equal(curMap[kaelen.id].assignment, 'returning', 'Completed crewmate should switch to returning');
+
+  const rejoinStep = stepAutonomousCrewMissions({
+    crew: crewList,
+    autonomyMap: curMap,
+    island: windward,
+    companionPositions: { [kaelen.id]: { x: 1.2, z: 38.5 } },
+    playerPos: { x: 0, z: 38 },
+    dt: 1.0,
+    rng: () => 0.5,
+  });
+  assert.equal(rejoinStep.nextMap[kaelen.id].assignment, 'with-crew');
+  assert.ok(rejoinStep.events.some((e) => e.kind === 'rejoined'));
+
+  const aiApplied = applyGeminiAgentUpdate(
+    rejoinStep.nextMap[kaelen.id],
+    {
+      updatedObjective: 'Inspect the Autumn Dockyard manifest',
+      personalQuestTitle: 'The Saltspire Ash Ledger',
+      personalQuestGoal: 'Recover the torn pages proving the arson was a Navy inside job.',
+      breakoffDesireDelta: 18,
+      wantsToBreakOff: true,
+      preferredOrderType: 'gather-intel',
+      preferredZoneId: windward.zones![1].id,
+      stealthRiskNote: 'Dock patrols are thin before twilight.',
+      inCharacterQuote: 'Those dock ledgers will not wait for sunset.',
+    },
+    windward,
+    100,
+  );
+  assert.equal(aiApplied.brokeOff, true);
+  assert.equal(aiApplied.nextAutonomy.assignment, 'autonomous-breakoff');
+  assert.equal(aiApplied.nextAutonomy.targetZoneId, windward.zones![1].id);
+  assert.equal(aiApplied.nextAutonomy.personalQuest.title, 'The Saltspire Ash Ledger');
+  assert.ok(aiApplied.nextAutonomy.lastAiSyncAt !== null);
+});
+
+test('Naval Battle scales enemy fleets across island danger levels (1 -> 2 -> 3 warships) and ship upgrades boost power & grapple range', () => {
+  const db = createSeedDatabase();
+  const windward = db.islands.find((i) => i.id === 'windward-cay')!;
+  const saltspire = db.islands.find((i) => i.id === 'saltspire-outpost')!;
+  const bastion = db.islands.find((i) => i.id === 'bastion-shoal')!;
+  const baseCrewBonuses = { speedBonus: 1, hullBonus: 10, cannonBonus: 2, healBonus: 10, yieldBonus: 0, moraleBonus: 0 };
+
+  const baseStats = computePlayerNavalStats(
+    { hull: 100, maxHull: 100, speed: 15, cannonPower: 14, upgrades: [] },
+    baseCrewBonuses,
+  );
+  const upgradedStats = computePlayerNavalStats(
+    {
+      hull: 235,
+      maxHull: 235,
+      speed: 20,
+      cannonPower: 38,
+      upgrades: ['upg-reinforced-hull', 'upg-seastone-keel', 'upg-bronze-cannons', 'upg-heavy-mortar', 'upg-grappling-ram'],
+    },
+    baseCrewBonuses,
+  );
+
+  assert.ok(upgradedStats.maxHull > baseStats.maxHull + 100);
+  assert.ok(upgradedStats.cannonPower > baseStats.cannonPower + 18);
+  assert.ok(upgradedStats.grappleRange > baseStats.grappleRange);
+  assert.equal(upgradedStats.boardingStrengthBonus, 3);
+  assert.ok(upgradedStats.powerRating > baseStats.powerRating * 1.5);
+
+  const fleet1 = createNavalBattleState({
+    island: windward,
+    bounty: 300_000,
+    ship: { hull: 100, maxHull: 100, speed: 15, cannonPower: 14, upgrades: [] },
+    crewBonuses: baseCrewBonuses,
+    seaOrigin: { x: -120, z: 75 },
+  });
+  assert.equal(fleet1.enemyShips.length, 1, 'Danger 1 island spawns a 1-ship Navy patrol cutter');
+
+  const fleet2 = createNavalBattleState({
+    island: saltspire,
+    bounty: 1_200_000,
+    ship: { hull: 100, maxHull: 100, speed: 15, cannonPower: 14, upgrades: [] },
+    crewBonuses: baseCrewBonuses,
+    seaOrigin: { x: -120, z: 75 },
+  });
+  assert.equal(fleet2.enemyShips.length, 2, 'Danger 2 island spawns a 2-ship Navy squadron');
+
+  const fleet3 = createNavalBattleState({
+    island: bastion,
+    bounty: 5_000_000,
+    ship: { hull: 100, maxHull: 100, speed: 15, cannonPower: 14, upgrades: [] },
+    crewBonuses: baseCrewBonuses,
+    seaOrigin: { x: -120, z: 75 },
+  });
+  assert.equal(fleet3.enemyShips.length, 3, 'Danger 4 island spawns a 3-ship Navy Buster Flotilla');
+  assert.ok(fleet3.enemyFleetRating > fleet3.playerPowerRating, 'Multi-ship flotilla outguns an un-upgraded Dawnbreaker');
+});
+
+test('Naval ship-to-ship broadsides, chain-shot rigging slow, hull repair/brace, and multi-ship boarding capture loop work end-to-end', () => {
+  const db = createSeedDatabase();
+  const saltspire = db.islands.find((i) => i.id === 'saltspire-outpost')!;
+  let naval = createNavalBattleState({
+    island: saltspire,
+    bounty: 1_500_000,
+    ship: { hull: 150, maxHull: 150, speed: 18, cannonPower: 22, upgrades: ['upg-grappling-ram'] },
+    crewBonuses: { speedBonus: 2, hullBonus: 20, cannonBonus: 4, healBonus: 12, yieldBonus: 0, moraleBonus: 0 },
+    seaOrigin: { x: -120, z: 75 },
+    forcedFleetSize: 2,
+  });
+
+  const targetId = naval.selectedEnemyShipId!;
+  const initialTarget = naval.enemyShips.find((s) => s.id === targetId)!;
+
+  // Chain-shot damages enemy sails and enables extended grappling range
+  naval = firePlayerBroadside(naval, 'chain-shot', () => 0.5);
+  const afterChain = naval.enemyShips.find((s) => s.id === targetId)!;
+  assert.ok(afterChain.sailsHp < initialTarget.sailsHp, 'Chain-shot must shred enemy sails');
+  assert.ok(naval.projectiles.length >= 3, 'Firing broadside spawns visual projectiles');
+
+  const boardEligibility = canBoardEnemyShip(naval, targetId);
+  assert.equal(boardEligibility.allowed, true, 'Weakened ship within Grappling Ram range is eligible for boarding');
+
+  // Capturing ship 1 of 2 returns to ongoing naval battle with ship 2 selected
+  naval = applyBoardingVictoryToNaval(naval, targetId);
+  assert.equal(naval.outcome, 'ongoing', '1 ship still remains after capturing the first vessel');
+  assert.equal(naval.summary.shipsCaptured, 1);
+  assert.ok(naval.summary.goldEarned > 0);
+  assert.notEqual(naval.selectedEnemyShipId, targetId);
+
+  // Damage hull slightly, test Brace & Repair
+  naval = { ...naval, playerShip: { ...naval.playerShip, hull: naval.playerShip.hull - 40 } };
+  const hullBeforeRepair = naval.playerShip.hull;
+  naval = usePlayerHullRepair(naval);
+  assert.ok(naval.playerShip.hull > hullBeforeRepair);
+  assert.ok(naval.playerShip.braceTimer > 0);
+
+  // Step simulation forward
+  naval = stepNavalBattleSim(naval, { throttle: 1, turn: 0.4 }, 0.1, () => 0.5);
+  assert.ok(naval.elapsedSec > 0);
+
+  // Boarding defeat applies hull penalty without immediately crashing state
+  const afterRepel = applyBoardingDefeatToNaval(naval);
+  assert.equal(afterRepel.playerShip.hull, Math.max(0, naval.playerShip.hull - 22));
+
+  // Capturing the final ship achieves Naval Victory
+  const lastShipId = naval.selectedEnemyShipId!;
+  const victoryState = applyBoardingVictoryToNaval(naval, lastShipId);
+  assert.equal(victoryState.outcome, 'victory');
+  assert.equal(victoryState.summary.shipsCaptured, 2);
+});
+
+test('Store launches Ship-to-Ship Naval Battle, transitions into floating 3D Ship-Deck Boarding combat, and captures vessel cleanly', () => {
+  useGameStore.getState().resetNewVoyage();
+  useGameStore.getState().startNavalBattle({ islandId: 'windward-cay', forcedFleetSize: 1 });
+
+  let st = useGameStore.getState();
+  assert.equal(st.phase, 'naval');
+  assert.ok(st.navalBattle !== null);
+  assert.equal(st.navalBattle!.enemyShips.length, 1);
+
+  // Fire chain-shot so ship is weakened & ready to grapple
+  st.fireNavalBroadside('chain-shot');
+  st.boardEnemyShip();
+
+  st = useGameStore.getState();
+  assert.equal(st.phase, 'combat', 'Boarding transitions into person-to-person ship-deck combat');
+  assert.equal(st.combat?.arenaKind, 'ship-deck', 'Boarding combat must use floating ship-deck arena, NOT land');
+  assert.equal(st.combat?.arenaCenter.y, 1.45);
+
+  // Simulate winning the deck battle and applying result
+  useGameStore.setState((prev) => ({
+    combat: prev.combat ? { ...prev.combat, outcome: 'victory' } : null,
+  }));
+  useGameStore.getState().combatCloseAndApplyResult();
+
+  st = useGameStore.getState();
+  assert.equal(st.phase, 'naval', 'Winning boarding returns cleanly to Naval Battle');
+  assert.equal(st.navalBattle?.outcome, 'victory', 'Capturing the sole enemy ship wins the Naval Battle');
+  assert.equal(st.navalBattle?.summary.shipsCaptured, 1);
+
+  // Return to sea
+  const goldBefore = st.gold;
+  st.finishNavalBattleAndReturn();
+  st = useGameStore.getState();
+  assert.equal(st.phase, 'playing');
+  assert.equal(st.isSailing, true);
+  assert.ok(st.gold > goldBefore);
+});
+
+test('Gemini Crew Agent greed, loyalty tension, and personal side-quest scores persist onto CrewAutonomyState and trigger greed split-off', () => {
+  const db = createSeedDatabase();
+  const story = createInitialStorySaveState(db);
+  const windward = db.islands.find((i) => i.id === 'windward-cay')!;
+  const autMap = createInitialCrewAutonomyMap(db, story);
+  const miraAut = autMap['mira-solis'];
+
+  const applied = applyGeminiAgentUpdate(
+    miraAut,
+    {
+      updatedObjective: 'Slip into the Customs Vault for unmarked ledger chests',
+      personalQuestTitle: 'Stolen Chart Ledger',
+      personalQuestGoal: 'Reclaim the chart ledger and skim the Navy payroll chest.',
+      breakoffDesireDelta: 22,
+      wantsToBreakOff: true,
+      preferredOrderType: 'steal-loot',
+      preferredZoneId: windward.zones![1].id,
+      stealthRiskNote: 'Vault guards will spot a hasty heist.',
+      inCharacterQuote: 'That gold has my family crest on it—cover me!',
+      greedScore: 88,
+      loyaltyTension: 64,
+      personalQuestUrgency: 79,
+      splitTriggerCategory: 'greed',
+      reasoning: 'High gold temptation in Autumn Customs paired with unresolved backstory triggered a solo heist.',
+    },
+    windward,
+    90,
+  );
+
+  assert.equal(applied.brokeOff, true);
+  assert.ok(applied.stealthDelta < 0, 'Greed-triggered heist must jeopardize party stealth cover');
+  assert.equal(applied.nextAutonomy.lastAiEvaluation?.greedScore, 88);
+  assert.equal(applied.nextAutonomy.lastAiEvaluation?.loyaltyTension, 64);
+  assert.equal(applied.nextAutonomy.lastAiEvaluation?.personalQuestUrgency, 79);
+  assert.equal(applied.nextAutonomy.lastAiEvaluation?.splitTriggerCategory, 'greed');
+  assert.ok(applied.nextAutonomy.lastAiEvaluation?.reasoning.includes('gold temptation'));
+});
+
+
+
+

@@ -135,8 +135,9 @@
       "speaker": "Harbor Keeper Eldon",
       "speakerRole": "Island Elder",
       "locationIslandId": "windward-cay",
-      "narrative": "Salt mist clings to the timber pier as the Dawnbreaker drops anchor. Three fishing skiffs sit chained beneath a Navy brass seal, and townsfolk whisper by Driftwood Tavern.",
-      "subtext": "Every island arc begins with a quiet symptom before the wound is named.",
+      "districtZoneId": "wc-harbor-quay",
+      "narrative": "Spring cherry blossoms drift across the timber pier as the Dawnbreaker drops anchor, while golden autumn gales already whistle down from the high beacon ridge above. Three fishing skiffs sit chained beneath a Navy brass seal, and townsfolk whisper by Driftwood Market Row.",
+      "subtext": "Every island arc unfolds across its districts—step north across the seasonal divide to unravel the full plot.",
       "conditions": [],
       "effects": [
         { "id": "ef-wc-1", "kind": "set_flag", "targetKind": "flag", "targetId": "wc_landed", "label": "Arrived at Windward Cay" },
@@ -145,10 +146,11 @@
       "choices": [
         {
           "id": "ch-wc-land-tavern",
-          "label": "Head straight to Driftwood Tavern",
-          "tagline": "Seek out the swordsman watching the pier",
+          "label": "Head straight to Driftwood Market Row",
+          "tagline": "Seek out the swordsman watching the blossom quay",
           "consequenceSummary": "+8 Trust with Kaelen Voss · Reveals the harbor debt",
           "tone": "bold",
+          "skillCheck": { "stat": "willpower", "dc": 11, "label": "Insight" },
           "effects": [
             { "id": "ef-wc-1a", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "trust", "value": 8, "label": "+8 Kaelen Trust" }
           ]
@@ -156,9 +158,10 @@
         {
           "id": "ch-wc-land-beacon",
           "label": "Inspect the Navy Brass Chains first",
-          "tagline": "Study the levy collector markings",
+          "tagline": "Study the levy collector markings & patrol routes",
           "consequenceSummary": "+8 Respect with Kaelen Voss · Uncovers Marrow's seal",
           "tone": "tactical",
+          "skillCheck": { "stat": "speed", "dc": 12, "label": "Investigation" },
           "effects": [
             { "id": "ef-wc-1b", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "respect", "value": 8, "label": "+8 Kaelen Respect" },
             { "id": "ef-wc-1c", "kind": "set_flag", "targetKind": "flag", "targetId": "wc_inspected_chains", "label": "Inspected Levy Chains" }
@@ -176,8 +179,9 @@
       "speaker": "Kaelen Voss",
       "speakerRole": "Coastal Swordsman",
       "locationIslandId": "windward-cay",
-      "narrative": "Kaelen rests one gloved hand on a wrapped scabbard. 'Levy Captain Marrow tripled the harbor tax overnight. Anyone who sails without his stamp loses their boat—and my old master's blade sits locked in his pay chest.'",
-      "subtext": "Moral Wound revealed: Windward's livelihood is held hostage to break local courage.",
+      "districtZoneId": "wc-tavern-quarter",
+      "narrative": "Beneath spring lanterns in Driftwood Market Row, Kaelen rests one gloved hand on a wrapped scabbard. 'Levy Captain Marrow tripled the harbor tax overnight and locked my master's blade-seal up in the autumn ridge checkpoint. If you bring an unsettled crewmate up there without settling their business, they might bolt for the tax coffers on their own.'",
+      "subtext": "Moral Wound revealed: Windward's livelihood is held hostage across the Spring/Autumn divide.",
       "woundId": "wound-kaelen-oath",
       "conditions": [
         { "id": "c-wc-2", "kind": "beat_done", "targetKind": "beat", "targetId": "beat-wc-land", "label": "Complete Landfall beat" }
@@ -193,6 +197,7 @@
           "tagline": "Stand with Windward Cay before asking Kaelen to sail",
           "consequenceSummary": "+12 Trust & +10 Respect with Kaelen · Aligns Dream Thread",
           "tone": "liberate",
+          "skillCheck": { "stat": "willpower", "dc": 11, "label": "Persuasion" },
           "effects": [
             { "id": "ef-wc-2c", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "trust", "value": 12, "label": "+12 Kaelen Trust" },
             { "id": "ef-wc-2d", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "respect", "value": 10, "label": "+10 Kaelen Respect" },
@@ -205,6 +210,7 @@
           "tagline": "Challenge his pride as a swordsman",
           "consequenceSummary": "+15 Respect & +6 Rivalry with Kaelen · Aligns Dream Thread",
           "tone": "bold",
+          "skillCheck": { "stat": "strength", "dc": 12, "label": "Intimidation" },
           "effects": [
             { "id": "ef-wc-2f", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "respect", "value": 15, "label": "+15 Kaelen Respect" },
             { "id": "ef-wc-2g", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "rivalry", "value": 6, "label": "+6 Friendly Rivalry" },
@@ -223,7 +229,8 @@
       "speaker": "Levy Captain Marrow",
       "speakerRole": "Navy Tax Enforcer",
       "locationIslandId": "windward-cay",
-      "narrative": "Marrow marches down the beacon road with shield-bearers and orders the Dawnbreaker impounded! Your allies split to protect the harbor boats while you test Marrow's shield wall—only to discover his interlocking brass bucklers deflect frontal strikes.",
+      "districtZoneId": "wc-amber-divide",
+      "narrative": "At the Wind-Turn Amber Divide where spring blossoms give way to autumn gusts, Marrow marches down the beacon road with shield-bearers! Your allies split to protect the harbor boats while you test Marrow's shield wall—only to discover his interlocking brass bucklers deflect frontal strikes.",
       "subtext": "Oda First-Loss Rule: A setback exposes the villain's flaw and raises the emotional stakes without stalling your campaign.",
       "crewSplitGroupIds": ["split-wc-pier", "split-wc-ridge"],
       "allowFirstLossAdvance": true,
@@ -243,6 +250,7 @@
           "tagline": "Take the bruised setback to study Marrow's stance",
           "consequenceSummary": "Unlocks Marrow's Flank Weakness · +12 Kaelen Loyalty",
           "tone": "tactical",
+          "skillCheck": { "stat": "strength", "dc": 12, "label": "Athletics" },
           "effects": [
             { "id": "ef-wc-3c", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "loyalty", "value": 12, "label": "+12 Kaelen Loyalty" },
             { "id": "ef-wc-3d", "kind": "set_flag", "targetKind": "flag", "targetId": "wc_first_loss_survived", "label": "Survived First Clash" }
@@ -255,6 +263,7 @@
           "consequenceSummary": "Unlocks Marrow's Flank Weakness · +10 Kaelen Respect · +60G",
           "tone": "bold",
           "requiredPowerId": "pwr-gale-palm",
+          "skillCheck": { "stat": "speed", "dc": 11, "label": "Stealth" },
           "effects": [
             { "id": "ef-wc-3e", "kind": "relationship_delta", "targetKind": "character", "targetId": "kaelen-voss", "axis": "respect", "value": 10, "label": "+10 Kaelen Respect" },
             { "id": "ef-wc-3f", "kind": "gold_delta", "targetKind": "flag", "targetId": "wc_stolen_levy", "value": 60, "label": "+60G Recovered Levy" },
@@ -457,8 +466,9 @@
       "speaker": "Mira Solis",
       "speakerRole": "Star-Chart Navigator",
       "locationIslandId": "saltspire-outpost",
-      "narrative": "Dark basalt towers rise from foaming surf. Near the wrecked chart-house, navigator Mira Solis shields a brass sextant from spray. 'You're the Dawnbreaker crew? You're just in time—Navy troopers hold the signal terrace, and the Crimson Wake Fleet just landed on Cinderwake Reef looking for the same Road Poneglyph!'",
-      "subtext": "Arc II introduces a rival crew racing for the exact same horizon clue.",
+      "districtZoneId": "ss-frost-harbor",
+      "narrative": "Half the island gleams under winter frost while steam vents roar off sun-baked basalt to the east. Near the rime-covered chart-house, navigator Mira Solis shields a brass sextant from snow spray. 'You're the Dawnbreaker crew? Navy troopers hold the summer signal terrace, and the Crimson Wake Fleet just landed on Cinderwake Reef!'",
+      "subtext": "Arc II crosses Saltspire's dramatic Winter Frost / Summer Sun-Basalt split.",
       "woundId": "wound-mira-charts",
       "conditions": [
         { "id": "c-ss-1", "kind": "beat_done", "targetKind": "beat", "targetId": "beat-wc-departure", "label": "Depart Windward Cay" }
@@ -476,6 +486,7 @@
           "tagline": "Bond over her dream of charting the hidden current",
           "consequenceSummary": "+15 Mira Trust · Aligns Mira's Dream Thread",
           "tone": "liberate",
+          "skillCheck": { "stat": "willpower", "dc": 12, "label": "Persuasion" },
           "effects": [
             { "id": "ef-ss-1e", "kind": "relationship_delta", "targetKind": "character", "targetId": "mira-solis", "axis": "trust", "value": 15, "label": "+15 Mira Trust" },
             { "id": "ef-ss-1f", "kind": "align_dream", "targetKind": "character", "targetId": "mira-solis", "label": "Aligned Mira's Dream" }
@@ -487,6 +498,7 @@
           "tagline": "Match rival ambition head-on",
           "consequenceSummary": "+15 Mira Respect · +15 Crimson Wake Rivalry · Aligns Mira's Dream",
           "tone": "bold",
+          "skillCheck": { "stat": "powerMastery", "dc": 13, "label": "Navigation" },
           "effects": [
             { "id": "ef-ss-1g", "kind": "relationship_delta", "targetKind": "character", "targetId": "mira-solis", "axis": "respect", "value": 15, "label": "+15 Mira Respect" },
             { "id": "ef-ss-1h", "kind": "rivalry_delta", "targetKind": "rival_crew", "targetId": "rival-crimson-wake", "value": 15, "label": "+15 Crimson Wake Rivalry" },
@@ -505,7 +517,8 @@
       "speaker": "Captain Redwake",
       "speakerRole": "Rival Captain · Crimson Wake",
       "locationIslandId": "saltspire-outpost",
-      "narrative": "While your infiltration team slips toward the Saltspire Signal Tower, Captain Redwake's raiders spring an ember-smoke ambush along the cliffs! Redwake laughs over the cannon roar: 'Too slow, rookies! The Iron Sea-Gate belongs to whoever grabs the stone first!'",
+      "districtZoneId": "ss-thermal-seam",
+      "narrative": "Along the Steam-Crack Divide where winter snow hisses against summer basalt, Captain Redwake's raiders spring an ember-smoke ambush! Redwake laughs over the cannon roar: 'Too slow, rookies! The Iron Sea-Gate belongs to whoever grabs the stone first!'",
       "subtext": "Rival clash + Flashback hook that deepens Mira's resolve.",
       "crewSplitGroupIds": ["split-ss-tower", "split-ss-harbor"],
       "allowFirstLossAdvance": true,

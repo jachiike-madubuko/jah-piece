@@ -34,7 +34,16 @@
       "accentColor": "#e7be5d",
       "hatStyle": "straw"
     },
-    "bio": "An ambitious free-sea captain who awakened wind-channeling fruit arts and dreams of charting every horizon."
+    "bio": "An ambitious free-sea captain who awakened wind-channeling fruit arts and dreams of charting every horizon.",
+    "autonomyProfile": {
+      "motiveTrait": "glory",
+      "personalQuestTitle": "Chart the Unbroken Horizon",
+      "personalQuestGoal": "Unite a free crew and shatter the Iron Sea-Gate.",
+      "personalQuestTargetIslandId": "bastion-shoal",
+      "temptationTag": "duel",
+      "baseIndependence": 10,
+      "stealthDiscipline": 75
+    }
   },
   {
     "id": "kaelen-voss",
@@ -71,7 +80,16 @@
       "accentColor": "#d9d2c5",
       "hatStyle": "bandana"
     },
-    "bio": "A disciplined coastal duelist waiting by Windward Cay's tavern pier for a captain bold enough to challenge the Navy."
+    "bio": "A disciplined coastal duelist waiting by Windward Cay's tavern pier for a captain bold enough to challenge the Navy.",
+    "autonomyProfile": {
+      "motiveTrait": "honor",
+      "personalQuestTitle": "Reclaim the Master's Twin Scabbard",
+      "personalQuestGoal": "Retrieve his late mentor's confiscated blade-seal from Marrow's levy checkpoint.",
+      "personalQuestTargetIslandId": "windward-cay",
+      "temptationTag": "duel",
+      "baseIndependence": 34,
+      "stealthDiscipline": 62
+    }
   },
   {
     "id": "mira-solis",
@@ -108,7 +126,16 @@
       "accentColor": "#f0c869",
       "hatStyle": "tricorn"
     },
-    "bio": "Master cartographer who reads barometric shifts before clouds even form."
+    "bio": "Master cartographer who reads barometric shifts before clouds even form — and has a keen eye for stolen charts and gold ledgers.",
+    "autonomyProfile": {
+      "motiveTrait": "curiosity",
+      "personalQuestTitle": "Recover the Solis Star-Cipher",
+      "personalQuestGoal": "Recover her family's stolen astrolabe plates from Saltspire's frozen observatory.",
+      "personalQuestTargetIslandId": "saltspire-outpost",
+      "temptationTag": "lore",
+      "baseIndependence": 42,
+      "stealthDiscipline": 70
+    }
   },
   {
     "id": "tomas-galley",
@@ -145,7 +172,16 @@
       "accentColor": "#e37b3d",
       "hatStyle": "cap"
     },
-    "bio": "A Coralhaven sea-chef whose blazing kicks are matched only by his restorative stews."
+    "bio": "A Coralhaven sea-chef whose blazing kicks are matched only by his restorative stews.",
+    "autonomyProfile": {
+      "motiveTrait": "mercy",
+      "personalQuestTitle": "The Rare Lagoon Saffron Run",
+      "personalQuestGoal": "Deliver warm provisions to harbor townsfolk and claim rare seasonal spices.",
+      "personalQuestTargetIslandId": "coralhaven-atoll",
+      "temptationTag": "feast",
+      "baseIndependence": 28,
+      "stealthDiscipline": 74
+    }
   },
   {
     "id": "orrin-keel",
@@ -182,7 +218,16 @@
       "accentColor": "#d9a441",
       "hatStyle": "goggles"
     },
-    "bio": "Volcanic-timber shipwright able to patch a shattered keel mid-storm."
+    "bio": "Volcanic-timber shipwright able to patch a shattered keel mid-storm.",
+    "autonomyProfile": {
+      "motiveTrait": "glory",
+      "personalQuestTitle": "Salvage the Sun-Keel Blueprint",
+      "personalQuestGoal": "Recover master iron-keel drafts locked inside Cinderwake's volcanic forge.",
+      "personalQuestTargetIslandId": "cinderwake-reef",
+      "temptationTag": "relic",
+      "baseIndependence": 38,
+      "stealthDiscipline": 55
+    }
   },
   {
     "id": "sable-lin",
@@ -219,12 +264,21 @@
       "accentColor": "#2aa89c",
       "hatStyle": "cap"
     },
-    "bio": "Field apothecary and herbalist traveling the lagoon islands."
+    "bio": "Field apothecary and herbalist traveling the lagoon islands.",
+    "autonomyProfile": {
+      "motiveTrait": "mercy",
+      "personalQuestTitle": "Compile the Dual-Season Antidote",
+      "personalQuestGoal": "Harvest frost-bloom and ember-leaf samples from split-season islands.",
+      "personalQuestTargetIslandId": "saltspire-outpost",
+      "temptationTag": "lore",
+      "baseIndependence": 26,
+      "stealthDiscipline": 82
+    }
   },
   {
     "id": "flint-hawk",
     "name": "Flint Hawkeye",
-    "epithet": "Crow's Nest",
+    "epithet": "Gilded-Fingers",
     "role": "sniper",
     "recruited": false,
     "homeIslandId": "saltspire-outpost",
@@ -256,7 +310,16 @@
       "accentColor": "#e5b84b",
       "hatStyle": "goggles"
     },
-    "bio": "A sharp-eyed marksman who can clip a halyard rope from three hundred paces."
+    "bio": "A sharp-eyed marksman and notorious vault-thief who struggles to walk past unguarded gold without lifting it.",
+    "autonomyProfile": {
+      "motiveTrait": "greed",
+      "personalQuestTitle": "Heist the Taxman's Sovereign Ledger",
+      "personalQuestGoal": "Crack a fortified Navy pay-vault to clear an old syndicate bounty on his head.",
+      "personalQuestTargetIslandId": "saltspire-outpost",
+      "temptationTag": "gold",
+      "baseIndependence": 62,
+      "stealthDiscipline": 36
+    }
   },
   {
     "id": "lyra-chord",
@@ -293,6 +356,15 @@
       "accentColor": "#f4d37a",
       "hatStyle": "tricorn"
     },
-    "bio": "A wandering concertina virtuoso whose sea shanties bolster crew willpower under cannon fire."
+    "bio": "A wandering concertina virtuoso and light-fingered tavern trickster whose ballads hide coded smuggler verses.",
+    "autonomyProfile": {
+      "motiveTrait": "greed",
+      "personalQuestTitle": "The Stolen Brass Concertina",
+      "personalQuestGoal": "Lift back her gilded concertina from contraband brokers in Windward Market Row.",
+      "personalQuestTargetIslandId": "windward-cay",
+      "temptationTag": "gold",
+      "baseIndependence": 50,
+      "stealthDiscipline": 45
+    }
   }
 ]

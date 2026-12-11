@@ -10,9 +10,18 @@ import {
   SkipForward,
   Trophy,
   Skull,
+  Clock,
+  Wind,
 } from 'lucide-react';
 import { useGameStore } from '../game/store';
 import { getActiveCombatant, getEffectiveDefense, getHeightAdvantage } from '../game/combatEngine';
+
+function formatEscapeClock(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.ceil(totalSeconds));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
 
 export function CombatHud() {
   const phase = useGameStore((s) => s.phase);
@@ -29,8 +38,21 @@ export function CombatHud() {
   const combatStepEnemy = useGameStore((s) => s.combatStepEnemy);
   const combatCloseAndApplyResult = useGameStore((s) => s.combatCloseAndApplyResult);
   const setCombatMode = useGameStore((s) => s.setCombatMode);
+  const escapeState = useGameStore((s) => s.escapeState);
+  const tickEscapeTimer = useGameStore((s) => s.tickEscapeTimer);
+  const breakoutFromEscapeArena = useGameStore((s) => s.breakoutFromEscapeArena);
 
   const active = combat ? getActiveCombatant(combat) : null;
+  const activeEscapeArena = escapeState?.activeArena ?? null;
+
+  // Live escape clock keeps eating time during Escape Arena battles!
+  useEffect(() => {
+    if (phase !== 'combat' || !activeEscapeArena || !combat || combat.outcome !== 'ongoing') return;
+    const id = window.setInterval(() => {
+      tickEscapeTimer(1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [phase, activeEscapeArena, combat, tickEscapeTimer]);
 
   // Automatically execute Enemy AI turns after a readable 700ms beat
   useEffect(() => {
@@ -53,8 +75,49 @@ export function CombatHud() {
 
   return (
     <div className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between p-3 sm:p-4">
-      {/* TOP-CENTER: BG3-Style Initiative & Turn Order Ribbon */}
+      {/* TOP-CENTER: Escape Clock Strip (if ambush) + BG3-Style Initiative & Turn Order Ribbon */}
       <div className="flex flex-col items-center gap-1.5">
+        {activeEscapeArena && escapeState && (
+          <div
+            data-testid="combat-escape-banner"
+            className="pointer-events-auto nautical-panel rounded-lg px-3.5 py-2 flex flex-wrap items-center justify-center gap-3 border-[#e05246] max-w-[96vw]"
+          >
+            <div className="flex items-center gap-2 font-mono-num text-xs font-bold text-[#ff8a80]">
+              <Clock className="w-4 h-4 text-[#f4c96b]" />
+              <span>ESCAPE CLOCK {formatEscapeClock(escapeState.timeRemainingSeconds)}</span>
+            </div>
+            <span aria-hidden="true" className="text-[#5e7488]">·</span>
+            <span className="text-xs font-mono-num text-[#f7eed9]">
+              -{activeEscapeArena.roundTimePenalty}s / round
+            </span>
+            <button
+              type="button"
+              data-testid="escape-arena-breakout-btn"
+              onClick={() => breakoutFromEscapeArena()}
+              className="px-3 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 bg-[#2a1920] hover:bg-[#3f222e] text-[#ffd4ce] border border-[#e05246]/70 cursor-pointer whitespace-nowrap"
+            >
+              <Wind className="w-3.5 h-3.5 text-[#4fd1c5]" />
+              <span>Break Out &amp; Run (-{activeEscapeArena.breakoutPenalty}s)</span>
+            </button>
+          </div>
+        )}
+
+        {combat.arenaKind === 'ship-deck' && (
+          <div
+            data-testid="combat-boarding-banner"
+            className="pointer-events-auto nautical-panel rounded-lg px-4 py-2 flex flex-wrap items-center justify-center gap-3 border-[#4fd1c5] max-w-[96vw]"
+          >
+            <div className="flex items-center gap-2 font-display font-bold text-xs uppercase tracking-wider text-[#4fd1c5]">
+              <Swords className="w-4 h-4 text-[#f4c96b]" />
+              <span>SHIP BOARDING DECK BATTLE: {combat.boardingShipName ?? combat.encounterName}</span>
+            </div>
+            <span aria-hidden="true" className="text-[#5e7488]">·</span>
+            <span className="text-xs text-[#f7eed9]">
+              Defeat the deck garrison to capture this warship &amp; claim bonus plunder
+            </span>
+          </div>
+        )}
+
         <div className="pointer-events-auto nautical-panel rounded-lg px-3 py-2 flex flex-wrap items-center justify-center gap-2 max-w-[96vw]">
           <div className="pr-2 border-r border-[#d4a24c]/30 flex items-center gap-2">
             <div>
@@ -65,14 +128,16 @@ export function CombatHud() {
                 Round {combat.round} · Turn: {active.name}
               </div>
             </div>
-            <button
-              type="button"
-              data-testid="switch-to-open-world-btn"
-              onClick={() => setCombatMode('open-world')}
-              className="px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider bg-[#1a344c] hover:bg-[#264c6e] text-[#f4c96b] border border-[#d4a24c]/50 cursor-pointer shrink-0"
-            >
-              Open-World
-            </button>
+            {!activeEscapeArena && combat.arenaKind !== 'ship-deck' && (
+              <button
+                type="button"
+                data-testid="switch-to-open-world-btn"
+                onClick={() => setCombatMode('open-world')}
+                className="px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider bg-[#1a344c] hover:bg-[#264c6e] text-[#f4c96b] border border-[#d4a24c]/50 cursor-pointer shrink-0"
+              >
+                Open-World
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto max-w-[70vw] nautical-scroll">
@@ -367,10 +432,17 @@ export function CombatHud() {
 
             <button
               type="button"
+              data-testid="combat-continue-btn"
               onClick={() => combatCloseAndApplyResult()}
               className="w-full py-3 rounded-md font-display font-bold text-sm uppercase tracking-wider bg-[#c84236] hover:bg-[#dc4e41] text-[#fff6e5] border border-[#f2cf72] cursor-pointer"
             >
-              {combat.outcome === 'victory' ? 'Claim Loot & Continue' : 'Return to Windward Cay'}
+              {activeEscapeArena
+                ? combat.outcome === 'victory'
+                  ? 'Resume Island Escape'
+                  : 'Return to Escape Summary'
+                : combat.outcome === 'victory'
+                  ? 'Claim Loot & Continue'
+                  : 'Return to Windward Cay'}
             </button>
           </div>
         </div>

@@ -1,18 +1,27 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { CrewMemberData, IslandData } from '../data/schema';
-import { generateIslandPropPlacements, getIslandLocalHeight } from '../game/worldMath';
+import {
+  generateIslandPropPlacements,
+  getIslandLocalHeight,
+  getIslandSeasonBlend,
+  getSeasonPalette,
+} from '../game/worldMath';
 import {
   BuildingMesh,
   ControlBannerMesh,
   CookingPotProp,
   CraftingBenchProp,
+  FeastCampPropsMesh,
   LandmarkMesh,
   PirateCharacterMesh,
+  PoneglyphMonolithMesh,
   ResourceNodeProp,
+  Saga2BiomeLandmarkMesh,
   TreasureChestProp,
 } from './ProceduralModels';
 import { getWoodBumpTexture } from './textures';
+import { PoneglyphWorldPlacement, Saga2BiomeId } from '../game/variations';
 
 interface IslandChunkProps {
   island: IslandData;
@@ -21,12 +30,15 @@ interface IslandChunkProps {
   openedChests: string[];
   gatheredNodes: string[];
   encounterCleared: boolean;
+  storyFeastActive?: boolean;
+  poneglyphs?: PoneglyphWorldPlacement[];
+  saga2Biome?: Saga2BiomeId;
 }
 
 /**
- * Chunked stylized low-poly island with vertex-colored procedural terrain,
- * timber dock, clear landing zone, instanced trees & rocks, buildings, landmarks,
- * resource nodes, chests, build zone, and faction control banner.
+ * Chunked stylized low-poly island with vertex-colored seasonal & split-season procedural terrain,
+ * timber dock, clear landing zone, instanced seasonal trees & rocks, split-season border markers,
+ * buildings, landmarks, resource nodes, chests, build zone, and faction control banner.
  */
 export const IslandChunk = React.memo(function IslandChunk({
   island,
@@ -35,26 +47,55 @@ export const IslandChunk = React.memo(function IslandChunk({
   openedChests,
   gatheredNodes,
   encounterCleared,
+  storyFeastActive = false,
+  poneglyphs = [],
+  saga2Biome,
 }: IslandChunkProps) {
   const trunkInstRef = useRef<THREE.InstancedMesh>(null);
   const crownInstRef = useRef<THREE.InstancedMesh>(null);
   const rockInstRef = useRef<THREE.InstancedMesh>(null);
+  const seamInstRef = useRef<THREE.InstancedMesh>(null);
   const woodBump = useMemo(() => getWoodBumpTexture(), []);
 
-  // Build vertex-colored procedural terrain BufferGeometry once per island
+  // Build vertex-colored procedural terrain BufferGeometry once per island (supports split-season blending!)
   const terrainGeo = useMemo(() => {
     const size = island.radius * 2.35;
-    const segs = 34;
+    const segs = island.radius >= 50 ? 44 : 34;
     const geo = new THREE.PlaneGeometry(size, size, segs, segs);
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
-    const sandCol = new THREE.Color(island.palette.sand);
-    const grassCol = new THREE.Color(island.palette.grass);
-    const rockCol = new THREE.Color(island.palette.rock);
+    const hasSeasonProfile = Boolean(island.seasonProfile);
+    const baseSand = new THREE.Color(island.palette.sand);
+    const baseGrass = new THREE.Color(island.palette.grass);
+    const baseRock = new THREE.Color(island.palette.rock);
     const pathCol = new THREE.Color('#c8b48c');
+
+    const sandA = new THREE.Color();
+    const grassA = new THREE.Color();
+    const rockA = new THREE.Color();
+    const sandB = new THREE.Color();
+    const grassB = new THREE.Color();
+    const rockB = new THREE.Color();
+    const sandCol = new THREE.Color();
+    const grassCol = new THREE.Color();
+    const rockCol = new THREE.Color();
     const c = new THREE.Color();
+
+    if (hasSeasonProfile && island.seasonProfile) {
+      const palA = getSeasonPalette(island.seasonProfile.primarySeason, island.biome);
+      const palB = getSeasonPalette(
+        island.seasonProfile.secondarySeason ?? island.seasonProfile.primarySeason,
+        island.biome,
+      );
+      sandA.set(palA.sand);
+      grassA.set(palA.grass);
+      rockA.set(palA.rock);
+      sandB.set(palB.sand);
+      grassB.set(palB.grass);
+      rockB.set(palB.rock);
+    }
 
     for (let i = 0; i < pos.count; i++) {
       const lx = pos.getX(i);
@@ -62,20 +103,31 @@ export const IslandChunk = React.memo(function IslandChunk({
       const h = getIslandLocalHeight(island, lx, lz);
       pos.setY(i, h);
 
+      if (hasSeasonProfile) {
+        const { blend } = getIslandSeasonBlend(island, lx, lz);
+        sandCol.copy(sandA).lerp(sandB, blend);
+        grassCol.copy(grassA).lerp(grassB, blend);
+        rockCol.copy(rockA).lerp(rockB, blend);
+      } else {
+        sandCol.copy(baseSand);
+        grassCol.copy(baseGrass);
+        rockCol.copy(baseRock);
+      }
+
       // Blend biome vertex colors by elevation + landing road tint
       const landDist = Math.hypot(lx - island.landingZoneOffset.x, lz - island.landingZoneOffset.z);
-      if (h < 0.72) {
+      if (h < 0.85) {
         c.copy(sandCol);
       } else if (h < island.maxElevation * 0.62) {
-        const t = Math.min(1, (h - 0.72) / 2.2);
+        const t = Math.min(1, (h - 0.85) / 2.6);
         c.copy(sandCol).lerp(grassCol, t);
       } else {
-        const t = Math.min(1, (h - island.maxElevation * 0.62) / 3.0);
+        const t = Math.min(1, (h - island.maxElevation * 0.62) / 3.4);
         c.copy(grassCol).lerp(rockCol, t);
       }
 
-      if (landDist < 5.5 && h > 0.35) {
-        c.lerp(pathCol, 0.55);
+      if (landDist < 6.8 && h > 0.35) {
+        c.lerp(pathCol, 0.45);
       }
 
       colors[i * 3] = c.r;
@@ -90,12 +142,11 @@ export const IslandChunk = React.memo(function IslandChunk({
 
   const propsData = useMemo(() => generateIslandPropPlacements(island), [island]);
 
-  // Populate InstancedMesh transforms & color tints for trees and rocks
+  // Populate InstancedMesh transforms & seasonal color tints for trees, rocks, and split-season seam markers
   useLayoutEffect(() => {
     const dummy = new THREE.Object3D();
-    const baseFoliage = new THREE.Color(island.palette.foliage);
-    const baseRock = new THREE.Color(island.palette.rock);
     const tmpCol = new THREE.Color();
+    const hasSeason = Boolean(island.seasonProfile);
 
     if (trunkInstRef.current && crownInstRef.current) {
       propsData.trees.forEach((t, idx) => {
@@ -106,14 +157,17 @@ export const IslandChunk = React.memo(function IslandChunk({
         dummy.updateMatrix();
         trunkInstRef.current!.setMatrixAt(idx, dummy.matrix);
 
-        // Foliage crown
+        // Foliage crown (taller pine-like proportions in winter, wider blossom/maple in spring/autumn)
+        const crownStretchY = t.season === 'winter' ? 1.28 : 0.92;
+        const crownStretchXZ = t.season === 'winter' ? 0.95 : 1.18;
         dummy.position.set(t.x, t.y + 3.45 * t.scale, t.z);
         dummy.rotation.set(0, t.rotY * 1.3, 0);
-        dummy.scale.set(t.scale * 1.15, t.scale * 0.9, t.scale * 1.15);
+        dummy.scale.set(t.scale * crownStretchXZ, t.scale * crownStretchY, t.scale * crownStretchXZ);
         dummy.updateMatrix();
         crownInstRef.current!.setMatrixAt(idx, dummy.matrix);
 
-        tmpCol.copy(baseFoliage).offsetHSL(0, 0, t.tint * 0.45);
+        const pal = hasSeason ? getSeasonPalette(t.season, island.biome) : null;
+        tmpCol.set(pal ? pal.foliage : island.palette.foliage).offsetHSL(0, 0, t.tint * 0.42);
         crownInstRef.current!.setColorAt(idx, tmpCol);
       });
       trunkInstRef.current.instanceMatrix.needsUpdate = true;
@@ -130,14 +184,31 @@ export const IslandChunk = React.memo(function IslandChunk({
         dummy.scale.set(r.scale * 1.2, r.scale * 0.82, r.scale);
         dummy.updateMatrix();
         rockInstRef.current!.setMatrixAt(idx, dummy.matrix);
-        tmpCol.copy(baseRock).offsetHSL(0, 0, r.tint * 0.4);
+        const pal = hasSeason ? getSeasonPalette(r.season, island.biome) : null;
+        tmpCol.set(pal ? pal.rock : island.palette.rock).offsetHSL(0, 0, r.tint * 0.35);
         rockInstRef.current!.setColorAt(idx, tmpCol);
       });
       rockInstRef.current.instanceMatrix.needsUpdate = true;
       if (rockInstRef.current.instanceColor) rockInstRef.current.instanceColor.needsUpdate = true;
       rockInstRef.current.computeBoundingSphere();
     }
-  }, [propsData, island.palette.foliage, island.palette.rock]);
+
+    if (seamInstRef.current && propsData.seamMarkers.length > 0) {
+      propsData.seamMarkers.forEach((m, idx) => {
+        dummy.position.set(m.x, m.y + 1.05 * m.scale, m.z);
+        dummy.rotation.set(m.tint, m.rotY, -m.tint);
+        dummy.scale.set(m.scale * 0.72, m.scale * 1.65, m.scale * 0.72);
+        dummy.updateMatrix();
+        seamInstRef.current!.setMatrixAt(idx, dummy.matrix);
+        const pal = getSeasonPalette(m.season, island.biome);
+        tmpCol.set(pal.accent);
+        seamInstRef.current!.setColorAt(idx, tmpCol);
+      });
+      seamInstRef.current.instanceMatrix.needsUpdate = true;
+      if (seamInstRef.current.instanceColor) seamInstRef.current.instanceColor.needsUpdate = true;
+      seamInstRef.current.computeBoundingSphere();
+    }
+  }, [propsData, island]);
 
   const groundY = (lx: number, lz: number) => Math.max(0.2, getIslandLocalHeight(island, lx, lz));
 
@@ -150,7 +221,7 @@ export const IslandChunk = React.memo(function IslandChunk({
 
       {/* Shallow turquoise coastal foam ring */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.08, 0]}>
-        <ringGeometry args={[island.radius * 0.9, island.radius * 1.07, 42]} />
+        <ringGeometry args={[island.radius * 0.9, island.radius * 1.07, 48]} />
         <meshBasicMaterial color="#7ce3d6" transparent opacity={0.32} depthWrite={false} />
       </mesh>
 
@@ -189,7 +260,7 @@ export const IslandChunk = React.memo(function IslandChunk({
         <ControlBannerMesh controlState={island.factionControl} />
       </group>
 
-      {/* Instanced Trees (Trunks + Foliage Crowns) */}
+      {/* Instanced Trees (Trunks + Seasonal Foliage Crowns) */}
       <instancedMesh
         ref={trunkInstRef}
         args={[undefined, undefined, propsData.trees.length]}
@@ -208,7 +279,7 @@ export const IslandChunk = React.memo(function IslandChunk({
         <meshStandardMaterial flatShading roughness={0.78} />
       </instancedMesh>
 
-      {/* Instanced Coastal Rocks */}
+      {/* Instanced Coastal & Ridge Rocks */}
       <instancedMesh
         ref={rockInstRef}
         args={[undefined, undefined, propsData.rocks.length]}
@@ -219,19 +290,69 @@ export const IslandChunk = React.memo(function IslandChunk({
         <meshStandardMaterial flatShading roughness={0.88} />
       </instancedMesh>
 
-      {/* Landmarks */}
+      {/* Split-Season Micro-Climate Divide Spires (Frost Crystals / Amber Totems / Magma Shards) */}
+      {propsData.seamMarkers.length > 0 && (
+        <instancedMesh
+          ref={seamInstRef}
+          args={[undefined, undefined, propsData.seamMarkers.length]}
+          castShadow
+        >
+          <octahedronGeometry args={[0.82, 0]} />
+          <meshStandardMaterial flatShading roughness={0.35} metalness={0.2} />
+        </instancedMesh>
+      )}
+
+      {/* Landmarks (or live Saga II Biome Centerpiece Landmark on the 6th preview island) */}
       {island.landmarks.map((lm) => (
         <group
           key={lm.id}
           position={[lm.offsetX, groundY(lm.offsetX, lm.offsetZ) - 0.15, lm.offsetZ]}
         >
-          <LandmarkMesh
-            type={lm.type}
-            accentColor={island.palette.accent}
-            discovered={discoveredLandmarks.includes(lm.id)}
-          />
+          {saga2Biome ? (
+            <Saga2BiomeLandmarkMesh biome={saga2Biome} />
+          ) : (
+            <LandmarkMesh
+              type={lm.type}
+              accentColor={island.palette.accent}
+              discovered={discoveredLandmarks.includes(lm.id)}
+            />
+          )}
         </group>
       ))}
+
+      {/* Physical Carved Poneglyph Monoliths on this island */}
+      {poneglyphs.map((pg) => {
+        const localX = pg.x - island.travelPosition.x;
+        const localZ = pg.z - island.travelPosition.z;
+        return (
+          <group
+            key={pg.clueId}
+            position={[localX, groundY(localX, localZ) - 0.08, localZ]}
+          >
+            <PoneglyphMonolithMesh
+              clueKind={pg.clueKind}
+              deciphered={pg.deciphered}
+              discovered={pg.discovered}
+            />
+          </group>
+        );
+      })}
+
+      {/* Dynamic Post-Arc Celebration Feast Camp Props */}
+      {storyFeastActive && (
+        <group
+          position={[
+            (island.cookingOffset?.x ?? island.landingZoneOffset.x + 5) + 0.5,
+            groundY(
+              (island.cookingOffset?.x ?? island.landingZoneOffset.x + 5) + 0.5,
+              (island.cookingOffset?.z ?? island.landingZoneOffset.z - 6) - 4.2,
+            ),
+            (island.cookingOffset?.z ?? island.landingZoneOffset.z - 6) - 4.2,
+          ]}
+        >
+          <FeastCampPropsMesh />
+        </group>
+      )}
 
       {/* Buildings */}
       {island.buildings.map((b) => (

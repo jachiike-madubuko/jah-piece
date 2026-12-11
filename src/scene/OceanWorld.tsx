@@ -15,20 +15,44 @@ import { inputController } from '../game/input';
 import {
   findNearestIsland,
   getIslandDockWorldPos,
+  getIslandSeasonAt,
+  getIslandZoneAt,
   getWaveHeight,
   getWorldTerrainHeight,
   getWorldTerrainSlope,
 } from '../game/worldMath';
 import { IslandChunk } from './IslandChunk';
-import { PirateCharacterMesh, StylizedShipMesh } from './ProceduralModels';
+import {
+  BossCharacterMesh,
+  BossTelegraphMesh,
+  PirateCharacterMesh,
+  RivalShipMesh,
+  SeaGateBarrierMesh,
+  ShipDeckBoardingArenaMesh,
+  StoryAnchorMarkerMesh,
+  StylizedShipMesh,
+} from './ProceduralModels';
 import { soundFx } from '../game/audio';
 import { getActiveCombatant } from '../game/combatEngine';
+import { canBoardEnemyShip } from '../game/navalEngine';
 import {
   computeDesiredCameraYaw,
   dampAngle,
   getFighterAttackSlots,
+  isPositionInsideBossTelegraph,
   normalizeAngle,
 } from '../game/openWorldCombat';
+import { getActiveStoryBeat } from '../game/storyEngine';
+import {
+  BOSS_ARCHETYPES,
+  COMBAT_FEEL_PRESETS,
+  SAGA2_BIOMES,
+  createSaga2PreviewIsland,
+  getBeatWorldAnchor,
+  getPoneglyphWorldPlacements,
+  getSeaGateWorldBarriers,
+  isIslandFeastActive,
+} from '../game/variations';
 
 /** Detect software WebGL (SwiftShader/llvmpipe) to pace frames cleanly without starving headless Chromium */
 const isSoftwareGl: boolean = (() => {
@@ -291,6 +315,11 @@ function AtmosphereRig() {
 function PlacedStructuresLayer() {
   const placedBuilds = useGameStore((s) => s.placedBuilds);
   const islands = useGameStore((s) => s.db.islands);
+  const saga2Biome = useGameStore((s) => s.saga2Biome);
+  const allIslands = useMemo(
+    () => [...islands, createSaga2PreviewIsland(saga2Biome)],
+    [islands, saga2Biome],
+  );
   const refs = useRef<Record<string, THREE.Group | null>>({});
 
   useFrame((_, rawDt) => {
@@ -299,7 +328,7 @@ function PlacedStructuresLayer() {
     for (const obj of placedBuilds) {
       const grp = refs.current[obj.id];
       if (!grp) continue;
-      const groundH = getWorldTerrainHeight(islands, obj.x, obj.z).height;
+      const groundH = getWorldTerrainHeight(allIslands, obj.x, obj.z).height;
       const waterY = getWaveHeight(obj.x, obj.z, t, 1) + 0.12;
       const supportY = obj.floatsOnWater ? Math.max(groundH, waterY) : Math.max(-0.5, groundH);
 
@@ -425,14 +454,25 @@ function PlacedStructuresLayer() {
 /** 3D Tactical Combat Arena Overlay: fighters, movement ring, cover barricades, clickable ground plane */
 function TacticalCombatArenaLayer() {
   const combat = useGameStore((s) => s.combat);
+  const navalBattle = useGameStore((s) => s.navalBattle);
   const combatSelectTarget = useGameStore((s) => s.combatSelectTarget);
   const combatMoveTo = useGameStore((s) => s.combatMoveTo);
 
   if (!combat) return null;
   const active = getActiveCombatant(combat);
+  const isShipDeck = combat.arenaKind === 'ship-deck';
+  const boardingEnemyFaction =
+    navalBattle?.enemyShips.find((s) => s.id === combat.boardingEnemyShipId)?.faction ?? 'navy';
 
   return (
     <group>
+      {/* Floating Twin-Ship Grappled Boarding Deck over open ocean */}
+      {isShipDeck && (
+        <group position={[combat.arenaCenter.x, 0, combat.arenaCenter.z]}>
+          <ShipDeckBoardingArenaMesh enemyFaction={boardingEnemyFaction} />
+        </group>
+      )}
+
       {/* Clickable tactical arena floor for movement */}
       <mesh
         position={[combat.arenaCenter.x, combat.arenaCenter.y + 0.08, combat.arenaCenter.z]}
@@ -444,11 +484,11 @@ function TacticalCombatArenaLayer() {
           }
         }}
       >
-        <circleGeometry args={[18, 36]} />
+        <circleGeometry args={[isShipDeck ? 11 : 18, 36]} />
         <meshBasicMaterial
           color={combat.moveMode ? '#2aa89c' : '#d4a24c'}
           transparent
-          opacity={combat.moveMode ? 0.18 : 0.08}
+          opacity={combat.moveMode ? 0.22 : isShipDeck ? 0.04 : 0.08}
           depthWrite={false}
         />
       </mesh>
@@ -522,6 +562,124 @@ function TacticalCombatArenaLayer() {
   );
 }
 
+/** 3D Ship-to-Ship Naval Battle Arena floating on open ocean waves */
+function NavalBattleArenaLayer() {
+  const naval = useGameStore((s) => s.navalBattle);
+  const ship = useGameStore((s) => s.ship);
+  const selectNavalTarget = useGameStore((s) => s.selectNavalTarget);
+
+  if (!naval) return null;
+  const ox = naval.seaOrigin.x;
+  const oz = naval.seaOrigin.z;
+  const p = naval.playerShip;
+  const boardCheck = canBoardEnemyShip(naval, naval.selectedEnemyShipId);
+
+  return (
+    <group>
+      {/* Subtle nautical engagement perimeter ring */}
+      <mesh position={[ox, 0.2, oz]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[naval.arenaRadius - 0.5, naval.arenaRadius, 64]} />
+        <meshBasicMaterial color="#d4a24c" transparent opacity={0.28} side={THREE.DoubleSide} />
+      </mesh>
+
+      {/* Dawnbreaker Player Ship */}
+      <group
+        position={[ox + p.x, 0.24, oz + p.z]}
+        rotation={[
+          p.braceTimer > 0 ? 0.04 : 0,
+          p.yaw,
+          Math.sin(naval.elapsedSec * 1.6) * 0.045,
+        ]}
+      >
+        <StylizedShipMesh
+          variant="player"
+          sailOpen
+          hasBronzeCannons={
+            ship.upgradesInstalled.includes('upg-bronze-cannons') ||
+            ship.upgradesInstalled.includes('upg-heavy-mortar')
+          }
+          hasStormSails={ship.upgradesInstalled.includes('upg-storm-sails')}
+          hitFlash={p.hitFlashTimer > 0}
+        />
+        {/* Brace shield ring when actively bracing */}
+        {p.braceTimer > 0 && (
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.35, 0]}>
+            <ringGeometry args={[4.8, 5.4, 36]} />
+            <meshBasicMaterial color="#3be3cf" transparent opacity={0.75} side={THREE.DoubleSide} />
+          </mesh>
+        )}
+        {/* Grapple & Board perimeter indicator */}
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.16, 0]}>
+          <ringGeometry args={[p.grappleRange - 0.35, p.grappleRange, 48]} />
+          <meshBasicMaterial
+            color={boardCheck.allowed ? '#3be3cf' : '#e7be5d'}
+            transparent
+            opacity={boardCheck.allowed ? 0.5 : 0.2}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      </group>
+
+      {/* Enemy Fleet Warships (1 to 3 vessels depending on island danger & bounty) */}
+      {naval.enemyShips.map((es) => {
+        const isDead = es.status !== 'active';
+        const isSelected = naval.selectedEnemyShipId === es.id && !isDead;
+        const sailsRatio = es.maxSailsHp > 0 ? es.sailsHp / es.maxSailsHp : 1;
+        return (
+          <group
+            key={es.id}
+            position={[ox + es.x, isDead ? -0.9 : 0.24, oz + es.z]}
+            rotation={[
+              isDead ? 0.38 : Math.sin(naval.elapsedSec * 1.4 + es.x) * 0.035,
+              es.yaw,
+              isDead ? 0.45 : Math.cos(naval.elapsedSec * 1.1 + es.z) * 0.04,
+            ]}
+            onClick={(ev) => {
+              ev.stopPropagation();
+              if (!isDead) selectNavalTarget(es.id);
+            }}
+          >
+            <StylizedShipMesh
+              variant={es.faction === 'rival' ? 'rival' : 'navy'}
+              sailOpen={!isDead}
+              scale={es.scale}
+              hullTint={isDead ? '#2d3748' : es.hullTint}
+              isSelected={isSelected}
+              hitFlash={es.hitFlashTimer > 0}
+              sailsRatio={sailsRatio}
+            />
+          </group>
+        );
+      })}
+
+      {/* Live 3D Cannonball & Chain-Shot Projectiles */}
+      {naval.projectiles.map((proj) => (
+        <mesh key={proj.id} position={[ox + proj.x, proj.y, oz + proj.z]} castShadow>
+          <sphereGeometry args={[proj.kind === 'chain-shot' ? 0.45 : 0.36, 10, 10]} />
+          <meshStandardMaterial
+            color={
+              proj.kind === 'chain-shot'
+                ? '#38bdf8'
+                : proj.fromTeam === 'player'
+                  ? '#ff9d2e'
+                  : '#ef4444'
+            }
+            emissive={
+              proj.kind === 'chain-shot'
+                ? '#0ea5e9'
+                : proj.fromTeam === 'player'
+                  ? '#ff6b00'
+                  : '#dc2626'
+            }
+            emissiveIntensity={1.6}
+            roughness={0.2}
+          />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 /** 3D Open-World Free-Roam Combat Layer: live enemies, telegraphs, lock-on reticle, DBZ VFX bursts */
 function OpenWorldFightLayer() {
   const fight = useGameStore((s) => s.openWorldFight);
@@ -533,7 +691,7 @@ function OpenWorldFightLayer() {
 
   return (
     <group>
-      {/* Living Open-World Enemies */}
+      {/* Living Open-World Enemies & Multi-Phase 3D Bosses */}
       {fight.enemies.map((e) => {
         if (e.hp <= 0) return null;
         const isLocked = lockOnEnabled && lockedTargetId === e.id;
@@ -542,50 +700,80 @@ function OpenWorldFightLayer() {
           ? '#ff3b30'
           : isLocked
             ? '#f4c96b'
-            : '#c84236';
+            : e.isBoss && e.bossPhase === 2
+              ? e.bossAuraColor ?? '#ff5b49'
+              : '#c84236';
+        const maxDur = e.telegraphMaxDuration ?? 1.5;
+        const telegraphProgress = isTelegraphing ? Math.max(0.05, 1 - e.telegraphTimer / Math.max(0.1, maxDur)) : 0;
 
         return (
-          <group
-            key={e.id}
-            position={[e.x, e.y, e.z]}
-            rotation={[0, e.yaw, 0]}
-            onClick={(ev) => {
-              ev.stopPropagation();
-              useGameStore.setState({
-                lockOnEnabled: true,
-                lockedTargetId: e.id,
-                lockedTargetLabel: e.name,
-              });
-              void setLockOnEnabled;
-            }}
-          >
-            <PirateCharacterMesh
-              coatColor={e.hitFlashTimer > 0 ? '#fff4d6' : e.coatColor}
-              accentColor={e.accentColor}
-              hatStyle="navy"
-              highlightRingColor={ringColor}
-              scale={e.hitFlashTimer > 0 ? 1.18 : 1.08}
-            />
-
-            {/* Enemy Attack Telegraph Warning Ring (dodge window!) */}
-            {isTelegraphing && (
-              <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.14, 0]}>
-                <ringGeometry args={[1.3, 1.85, 24]} />
-                <meshBasicMaterial color="#ff3b30" transparent opacity={0.85} side={THREE.DoubleSide} />
-              </mesh>
-            )}
-
-            {/* Floating Lock-On Target Diamond above locked enemy */}
-            {isLocked && (
-              <mesh position={[0, 2.85, 0]} rotation={[0, Math.PI / 4, 0]}>
-                <octahedronGeometry args={[0.32, 0]} />
-                <meshStandardMaterial
-                  color="#ff5b49"
-                  emissive="#ff4136"
-                  emissiveIntensity={0.85}
-                  roughness={0.2}
+          <group key={e.id}>
+            <group
+              position={[e.x, e.y, e.z]}
+              rotation={[0, e.yaw, 0]}
+              onClick={(ev) => {
+                ev.stopPropagation();
+                useGameStore.setState({
+                  lockOnEnabled: true,
+                  lockedTargetId: e.id,
+                  lockedTargetLabel: e.name,
+                });
+                void setLockOnEnabled;
+              }}
+            >
+              {e.isBoss && e.bossArchetype ? (
+                <BossCharacterMesh
+                  archetype={e.bossArchetype}
+                  coatColor={e.coatColor}
+                  accentColor={e.accentColor}
+                  auraColor={e.bossAuraColor ?? '#ef4444'}
+                  phase={e.bossPhase ?? 1}
+                  hitFlash={e.hitFlashTimer > 0}
+                  highlightRingColor={ringColor}
                 />
-              </mesh>
+              ) : (
+                <PirateCharacterMesh
+                  coatColor={e.hitFlashTimer > 0 ? '#fff4d6' : e.coatColor}
+                  accentColor={e.accentColor}
+                  hatStyle="navy"
+                  highlightRingColor={ringColor}
+                  scale={e.hitFlashTimer > 0 ? 1.18 : 1.08}
+                />
+              )}
+
+              {/* Standard Enemy Attack Telegraph Warning Ring */}
+              {isTelegraphing && !e.isBoss && (
+                <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.14, 0]}>
+                  <ringGeometry args={[1.3, 1.85, 24]} />
+                  <meshBasicMaterial color="#ff3b30" transparent opacity={0.85} side={THREE.DoubleSide} />
+                </mesh>
+              )}
+
+              {/* Floating Lock-On Target Diamond above locked enemy */}
+              {isLocked && (
+                <mesh position={[0, e.isBoss ? 3.9 : 2.85, 0]} rotation={[0, Math.PI / 4, 0]}>
+                  <octahedronGeometry args={[0.36, 0]} />
+                  <meshStandardMaterial
+                    color="#ff5b49"
+                    emissive="#ff4136"
+                    emissiveIntensity={0.85}
+                    roughness={0.2}
+                  />
+                </mesh>
+              )}
+            </group>
+
+            {/* Boss Multi-Style Ground Telegraph Zone (anchored to cast origin!) */}
+            {isTelegraphing && e.isBoss && (
+              <group position={[e.telegraphOriginX ?? e.x, e.y, e.telegraphOriginZ ?? e.z]}>
+                <BossTelegraphMesh
+                  style={e.telegraphStyle ?? 'ring'}
+                  radius={(e.telegraphRadius ?? 5.5) * (e.bossPhase === 2 ? 1.2 : 1.0)}
+                  progress={telegraphProgress}
+                  yaw={e.telegraphAngle ?? e.yaw}
+                  color={e.bossPhase === 2 ? e.bossAuraColor ?? '#ff3b30' : '#ff3b30'}
+                />
+              </group>
             )}
           </group>
         );
@@ -635,18 +823,26 @@ function WorldSimulationController() {
   const playerRef = useRef<THREE.Group>(null);
   const shipRef = useRef<THREE.Group>(null);
   const patrolRef = useRef<THREE.Group>(null);
+  const rivalRef = useRef<THREE.Group>(null);
   const companionRefs = useRef<Record<string, THREE.Group | null>>({});
   const hudSyncAccum = useRef(0);
   const owTickAccum = useRef(0);
+  const autonomyTickAccum = useRef(0);
+  const navalTickAccum = useRef(0);
 
   const phase = useGameStore((s) => s.phase);
+  const combat = useGameStore((s) => s.combat);
   const isSailing = useGameStore((s) => s.isSailing);
   const hudMode = useGameStore((s) => s.hudMode);
   const ship = useGameStore((s) => s.ship);
   const activeCrewId = useGameStore((s) => s.activeCrewId);
   const companionStatuses = useGameStore((s) => s.companionStatuses);
-  const dbCrew = useGameStore((s) => s.db.crew);
+  const db = useGameStore((s) => s.db);
+  const story = useGameStore((s) => s.story);
+  const saga2Biome = useGameStore((s) => s.saga2Biome);
   const openWorldFight = useGameStore((s) => s.openWorldFight);
+  const dbCrew = db.crew;
+  const saga2Spec = SAGA2_BIOMES[saga2Biome];
   const activeFighter = useMemo(
     () => dbCrew.find((c) => c.id === activeCrewId && c.recruited) ?? dbCrew.find((c) => c.role === 'captain') ?? dbCrew[0],
     [dbCrew, activeCrewId],
@@ -655,11 +851,26 @@ function WorldSimulationController() {
     () => dbCrew.filter((c) => c.recruited && c.id !== activeFighter.id),
     [dbCrew, activeFighter.id],
   );
+  const activeStoryAnchor = useMemo(() => {
+    const beat = getActiveStoryBeat(db, story);
+    return beat ? getBeatWorldAnchor(db, beat) : null;
+  }, [db, story]);
+  const allIslandsMemo = useMemo(
+    () => [...db.islands, createSaga2PreviewIsland(saga2Biome)],
+    [db.islands, saga2Biome],
+  );
+  const activeStoryAnchorY = useMemo(() => {
+    if (!activeStoryAnchor) return 0.5;
+    return Math.max(0.3, getWorldTerrainHeight(allIslandsMemo, activeStoryAnchor.x, activeStoryAnchor.z).height);
+  }, [activeStoryAnchor, allIslandsMemo]);
 
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
     const state = useGameStore.getState();
-    const islands = state.db.islands;
+    const saga2Isl = createSaga2PreviewIsland(state.saga2Biome);
+    const islands = [...state.db.islands, saga2Isl];
+    simWorld.autoTriggerCooldown = Math.max(0, simWorld.autoTriggerCooldown - dt);
+    simWorld.seaGatePushToastCooldown = Math.max(0, simWorld.seaGatePushToastCooldown - dt);
 
     // Advance day/night clock smoothly
     let nextTimeOfDay = state.timeOfDay;
@@ -669,12 +880,12 @@ function WorldSimulationController() {
 
     // 1. TITLE SCREEN: Smooth atmospheric camera flyover around Windward Cay & Dawnbreaker
     if (state.phase === 'title') {
-      const t = simWorld.elapsedTime * 0.16;
-      const radius = 44;
+      const t = simWorld.elapsedTime * 0.14;
+      const radius = 72;
       const camX = Math.sin(t) * radius;
-      const camZ = 14 + Math.cos(t) * radius;
-      camera.position.set(camX, 18 + Math.sin(t * 1.4) * 2.5, camZ);
-      camera.lookAt(0, 4.5, 8);
+      const camZ = 18 + Math.cos(t) * radius;
+      camera.position.set(camX, 26 + Math.sin(t * 1.3) * 3.0, camZ);
+      camera.lookAt(0, 5.5, 6);
       if (shipRef.current) {
         const wy = getWaveHeight(simWorld.shipPos.x, simWorld.shipPos.z, simWorld.elapsedTime, 0.85);
         shipRef.current.position.set(simWorld.shipPos.x, wy + 0.18, simWorld.shipPos.z);
@@ -687,14 +898,19 @@ function WorldSimulationController() {
       return;
     }
 
-    // 2. TACTICAL COMBAT CAMERA: Elevated isometric BG3 framing of combat arena
+    // 2. TACTICAL COMBAT CAMERA: Elevated isometric BG3 framing of island or floating ship-deck boarding arena
     if (state.phase === 'combat' && state.combat) {
       const ac = state.combat.arenaCenter;
+      const isDeck = state.combat.arenaKind === 'ship-deck';
       const active = getActiveCombatant(state.combat);
-      const focusX = active ? ac.x * 0.65 + active.position.x * 0.35 : ac.x;
-      const focusZ = active ? ac.z * 0.65 + active.position.z * 0.35 : ac.z;
-      _camDesired.set(focusX + 10.5, ac.y + 13.5, focusZ + 14.5);
-      _camTarget.set(focusX, ac.y + 1.1, focusZ);
+      const focusX = active ? ac.x * 0.72 + active.position.x * 0.28 : ac.x;
+      const focusZ = active ? ac.z * 0.72 + active.position.z * 0.28 : ac.z;
+      _camDesired.set(
+        focusX + (isDeck ? 11.5 : 10.5),
+        ac.y + (isDeck ? 11.8 : 13.5),
+        focusZ + (isDeck ? 13.5 : 14.5),
+      );
+      _camTarget.set(focusX, ac.y + (isDeck ? 1.2 : 1.1), focusZ);
       const damp = 1 - Math.exp(-6 * dt);
       camera.position.lerp(_camDesired, damp);
       if (simWorld.cameraShake > 0.01) {
@@ -703,6 +919,85 @@ function WorldSimulationController() {
         simWorld.cameraShake *= Math.exp(-10 * dt);
       }
       camera.lookAt(_camTarget);
+      return;
+    }
+
+    // 2A. DEDICATED SHIP-TO-SHIP NAVAL BATTLE SIMULATION & CAMERA
+    if (state.phase === 'naval' && state.navalBattle) {
+      const inpNaval = inputController.sampleAndConsume(dt);
+      const throttle = -inpNaval.moveZ;
+      const turn = -inpNaval.moveX;
+
+      if (inpNaval.attackJustPressed) {
+        state.fireNavalBroadside('cannonball');
+      }
+      if (inpNaval.power1JustPressed) {
+        state.fireNavalBroadside('chain-shot');
+      }
+      if (inpNaval.power2JustPressed) {
+        state.repairNavalHull();
+      }
+      if (inpNaval.interactJustPressed) {
+        const nbNow = useGameStore.getState().navalBattle;
+        if (nbNow && canBoardEnemyShip(nbNow, nbNow.selectedEnemyShipId).allowed) {
+          state.boardEnemyShip(nbNow.selectedEnemyShipId ?? undefined);
+          return;
+        }
+      }
+
+      navalTickAccum.current += dt;
+      if (navalTickAccum.current >= 0.055) {
+        const stepDt = Math.min(0.11, navalTickAccum.current);
+        navalTickAccum.current = 0;
+        state.stepNavalBattle(stepDt, throttle, turn);
+      }
+
+      const nb = useGameStore.getState().navalBattle;
+      if (nb) {
+        const ox = nb.seaOrigin.x;
+        const oz = nb.seaOrigin.z;
+        const px = ox + nb.playerShip.x;
+        const pz = oz + nb.playerShip.z;
+        const sel =
+          nb.enemyShips.find((s) => s.id === nb.selectedEnemyShipId && s.status === 'active') ??
+          nb.enemyShips.find((s) => s.status === 'active');
+
+        if (sel) {
+          const ex = ox + sel.x;
+          const ez = oz + sel.z;
+          const midX = px * 0.58 + ex * 0.42;
+          const midZ = pz * 0.58 + ez * 0.42;
+          const dx = ex - px;
+          const dz = ez - pz;
+          const d = Math.max(1, Math.hypot(dx, dz));
+          // Elevate camera behind Dawnbreaker angled toward the selected enemy warship
+          _camDesired.set(
+            px - (dx / d) * 26 + (-dz / d) * 10,
+            19 + Math.min(8, d * 0.14),
+            pz - (dz / d) * 26 + (dx / d) * 10,
+          );
+          _camTarget.set(midX, 2.2, midZ);
+        } else {
+          _camDesired.set(px + 20, 20, pz + 24);
+          _camTarget.set(px, 2.2, pz);
+        }
+        camera.position.lerp(_camDesired, 1 - Math.exp(-5.5 * dt));
+        camera.lookAt(_camTarget);
+      }
+      return;
+    }
+
+    // 2B. ESCAPE THE ISLAND CAMERA: Dramatic high-angle orbit overlooking island & getaway pier
+    if (state.phase === 'escape' && state.escapeState) {
+      const isl =
+        state.db.islands.find((i) => i.id === state.escapeState!.islandId) ??
+        state.db.islands[0];
+      const t = simWorld.elapsedTime * 0.24;
+      const orbitR = isl.radius + 26;
+      const cx = isl.travelPosition.x + Math.sin(t) * orbitR;
+      const cz = isl.travelPosition.z + Math.cos(t) * orbitR;
+      camera.position.set(cx, 26 + Math.sin(t * 1.3) * 2.4, cz);
+      camera.lookAt(isl.travelPosition.x, 4, isl.travelPosition.z + 6);
       return;
     }
 
@@ -789,11 +1084,36 @@ function WorldSimulationController() {
       const nextX = simWorld.shipPos.x + Math.sin(simWorld.shipYaw) * simWorld.shipSpeed * dt;
       const nextZ = simWorld.shipPos.z + Math.cos(simWorld.shipYaw) * simWorld.shipSpeed * dt;
 
-      // Simple coastline collision: keep ship in navigable water (terrain height < 0.25)
+      // Simple coastline collision + Locked Ocean Iron Sea-Gate barrier enforcement
       const terrainAtNext = getWorldTerrainHeight(islands, nextX, nextZ).height;
-      if (terrainAtNext < 0.25) {
-        simWorld.shipPos.x = THREE.MathUtils.clamp(nextX, -240, 240);
-        simWorld.shipPos.z = THREE.MathUtils.clamp(nextZ, -280, 120);
+      let blockedBySeaGate: { reason?: string; name: string } | null = null;
+      const seaGates = getSeaGateWorldBarriers(state.db, state.story);
+      for (const gate of seaGates) {
+        if (gate.unlocked) continue;
+        const gdx = nextX - gate.x;
+        const gdz = nextZ - gate.z;
+        const sinG = Math.sin(gate.yaw);
+        const cosG = Math.cos(gate.yaw);
+        const alongForward = gdx * sinG + gdz * cosG;
+        const acrossWidth = gdx * cosG - gdz * sinG;
+        if (Math.abs(alongForward) < 7.5 && Math.abs(acrossWidth) < gate.width * 0.56) {
+          blockedBySeaGate = { reason: gate.reason, name: gate.name };
+          break;
+        }
+      }
+
+      if (blockedBySeaGate) {
+        simWorld.shipSpeed *= -0.38;
+        if (simWorld.seaGatePushToastCooldown <= 0) {
+          simWorld.seaGatePushToastCooldown = 3.2;
+          state.pushToast(
+            `${blockedBySeaGate.name} Sealed: ${blockedBySeaGate.reason ?? 'Complete current arc to unlock sea gate.'}`,
+            'crimson',
+          );
+        }
+      } else if (terrainAtNext < 0.25) {
+        simWorld.shipPos.x = THREE.MathUtils.clamp(nextX, -260, 260);
+        simWorld.shipPos.z = THREE.MathUtils.clamp(nextZ, -290, 140);
       } else {
         simWorld.shipSpeed *= -0.25;
       }
@@ -908,13 +1228,15 @@ function WorldSimulationController() {
         if (moveMag > 0.1) simWorld.staminaLive = Math.max(5, simWorld.staminaLive - 7 * dt);
       } else {
         const wantsRun = inp.sprint && Math.hypot(wishX, wishZ) > 0.1 && simWorld.staminaLive > 4;
-        const speed = isClimbing
+        const feelSpeedMult = COMBAT_FEEL_PRESETS[state.combatFeelPreset].moveSpeedMult;
+        const baseSpeed = isClimbing
           ? 4.2
           : simWorld.playerMode === 'glide'
             ? 10.2
             : wantsRun
               ? 11.4
               : 7.0;
+        const speed = baseSpeed * feelSpeedMult;
 
         const nextX = simWorld.playerPos.x + wishX * speed * dt;
         const nextZ = simWorld.playerPos.z + wishZ * speed * dt;
@@ -1117,18 +1439,78 @@ function WorldSimulationController() {
         }
         comp.yaw = dampAngle(comp.yaw, Math.atan2(dx, dz), 12, dt);
       } else {
-        // ISLAND EXPLORATION: Auto-Gather nearby resource nodes OR roam naturally around player!
-        const distToPlayer = Math.hypot(simWorld.playerPos.x - comp.x, simWorld.playerPos.z - comp.z);
-        if (distToPlayer > 32) {
-          const fallbackAngle = simWorld.playerYaw + Math.PI + (idx % 2 === 0 ? 0.7 : -0.7);
-          const rx = simWorld.playerPos.x + Math.sin(fallbackAngle) * 3.8;
-          const rz = simWorld.playerPos.z + Math.cos(fallbackAngle) * 3.8;
-          comp.x = rx;
-          comp.z = rz;
-          comp.y = Math.max(0.35, getWorldTerrainHeight(islands, rx, rz).height);
+        const aut = latestState.crewAutonomy[ally.id];
+        if (
+          aut &&
+          (aut.assignment === 'captain-order' || aut.assignment === 'autonomous-breakoff') &&
+          aut.targetWorldPos
+        ) {
+          // AUTONOMOUS / CAPTAIN-ORDERED SPLIT MISSION: Walk physically to target island district!
+          comp.behavior = 'split_mission';
           comp.gatherTargetNodeId = null;
-          comp.gatherTimer = 0;
-        }
+          const dx = aut.targetWorldPos.x - comp.x;
+          const dz = aut.targetWorldPos.z - comp.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 2.4) {
+            const spd = aut.assignment === 'autonomous-breakoff' ? 7.2 : 6.4;
+            const step = Math.min(d - 1.8, spd * dt);
+            const nx = comp.x + (dx / d) * step;
+            const nz = comp.z + (dz / d) * step;
+            const nh = getWorldTerrainHeight(islands, nx, nz).height;
+            comp.x = nx;
+            comp.z = nz;
+            comp.y = Math.max(0.35, nh);
+            comp.yaw = dampAngle(comp.yaw, Math.atan2(dx, dz), 9, dt);
+            comp.walkDistance += step;
+          } else {
+            // Patrol / work around the mission district landmark
+            comp.wanderAngle += dt * 0.9;
+            const px = aut.targetWorldPos.x + Math.sin(comp.wanderAngle) * 2.2;
+            const pz = aut.targetWorldPos.z + Math.cos(comp.wanderAngle) * 2.2;
+            const pdx = px - comp.x;
+            const pdz = pz - comp.z;
+            const pd = Math.hypot(pdx, pdz);
+            if (pd > 0.15) {
+              const step = Math.min(pd, 2.4 * dt);
+              const nx = comp.x + (pdx / pd) * step;
+              const nz = comp.z + (pdz / pd) * step;
+              comp.x = nx;
+              comp.z = nz;
+              comp.y = Math.max(0.35, getWorldTerrainHeight(islands, nx, nz).height);
+              comp.yaw = dampAngle(comp.yaw, Math.atan2(pdx, pdz), 7, dt);
+              comp.walkDistance += step;
+            }
+          }
+        } else if (aut && aut.assignment === 'returning') {
+          // RETURNING TO CREW: Sprint back toward Captain across the island to physically rejoin!
+          comp.behavior = 'returning';
+          comp.gatherTargetNodeId = null;
+          const dx = simWorld.playerPos.x - comp.x;
+          const dz = simWorld.playerPos.z - comp.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 2.8) {
+            const step = Math.min(d - 2.0, 8.2 * dt);
+            const nx = comp.x + (dx / d) * step;
+            const nz = comp.z + (dz / d) * step;
+            comp.x = nx;
+            comp.z = nz;
+            comp.y = Math.max(0.35, getWorldTerrainHeight(islands, nx, nz).height);
+            comp.yaw = dampAngle(comp.yaw, Math.atan2(dx, dz), 11, dt);
+            comp.walkDistance += step;
+          }
+        } else {
+          // ISLAND EXPLORATION: Auto-Gather nearby resource nodes OR roam naturally around player!
+          const distToPlayer = Math.hypot(simWorld.playerPos.x - comp.x, simWorld.playerPos.z - comp.z);
+          if (distToPlayer > 36) {
+            const fallbackAngle = simWorld.playerYaw + Math.PI + (idx % 2 === 0 ? 0.7 : -0.7);
+            const rx = simWorld.playerPos.x + Math.sin(fallbackAngle) * 3.8;
+            const rz = simWorld.playerPos.z + Math.cos(fallbackAngle) * 3.8;
+            comp.x = rx;
+            comp.z = rz;
+            comp.y = Math.max(0.35, getWorldTerrainHeight(islands, rx, rz).height);
+            comp.gatherTargetNodeId = null;
+            comp.gatherTimer = 0;
+          }
 
         // Validate or find an ungathered nearby resource node on current island
         let targetNode = comp.gatherTargetNodeId
@@ -1220,13 +1602,18 @@ function WorldSimulationController() {
             comp.yaw = dampAngle(comp.yaw, Math.atan2(dx, dz), 9, dt);
           }
         }
+        }
       }
 
       // Apply 60Hz transform directly to the companion's 3D group
       const grp = companionRefs.current[ally.id];
       if (grp) {
         const bob =
-          comp.behavior === 'roam' || comp.behavior === 'gather' || comp.behavior === 'combat'
+          comp.behavior === 'roam' ||
+          comp.behavior === 'gather' ||
+          comp.behavior === 'combat' ||
+          comp.behavior === 'split_mission' ||
+          comp.behavior === 'returning'
             ? Math.abs(Math.sin(comp.walkDistance * 2.2)) * 0.1
             : 0;
         const lungePop = comp.lungeTimer > 0 ? 0.32 : 0;
@@ -1234,6 +1621,16 @@ function WorldSimulationController() {
         grp.rotation.set(comp.behavior === 'ko' ? 1.35 : 0, comp.yaw, 0);
       }
     });
+
+    // 4A-2. CREW AUTONOMY & SPLIT-OFF MISSION PROGRESSION (~1Hz tick on islands)
+    if (!latestState.isSailing && !latestState.openWorldFight && !latestState.activePanel) {
+      autonomyTickAccum.current += dt;
+      if (autonomyTickAccum.current >= 1.0) {
+        const stepDt = Math.min(2.0, autonomyTickAccum.current);
+        autonomyTickAccum.current = 0;
+        latestState.stepCrewAutonomySim(stepDt);
+      }
+    }
 
     // 4B. OPEN-WORLD FREE-ROAM TEAM COMBAT SIMULATION (~10Hz state sync: multi-target Enemy AI + AI Ally attacks)
     if (latestState.openWorldFight && !latestState.activePanel) {
@@ -1283,6 +1680,7 @@ function WorldSimulationController() {
           }
         }
 
+        const feelCfg = COMBAT_FEEL_PRESETS[latestState.combatFeelPreset];
         const updatedEnemies = latestState.openWorldFight.enemies.map((e) => {
           if (e.hp <= 0) return e;
           const isStunned = e.statuses.some((s) => s.id === 'stunned');
@@ -1304,18 +1702,51 @@ function WorldSimulationController() {
           let nz = e.z;
           let attackCooldown = Math.max(0, e.attackCooldown - stepDt);
           let telegraphTimer = e.telegraphTimer;
+          let bossPhase = e.bossPhase;
+          let telegraphOriginX = e.telegraphOriginX;
+          let telegraphOriginZ = e.telegraphOriginZ;
+          let telegraphAngle = e.telegraphAngle;
+          let telegraphMaxDuration = e.telegraphMaxDuration;
+          let telegraphAttackName = e.telegraphAttackName;
+
+          // Multi-phase 50% HP Boss Awakening!
+          if (e.isBoss && e.bossArchetype && bossPhase !== 2 && e.hp <= e.maxHp * 0.5) {
+            const spec = BOSS_ARCHETYPES[e.bossArchetype];
+            bossPhase = 2;
+            telegraphAttackName = spec.phase2TelegraphName;
+            soundFx.playBossPhase2();
+            latestState.pushToast(`${spec.name} Phase 2: ${spec.phase2Shout}`, 'crimson');
+          }
 
           if (!isStunned) {
             const desiredDist = e.archetype === 'ranged' ? 8.0 : Math.max(2.1, e.attackRange * 0.8);
-            const moveSpeed = Math.max(2.2, (e.speed / 12) * 3.8);
+            const phaseSpeedBoost = e.isBoss && bossPhase === 2 ? 1.24 : 1.0;
+            const moveSpeed = Math.max(2.2, (e.speed / 12) * 3.8 * phaseSpeedBoost);
 
             if (telegraphTimer > 0) {
               telegraphTimer = Math.max(0, telegraphTimer - stepDt);
               if (telegraphTimer === 0) {
-                if (dist <= e.attackRange + 2.4) {
-                  triggeredAttacks.push({ enemyId: e.id, targetCrewId: target.id });
+                if (e.isBoss) {
+                  const bossSnapshot = {
+                    ...e,
+                    bossPhase,
+                    telegraphOriginX,
+                    telegraphOriginZ,
+                    telegraphAngle,
+                  };
+                  // Check every standing squad member inside the ground telegraph geometry!
+                  for (const sq of squadTargets) {
+                    if (isPositionInsideBossTelegraph(bossSnapshot, sq)) {
+                      triggeredAttacks.push({ enemyId: e.id, targetCrewId: sq.id });
+                    }
+                  }
+                  attackCooldown = Math.max(1.45, (bossPhase === 2 ? 2.1 : 2.9) / feelCfg.telegraphSpeedMult);
+                } else {
+                  if (dist <= e.attackRange + 2.4) {
+                    triggeredAttacks.push({ enemyId: e.id, targetCrewId: target.id });
+                  }
+                  attackCooldown = Math.max(1.8, 3.3 - e.speed * 0.06);
                 }
-                attackCooldown = Math.max(1.8, 3.3 - e.speed * 0.06);
               }
             } else {
               if (dist > desiredDist + 0.5) {
@@ -1328,7 +1759,21 @@ function WorldSimulationController() {
               }
 
               // Start visible telegraph windup when in range & cooldown ready!
-              if (dist <= e.attackRange + 1.4 && attackCooldown <= 0) {
+              if (e.isBoss && e.bossArchetype) {
+                const spec = BOSS_ARCHETYPES[e.bossArchetype];
+                const triggerDist = (e.telegraphRadius ?? spec.telegraphRadius) + 2.2;
+                if (dist <= triggerDist && attackCooldown <= 0) {
+                  const baseDur = spec.telegraphDuration / (bossPhase === 2 ? 1.22 : 1.0);
+                  telegraphMaxDuration = Math.max(0.75, baseDur / feelCfg.telegraphSpeedMult);
+                  telegraphTimer = telegraphMaxDuration;
+                  telegraphOriginX = nx;
+                  telegraphOriginZ = nz;
+                  telegraphAngle = yawToTarget;
+                  telegraphAttackName =
+                    bossPhase === 2 ? spec.phase2TelegraphName : spec.primaryTelegraphName;
+                  soundFx.playBossTelegraph();
+                }
+              } else if (dist <= e.attackRange + 1.4 && attackCooldown <= 0) {
                 telegraphTimer = 0.7;
               }
             }
@@ -1343,6 +1788,12 @@ function WorldSimulationController() {
             yaw: yawToTarget,
             attackCooldown,
             telegraphTimer,
+            bossPhase,
+            telegraphOriginX,
+            telegraphOriginZ,
+            telegraphAngle,
+            telegraphMaxDuration,
+            telegraphAttackName,
           };
         });
 
@@ -1361,20 +1812,34 @@ function WorldSimulationController() {
       const chaseSpeed = 8.2 * tier.patrolSpeedMultiplier;
       simWorld.patrolPos.x += Math.sin(simWorld.patrolYaw) * chaseSpeed * dt;
       simWorld.patrolPos.z += Math.cos(simWorld.patrolYaw) * chaseSpeed * dt;
-      if (distToShip < 6.8 && !state.clearedEncounters.includes('enc-navy-patrol-sea')) {
-        state.startCombatEncounter('enc-navy-patrol-sea');
+      if (distToShip < 7.8) {
+        const nearestSeaIsland = findNearestIsland(islands, simWorld.shipPos.x, simWorld.shipPos.z).island;
+        state.startNavalBattle({
+          islandId: nearestSeaIsland.id,
+          encounterKind: nearestSeaIsland.dangerLevel >= 3 ? 'navy-flotilla' : 'navy-patrol',
+        });
         return;
       }
     } else {
       simWorld.patrolChasing = false;
-      simWorld.patrolPhase += dt * 0.22;
-      const targetX = 58 + Math.cos(simWorld.patrolPhase) * 28;
-      const targetZ = -34 + Math.sin(simWorld.patrolPhase) * 24;
+      simWorld.patrolPhase += dt * 0.18;
+      const targetX = 96 + Math.cos(simWorld.patrolPhase) * 34;
+      const targetZ = -52 + Math.sin(simWorld.patrolPhase) * 28;
       simWorld.patrolYaw = Math.atan2(targetX - simWorld.patrolPos.x, targetZ - simWorld.patrolPos.z);
       simWorld.patrolPos.x = THREE.MathUtils.lerp(simWorld.patrolPos.x, targetX, dt * 1.4);
       simWorld.patrolPos.z = THREE.MathUtils.lerp(simWorld.patrolPos.z, targetZ, dt * 1.4);
     }
     simWorld.patrolPos.y = getWaveHeight(simWorld.patrolPos.x, simWorld.patrolPos.z, simWorld.elapsedTime, weatherFactor) + 0.16;
+
+    // 5B. CRIMSON WAKE / SAGA II RIVAL FLAGSHIP PATROL LOOP
+    simWorld.rivalPhase += dt * 0.14;
+    const rivalTargetX = 68 + Math.cos(simWorld.rivalPhase) * 108;
+    const rivalTargetZ = -206 + Math.sin(simWorld.rivalPhase * 0.85) * 52;
+    simWorld.rivalYaw = Math.atan2(rivalTargetX - simWorld.rivalPos.x, rivalTargetZ - simWorld.rivalPos.z);
+    simWorld.rivalPos.x = THREE.MathUtils.lerp(simWorld.rivalPos.x, rivalTargetX, dt * 1.1);
+    simWorld.rivalPos.z = THREE.MathUtils.lerp(simWorld.rivalPos.z, rivalTargetZ, dt * 1.1);
+    simWorld.rivalPos.y =
+      getWaveHeight(simWorld.rivalPos.x, simWorld.rivalPos.z, simWorld.elapsedTime, weatherFactor) + 0.18;
 
     // 6. UPDATE 3D ACTOR MESH TRANSFORMS
     if (playerRef.current) {
@@ -1399,6 +1864,15 @@ function WorldSimulationController() {
         Math.sin(simWorld.elapsedTime * 1.5) * 0.03,
         simWorld.patrolYaw,
         Math.cos(simWorld.elapsedTime * 1.2) * 0.03,
+      );
+    }
+
+    if (rivalRef.current) {
+      rivalRef.current.position.set(simWorld.rivalPos.x, simWorld.rivalPos.y, simWorld.rivalPos.z);
+      rivalRef.current.rotation.set(
+        Math.sin(simWorld.elapsedTime * 1.3 + 1) * 0.035,
+        simWorld.rivalYaw,
+        Math.cos(simWorld.elapsedTime * 1.1) * 0.035,
       );
     }
 
@@ -1477,6 +1951,33 @@ function WorldSimulationController() {
         }
       };
 
+      // Proximity Auto-Trigger for Active 3D Story Beat Anchor (with exit hysteresis)
+      const activeBeatNow = getActiveStoryBeat(state.db, state.story);
+      const beatAnchor = activeBeatNow ? getBeatWorldAnchor(state.db, activeBeatNow) : null;
+      if (beatAnchor) {
+        const px = state.isSailing ? simWorld.shipPos.x : simWorld.playerPos.x;
+        const pz = state.isSailing ? simWorld.shipPos.z : simWorld.playerPos.z;
+        const anchorDist = Math.hypot(px - beatAnchor.x, pz - beatAnchor.z);
+        const autoRadius = state.isSailing ? 16.0 : beatAnchor.triggerRadius;
+
+        if (simWorld.dismissedBeatAnchorId === beatAnchor.beatId && anchorDist > autoRadius + 5.5) {
+          simWorld.dismissedBeatAnchorId = null;
+        }
+
+        if (
+          !state.activePanel &&
+          !state.activeStoryBeatModalId &&
+          !state.openWorldFight &&
+          anchorDist <= autoRadius &&
+          simWorld.dismissedBeatAnchorId !== beatAnchor.beatId &&
+          simWorld.autoTriggerCooldown <= 0
+        ) {
+          simWorld.lastAutoTriggeredBeatId = beatAnchor.beatId;
+          simWorld.autoTriggerCooldown = 2.0;
+          state.openStoryBeatModal(beatAnchor.beatId);
+        }
+      }
+
       if (state.isSailing) {
         const dockPos = getIslandDockWorldPos(nearestIsland);
         const dockDist = Math.hypot(simWorld.shipPos.x - dockPos.x, simWorld.shipPos.z - dockPos.z);
@@ -1489,6 +1990,20 @@ function WorldSimulationController() {
           x: dockPos.x,
           y: dockPos.y,
           z: dockPos.z,
+        });
+
+        // Nearby Rival Flagship prompt on the high seas
+        const rivalDist = Math.hypot(simWorld.shipPos.x - simWorld.rivalPos.x, simWorld.shipPos.z - simWorld.rivalPos.z);
+        const rSpec = SAGA2_BIOMES[state.saga2Biome];
+        consider(rivalDist, 26, {
+          id: 'rival-ship-hail',
+          kind: 'rival_ship',
+          label: `Hail ${rSpec.rivalShipName}`,
+          sublabel: `${rSpec.rivalArchetypeLabel} · Inspect Rival Charter`,
+          islandId: nearestIsland.id,
+          x: simWorld.rivalPos.x,
+          y: simWorld.rivalPos.y,
+          z: simWorld.rivalPos.z,
         });
       } else {
         // Ship boarding
@@ -1637,6 +2152,59 @@ function WorldSimulationController() {
             z: ez,
           });
         }
+
+        // Physical 3D Story Beat Anchor manual [E] re-open prompt
+        if (beatAnchor && beatAnchor.islandId === nearestIsland.id) {
+          const bd = Math.hypot(simWorld.playerPos.x - beatAnchor.x, simWorld.playerPos.z - beatAnchor.z);
+          consider(bd, 10.5, {
+            id: `story-${beatAnchor.beatId}`,
+            kind: 'story_anchor',
+            label: `Story Scene: ${beatAnchor.title}`,
+            sublabel: `${beatAnchor.speakerName} · Press E to trigger`,
+            targetId: beatAnchor.beatId,
+            islandId: nearestIsland.id,
+            x: beatAnchor.x,
+            y: 1,
+            z: beatAnchor.z,
+          });
+        }
+
+        // Carved Poneglyph Monolith inspection / decipher prompt
+        const islandPoneglyphs = getPoneglyphWorldPlacements(state.db, state.story).filter(
+          (pg) => pg.islandId === nearestIsland.id,
+        );
+        for (const pg of islandPoneglyphs) {
+          const pd = Math.hypot(simWorld.playerPos.x - pg.x, simWorld.playerPos.z - pg.z);
+          consider(pd, 6.8, {
+            id: `poneglyph-${pg.clueId}`,
+            kind: 'poneglyph',
+            label: pg.deciphered ? `Inspect ${pg.title}` : `Decipher ${pg.title}`,
+            sublabel: pg.deciphered ? 'Already deciphered in Grand Chronicle' : 'Ancient Poneglyph Monolith · Press E',
+            targetId: pg.clueId,
+            islandId: nearestIsland.id,
+            x: pg.x,
+            y: 1,
+            z: pg.z,
+          });
+        }
+        // Nearby Recruited Companion Parley / Field Order Prompt
+        for (const ally of recruitedAllies) {
+          const comp = simWorld.companions[ally.id];
+          if (!comp || ally.stats.hp <= 0) continue;
+          const cd = Math.hypot(simWorld.playerPos.x - comp.x, simWorld.playerPos.z - comp.z);
+          const aut = state.crewAutonomy[ally.id];
+          consider(cd, 4.6, {
+            id: `talk-crew-${ally.id}`,
+            kind: 'talk_crew',
+            label: `Talk / Order ${ally.name}`,
+            sublabel: aut ? `${aut.currentObjective} · Press E` : 'Captain Parley & Field Orders',
+            targetId: ally.id,
+            islandId: nearestIsland.id,
+            x: comp.x,
+            y: comp.y,
+            z: comp.z,
+          });
+        }
       }
 
       const nextStatuses: Record<string, CompanionBehavior> = {};
@@ -1644,12 +2212,19 @@ function WorldSimulationController() {
         nextStatuses[cid] = comp.behavior;
       }
 
+      const localX = simWorld.playerPos.x - nearestIsland.travelPosition.x;
+      const localZ = simWorld.playerPos.z - nearestIsland.travelPosition.z;
+      const activeZone = getIslandZoneAt(nearestIsland, simWorld.playerPos.x, simWorld.playerPos.z);
+      const activeSeason = getIslandSeasonAt(nearestIsland, localX, localZ);
+
       state.syncHudFromSim({
         mode: simWorld.playerMode,
         speedKnots: Math.round(Math.abs(simWorld.shipSpeed) * 1.2),
         stamina: simWorld.staminaLive,
         maxStamina: simWorld.maxStaminaLive,
         currentIslandId: nearestIsland.id,
+        currentZoneName: state.isSailing ? 'Open Sea Lane' : activeZone?.name ?? nearestIsland.name,
+        currentSeason: activeSeason,
         nearbyPrompt: bestPrompt,
         timeOfDay: nextTimeOfDay,
         companionStatuses: nextStatuses,
@@ -1663,7 +2238,7 @@ function WorldSimulationController() {
       <group
         ref={playerRef}
         position={[simWorld.playerPos.x, simWorld.playerPos.y, simWorld.playerPos.z]}
-        visible={!isSailing && phase !== 'combat'}
+        visible={!isSailing && phase !== 'combat' && phase !== 'naval'}
       >
         <PirateCharacterMesh
           coatColor={activeFighter.appearance.coatColor}
@@ -1679,6 +2254,7 @@ function WorldSimulationController() {
 
       {/* Live 3D Recruited Crew Companions (Roam, Auto-Gather, Sail on Deck, Fight Live) */}
       {phase !== 'combat' &&
+        phase !== 'naval' &&
         companionCrew.map((ally) => {
           const comp = simWorld.companions[ally.id];
           const status = companionStatuses[ally.id] ?? comp?.behavior ?? 'roam';
@@ -1687,9 +2263,13 @@ function WorldSimulationController() {
               ? '#64748b'
               : status === 'combat'
                 ? '#3be3cf'
-                : status === 'gather'
-                  ? '#f4c96b'
-                  : undefined;
+                : status === 'split_mission'
+                  ? '#f59e0b'
+                  : status === 'returning'
+                    ? '#38bdf8'
+                    : status === 'gather'
+                      ? '#f4c96b'
+                      : undefined;
 
           return (
             <group
@@ -1714,15 +2294,19 @@ function WorldSimulationController() {
           );
         })}
 
-      {/* Player Ship: Dawnbreaker */}
+      {/* Player Ship: Dawnbreaker (hidden during dedicated Naval Battle & Ship-Deck Boarding where arena renders ships) */}
       <group
         ref={shipRef}
         position={[simWorld.shipPos.x, simWorld.shipPos.y, simWorld.shipPos.z]}
+        visible={phase !== 'naval' && combat?.arenaKind !== 'ship-deck'}
       >
         <StylizedShipMesh
           variant="player"
           sailOpen={isSailing || phase === 'title'}
-          hasBronzeCannons={ship.upgradesInstalled.includes('upg-bronze-cannons')}
+          hasBronzeCannons={
+            ship.upgradesInstalled.includes('upg-bronze-cannons') ||
+            ship.upgradesInstalled.includes('upg-heavy-mortar')
+          }
           hasStormSails={ship.upgradesInstalled.includes('upg-storm-sails')}
         />
       </group>
@@ -1731,23 +2315,60 @@ function WorldSimulationController() {
       <group
         ref={patrolRef}
         position={[simWorld.patrolPos.x, simWorld.patrolPos.y, simWorld.patrolPos.z]}
+        visible={phase !== 'naval' && combat?.arenaKind !== 'ship-deck'}
       >
         <StylizedShipMesh variant="navy" sailOpen />
       </group>
+
+      {/* Live Crimson Wake / Saga II Rival Flagship */}
+      <group
+        ref={rivalRef}
+        position={[simWorld.rivalPos.x, simWorld.rivalPos.y, simWorld.rivalPos.z]}
+        visible={phase !== 'naval' && combat?.arenaKind !== 'ship-deck'}
+      >
+        <RivalShipMesh
+          hullColor={saga2Spec.rivalHullColor}
+          sailColor={saga2Spec.rivalSailColor}
+          accentColor={saga2Spec.rivalAccentColor}
+        />
+      </group>
+
+      {/* Active Physical 3D Story Beat Anchor (NPC + Brass Waypoint Ring & Diamond) */}
+      {phase === 'playing' && activeStoryAnchor && (
+        <group position={[activeStoryAnchor.x, activeStoryAnchorY, activeStoryAnchor.z]}>
+          <StoryAnchorMarkerMesh
+            accentColor={activeStoryAnchor.accentColor}
+            triggerRadius={activeStoryAnchor.triggerRadius}
+          />
+          {activeStoryAnchor.anchorKind === 'npc' && (
+            <PirateCharacterMesh
+              coatColor={activeStoryAnchor.coatColor}
+              accentColor={activeStoryAnchor.accentColor}
+              hatStyle={activeStoryAnchor.phaseKind === 'captain_fight' ? 'navy' : 'tricorn'}
+              scale={1.12}
+            />
+          )}
+        </group>
+      )}
     </>
   );
 }
 
 /** Root isolated 3D WebGL Canvas container */
 export const OceanWorld = React.memo(function OceanWorld() {
-  const islands = useGameStore((s) => s.db.islands);
-  const crew = useGameStore((s) => s.db.crew);
+  const db = useGameStore((s) => s.db);
+  const story = useGameStore((s) => s.story);
+  const saga2Biome = useGameStore((s) => s.saga2Biome);
   const discoveredLandmarks = useGameStore((s) => s.discoveredLandmarks);
   const openedChests = useGameStore((s) => s.openedChests);
   const gatheredNodes = useGameStore((s) => s.gatheredNodes);
   const clearedEncounters = useGameStore((s) => s.clearedEncounters);
   const openWorldFight = useGameStore((s) => s.openWorldFight);
   const phase = useGameStore((s) => s.phase);
+
+  const saga2Island = useMemo(() => createSaga2PreviewIsland(saga2Biome), [saga2Biome]);
+  const allPoneglyphs = useMemo(() => getPoneglyphWorldPlacements(db, story), [db, story]);
+  const seaGateBarriers = useMemo(() => getSeaGateWorldBarriers(db, story), [db, story]);
 
   return (
     <div
@@ -1758,7 +2379,7 @@ export const OceanWorld = React.memo(function OceanWorld() {
         frameloop={isSoftwareGl ? 'demand' : 'always'}
         dpr={isSoftwareGl ? 1 : [1, 2]}
         shadows={!isSoftwareGl}
-        camera={{ fov: 54, near: 0.3, far: 480, position: [0, 16, 46] }}
+        camera={{ fov: 54, near: 0.3, far: 540, position: [0, 16, 46] }}
         gl={{
           antialias: !isSoftwareGl,
           powerPreference: 'high-performance',
@@ -1770,11 +2391,11 @@ export const OceanWorld = React.memo(function OceanWorld() {
         <AtmosphereRig />
         <OceanSurface />
 
-        {islands.map((island) => (
+        {db.islands.map((island) => (
           <IslandChunk
             key={island.id}
             island={island}
-            recruitableCrew={crew.find((c) => c.id === island.recruitableCrewId)}
+            recruitableCrew={db.crew.find((c) => c.id === island.recruitableCrewId)}
             discoveredLandmarks={discoveredLandmarks}
             openedChests={openedChests}
             gatheredNodes={gatheredNodes}
@@ -1783,12 +2404,40 @@ export const OceanWorld = React.memo(function OceanWorld() {
                 (clearedEncounters.includes(island.encounterId) ||
                   openWorldFight?.encounterId === island.encounterId),
             )}
+            storyFeastActive={isIslandFeastActive(db, story, island.id)}
+            poneglyphs={allPoneglyphs.filter((pg) => pg.islandId === island.id)}
           />
+        ))}
+
+        {/* 6th Playable Saga II Preview Island (Hot-Swaps Biome & Landmark Live!) */}
+        <IslandChunk
+          key={`${saga2Island.id}-${saga2Biome}`}
+          island={saga2Island}
+          discoveredLandmarks={discoveredLandmarks}
+          openedChests={openedChests}
+          gatheredNodes={gatheredNodes}
+          encounterCleared={Boolean(
+            openWorldFight?.encounterId === saga2Island.encounterId ||
+              clearedEncounters.includes(saga2Island.encounterId ?? ''),
+          )}
+          saga2Biome={saga2Biome}
+        />
+
+        {/* Physical Ocean Iron Sea-Gate Barriers */}
+        {seaGateBarriers.map((gate) => (
+          <group
+            key={gate.routeId}
+            position={[gate.x, 0, gate.z]}
+            rotation={[0, gate.yaw, 0]}
+          >
+            <SeaGateBarrierMesh width={gate.width} unlocked={gate.unlocked} />
+          </group>
         ))}
 
         <PlacedStructuresLayer />
         <WorldSimulationController />
         {phase === 'playing' && openWorldFight && <OpenWorldFightLayer />}
+        {phase === 'naval' && <NavalBattleArenaLayer />}
         {phase === 'combat' && <TacticalCombatArenaLayer />}
       </Canvas>
     </div>

@@ -12,6 +12,7 @@ import {
   Dices,
   Flame,
   Flag,
+  FlaskConical,
   Hammer,
   Map as MapIcon,
   Pause,
@@ -32,6 +33,21 @@ import { simWorld } from '../game/simState';
 import { inputController } from '../game/input';
 import { computeDodgeProfile, getFighterAttackSlots } from '../game/openWorldCombat';
 import { ODA_PHASE_LABELS, getActiveStoryBeat } from '../game/storyEngine';
+import {
+  AudioSoundscapeId,
+  BOSS_ARCHETYPES,
+  BossArchetypeId,
+  COMBAT_FEEL_PRESETS,
+  CombatFeelPresetId,
+  SAGA2_BIOMES,
+  Saga2BiomeId,
+  TelegraphStyleId,
+  computeActiveStoryWaypoint,
+  createSaga2PreviewIsland,
+  getSeaGateWorldBarriers,
+} from '../game/variations';
+import { evaluateEscapeTrigger } from '../game/escapeEngine';
+import { SEASON_PALETTES } from '../game/worldMath';
 
 function formatTimeOfDay(hour: number): string {
   const h = Math.floor(hour) % 24;
@@ -39,9 +55,11 @@ function formatTimeOfDay(hour: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
-/** Live top-right circular nautical minimap showing all 5 islands, player, ship, and Navy patrol */
+/** Live top-right circular nautical minimap showing all 6 islands, sea gates, rival flagship, player, ship, and Navy patrol */
 function MiniMapWidget({ onOpenWorldMap }: { onOpenWorldMap: () => void }) {
-  const islands = useGameStore((s) => s.db.islands);
+  const db = useGameStore((s) => s.db);
+  const story = useGameStore((s) => s.story);
+  const saga2Biome = useGameStore((s) => s.saga2Biome);
   const [tick, setTick] = useState(0);
 
   // Low-frequency 4Hz refresh for smooth minimap blips
@@ -51,7 +69,9 @@ function MiniMapWidget({ onOpenWorldMap }: { onOpenWorldMap: () => void }) {
   }, []);
   void tick;
 
-  const mapScale = 0.24; // world meters -> px around center (56,56)
+  const islands = [...db.islands, createSaga2PreviewIsland(saga2Biome)];
+  const seaGates = getSeaGateWorldBarriers(db, story);
+  const mapScale = 0.14; // world meters -> px around center (56,56) for enlarged islands
   const cx = 56;
   const cy = 56;
   const px = simWorld.playerPos.x;
@@ -64,6 +84,7 @@ function MiniMapWidget({ onOpenWorldMap }: { onOpenWorldMap: () => void }) {
 
   const shipPt = toMap(simWorld.shipPos.x, simWorld.shipPos.z);
   const patrolPt = toMap(simWorld.patrolPos.x, simWorld.patrolPos.z);
+  const rivalPt = toMap(simWorld.rivalPos.x, simWorld.rivalPos.z);
 
   return (
     <button
@@ -84,31 +105,59 @@ function MiniMapWidget({ onOpenWorldMap }: { onOpenWorldMap: () => void }) {
         <line x1="56" y1="2" x2="56" y2="110" stroke="rgba(212,162,76,0.12)" strokeWidth="1" />
         <line x1="2" y1="56" x2="110" y2="56" stroke="rgba(212,162,76,0.12)" strokeWidth="1" />
 
-        {/* Islands */}
+        {/* Islands (Base 5 + Saga II Frontier Preview) */}
         {islands.map((isl) => {
           const pt = toMap(isl.travelPosition.x, isl.travelPosition.z);
           const col =
-            isl.factionControl === 'pirate-held'
-              ? '#c84236'
-              : isl.factionControl === 'allied'
-                ? '#2aa89c'
-                : isl.factionControl === 'navy-held'
-                  ? '#3b82c4'
-                  : isl.factionControl === 'contested'
-                    ? '#e38c2b'
-                    : '#d4a24c';
+            isl.id === 'stormspire-reach'
+              ? SAGA2_BIOMES[saga2Biome].palette.accent
+              : isl.factionControl === 'pirate-held'
+                ? '#c84236'
+                : isl.factionControl === 'allied'
+                  ? '#2aa89c'
+                  : isl.factionControl === 'navy-held'
+                    ? '#3b82c4'
+                    : isl.factionControl === 'contested'
+                      ? '#e38c2b'
+                      : '#d4a24c';
           return (
             <circle
               key={isl.id}
               cx={pt.x}
               cy={pt.y}
-              r={Math.max(4.5, isl.radius * mapScale)}
+              r={Math.max(4.2, isl.radius * mapScale)}
               fill={col}
               stroke="#0a1624"
               strokeWidth="1"
             />
           );
         })}
+
+        {/* Locked Ocean Sea-Gate Barrier markers */}
+        {seaGates
+          .filter((g) => !g.unlocked)
+          .map((g) => {
+            const pt = toMap(g.x, g.z);
+            return (
+              <line
+                key={g.routeId}
+                x1={pt.x - 4}
+                y1={pt.y}
+                x2={pt.x + 4}
+                y2={pt.y}
+                stroke="#ff5252"
+                strokeWidth="2.2"
+              />
+            );
+          })}
+
+        {/* Crimson Wake / Saga II Rival Flagship blip */}
+        <polygon
+          points={`${rivalPt.x},${rivalPt.y - 4} ${rivalPt.x + 3.5},${rivalPt.y + 3} ${rivalPt.x - 3.5},${rivalPt.y + 3}`}
+          fill="#ff6b4a"
+          stroke="#fff4d6"
+          strokeWidth="0.9"
+        />
 
         {/* Navy Patrol Cutter blip */}
         <rect
@@ -156,6 +205,10 @@ export function GameHud() {
   const hudStamina = useGameStore((s) => s.hudStamina);
   const hudMaxStamina = useGameStore((s) => s.hudMaxStamina);
   const currentIslandId = useGameStore((s) => s.currentIslandId);
+  const currentZoneName = useGameStore((s) => s.currentZoneName);
+  const currentSeason = useGameStore((s) => s.currentSeason);
+  const islandStealthCover = useGameStore((s) => s.islandStealthCover);
+  const stealthAlertLevel = useGameStore((s) => s.stealthAlertLevel);
   const nearbyPrompt = useGameStore((s) => s.nearbyPrompt);
   const lockOnEnabled = useGameStore((s) => s.lockOnEnabled);
   const lockedTargetId = useGameStore((s) => s.lockedTargetId);
@@ -180,22 +233,55 @@ export function GameHud() {
   const openWorldFlee = useGameStore((s) => s.openWorldFlee);
   const triggerNearbyInteraction = useGameStore((s) => s.triggerNearbyInteraction);
   const story = useGameStore((s) => s.story);
-  const openStoryBeatModal = useGameStore((s) => s.openStoryBeatModal);
+
+  // Version 3 Live Variations Switcher state & actions
+  const combatFeelPreset = useGameStore((s) => s.combatFeelPreset);
+  const audioSoundscape = useGameStore((s) => s.audioSoundscape);
+  const bossArchetype = useGameStore((s) => s.bossArchetype);
+  const telegraphStyle = useGameStore((s) => s.telegraphStyle);
+  const saga2Biome = useGameStore((s) => s.saga2Biome);
+  const variationsBarOpen = useGameStore((s) => s.variationsBarOpen);
+  const setCombatFeelPreset = useGameStore((s) => s.setCombatFeelPreset);
+  const setAudioSoundscape = useGameStore((s) => s.setAudioSoundscape);
+  const setBossArchetype = useGameStore((s) => s.setBossArchetype);
+  const setTelegraphStyle = useGameStore((s) => s.setTelegraphStyle);
+  const setSaga2Biome = useGameStore((s) => s.setSaga2Biome);
+  const toggleVariationsBar = useGameStore((s) => s.toggleVariationsBar);
+  const spawnBossVariationTest = useGameStore((s) => s.spawnBossVariationTest);
+  const teleportToSaga2Preview = useGameStore((s) => s.teleportToSaga2Preview);
+  const startIslandEscape = useGameStore((s) => s.startIslandEscape);
+  const startNavalBattle = useGameStore((s) => s.startNavalBattle);
+
+  const [waypointTick, setWaypointTick] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setWaypointTick((t) => (t + 1) % 1000), 250);
+    return () => window.clearInterval(id);
+  }, []);
+  void waypointTick;
 
   const activeFighter = getActiveCrewMember(db, activeCrewId);
   const attackSlots = getFighterAttackSlots(activeFighter, db.powers, db.weapons);
-  const dodgeProfile = computeDodgeProfile(activeFighter.stats.speed);
+  const dodgeProfile = computeDodgeProfile(activeFighter.stats.speed, combatFeelPreset);
   const recruitedSquad = db.crew.filter((c) => c.recruited);
   const recruitedCount = recruitedSquad.length;
   const standingAlliesCount = recruitedSquad.filter(
     (c) => c.id !== activeFighter.id && c.stats.hp > 0,
   ).length;
-  const currentIsland = db.islands.find((i) => i.id === currentIslandId) ?? db.islands[0];
+  const saga2Island = createSaga2PreviewIsland(saga2Biome);
+  const currentIsland =
+    [...db.islands, saga2Island].find((i) => i.id === currentIslandId) ?? db.islands[0];
   const bountyTier = getCurrentBountyTier(db, bounty);
   const activeStoryBeat = getActiveStoryBeat(db, story);
   const activeStoryArc = activeStoryBeat
     ? db.story?.arcs.find((a) => a.id === activeStoryBeat.arcId)
     : undefined;
+  const storyWaypoint = computeActiveStoryWaypoint(db, story, simWorld.playerPos);
+  const escapePreview = evaluateEscapeTrigger({
+    island: currentIsland,
+    playerPos: { x: simWorld.playerPos.x, z: simWorld.playerPos.z },
+    patrolPos: { x: simWorld.patrolPos.x, z: simWorld.patrolPos.z },
+    patrolChasing: simWorld.patrolChasing,
+  });
 
   // Delayed trailing HP bar ghost percentage
   const hpPct = Math.max(0, Math.min(100, Math.round((activeFighter.stats.hp / activeFighter.stats.maxHp) * 100)));
@@ -323,22 +409,30 @@ export function GameHud() {
                   ? 'ACTIVE'
                   : isKo
                     ? 'KO'
-                    : compState === 'gather'
-                      ? 'GATHER'
-                      : compState === 'combat'
-                        ? 'FIGHT'
-                        : compState === 'deck'
-                          ? 'DECK'
-                          : 'ROAM';
+                    : compState === 'split_mission'
+                      ? 'SPLIT'
+                      : compState === 'returning'
+                        ? 'RETURN'
+                        : compState === 'gather'
+                          ? 'GATHER'
+                          : compState === 'combat'
+                            ? 'FIGHT'
+                            : compState === 'deck'
+                              ? 'DECK'
+                              : 'ROAM';
                 const statusTone = isSelected
                   ? 'text-[#f4c96b]'
                   : isKo
                     ? 'text-[#f2786d]'
-                    : compState === 'gather'
-                      ? 'text-[#f2cf72]'
-                      : compState === 'combat'
-                        ? 'text-[#3be3cf]'
-                        : 'text-[#9ec7d8]';
+                    : compState === 'split_mission'
+                      ? 'text-[#f59e0b]'
+                      : compState === 'returning'
+                        ? 'text-[#38bdf8]'
+                        : compState === 'gather'
+                          ? 'text-[#f2cf72]'
+                          : compState === 'combat'
+                            ? 'text-[#3be3cf]'
+                            : 'text-[#9ec7d8]';
                 const mHpPct = Math.max(0, Math.min(100, Math.round((member.stats.hp / member.stats.maxHp) * 100)));
 
                 return (
@@ -382,15 +476,15 @@ export function GameHud() {
             </div>
           )}
 
-          {/* Compact Campaign Objective Tracker (Desktop only when not in active open-world combat) */}
-          {activeStoryBeat && !openWorldFight && !activePanel && (
+          {/* Live 3D Story Compass Waypoint (Physical travel auto-triggers at anchor; click opens Chronicle) */}
+          {activeStoryBeat && storyWaypoint && !openWorldFight && !activePanel && (
             <button
               type="button"
               tabIndex={-1}
               data-testid="hud-campaign-tracker"
               onClick={(e) => {
                 e.currentTarget.blur();
-                openStoryBeatModal(activeStoryBeat.id);
+                setActivePanel('story');
               }}
               className="hidden sm:block pointer-events-auto nautical-panel rounded-lg px-3 py-2 w-[278px] text-left hover:border-[#f4c96b] transition-colors cursor-pointer"
             >
@@ -399,10 +493,15 @@ export function GameHud() {
                   {activeStoryArc ? `Arc 0${activeStoryArc.order}` : 'Campaign'} ·{' '}
                   {ODA_PHASE_LABELS[activeStoryBeat.phaseKind]}
                 </span>
-                <span className="text-[#4fd1c5] font-bold shrink-0">Play Beat</span>
+                <span className="text-[#4fd1c5] font-bold shrink-0">
+                  {storyWaypoint.distanceMeters}m {storyWaypoint.cardinal}
+                </span>
               </div>
               <div className="font-display font-bold text-xs text-[#f7eed9] truncate mt-0.5">
                 {activeStoryBeat.title}
+              </div>
+              <div className="text-[10px] text-[#9ec7d8] truncate mt-0.5">
+                Head to {storyWaypoint.islandName} beacon to trigger
               </div>
             </button>
           )}
@@ -411,18 +510,47 @@ export function GameHud() {
         {/* TOP-RIGHT: Island Location Badge, Utility Buttons & Circular Minimap */}
         <div className="flex items-start gap-2.5">
           <div className="hidden sm:flex flex-col items-end gap-1.5">
-            <div className="nautical-panel rounded-lg px-3 py-1.5 text-right pointer-events-auto">
+            <div
+              data-testid="hud-island-badge"
+              className="nautical-panel rounded-lg px-3 py-1.5 text-right pointer-events-auto"
+            >
               <div className="font-display font-bold text-xs text-[#f7eed9] tracking-wide">
                 {currentIsland.name}
               </div>
-              <div className="flex items-center justify-end gap-2 text-[10px] font-mono-num">
+              <div className="text-[10px] font-mono-num text-[#d8e6f0] mt-0.5">
+                {currentZoneName} ·{' '}
+                <span style={{ color: SEASON_PALETTES[currentSeason].accent }}>
+                  {SEASON_PALETTES[currentSeason].label}
+                </span>
+                {currentIsland.seasonProfile?.mode === 'split' && (
+                  <span className="text-[#9ec7d8]"> (Split)</span>
+                )}
+              </div>
+              <div className="flex items-center justify-end gap-2 text-[10px] font-mono-num mt-0.5">
                 <span className={`uppercase font-semibold ${controlColor}`}>
                   {currentIsland.factionControl}
+                </span>
+                <span
+                  data-testid="hud-stealth-status"
+                  className={`font-semibold ${
+                    stealthAlertLevel === 'compromised'
+                      ? 'text-[#ff8a80]'
+                      : stealthAlertLevel === 'cautious'
+                        ? 'text-[#f59e0b]'
+                        : 'text-[#4fd1c5]'
+                  }`}
+                >
+                  Stealth {islandStealthCover}%
                 </span>
                 <span className="text-[#9eb4c7]">
                   {formatTimeOfDay(timeOfDay)} · {weather}
                 </span>
               </div>
+              {!isSailing && escapePreview.shouldTrigger && (
+                <div className="text-[10px] font-mono-num text-[#ff8a80] font-semibold mt-0.5">
+                  Departure Risk: Navy Escape
+                </div>
+              )}
               {lockedTargetLabel && (
                 <div className="text-[10px] text-[#f2786d] font-semibold mt-0.5">
                   Locked: {lockedTargetLabel}
@@ -583,18 +711,28 @@ export function GameHud() {
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 text-[10px]">
-                      <span className="font-bold text-[#f7eed9] truncate max-w-[100px]">{e.name}</span>
+                      <span className="font-bold text-[#f7eed9] truncate max-w-[140px]">
+                        {e.isBoss ? `[P${e.bossPhase ?? 1}] ` : ''}
+                        {e.name}
+                      </span>
                       <span className="font-mono-num text-[#f2b35e]">AC {e.defense}</span>
                     </div>
                     <div className="h-1.5 rounded-sm bg-[#09131e] overflow-hidden mt-1">
-                      <div className="h-full bg-[#e05246] transition-all duration-100" style={{ width: `${pct}%` }} />
+                      <div
+                        className={`h-full transition-all duration-100 ${
+                          e.isBoss && e.bossPhase === 2 ? 'bg-[#f59e0b]' : 'bg-[#e05246]'
+                        }`}
+                        style={{ width: `${pct}%` }}
+                      />
                     </div>
-                    <div className="flex items-center justify-between text-[9px] font-mono-num text-[#d8cbb0] mt-0.5">
+                    <div className="flex items-center justify-between gap-2 text-[9px] font-mono-num text-[#d8cbb0] mt-0.5">
                       <span>
                         {Math.ceil(e.hp)}/{e.maxHp} HP
                       </span>
                       {e.telegraphTimer > 0 && (
-                        <span className="text-[#ff8375] font-bold">DODGE!</span>
+                        <span className="text-[#ff8375] font-bold truncate max-w-[110px]">
+                          {e.isBoss && e.telegraphAttackName ? e.telegraphAttackName : 'DODGE!'}
+                        </span>
                       )}
                     </div>
                   </button>
@@ -949,6 +1087,174 @@ export function GameHud() {
           </div>
         )}
 
+        {/* Live Variations Switcher Strip (Hot-Swap Feel, Audio, Boss Silhouette/Telegraphs, Saga II Biome) */}
+        {variationsBarOpen && !activePanel && (
+          <div
+            data-testid="variations-bar"
+            className="pointer-events-auto nautical-panel rounded-lg px-2.5 py-1.5 max-w-[96vw] overflow-x-auto nautical-scroll flex items-center gap-2.5 text-[11px]"
+          >
+            {/* 1. Combat Feel Preset */}
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="font-mono-num text-[10px] uppercase tracking-wider text-[#d4a24c] mr-0.5">
+                Feel
+              </span>
+              {(['balanced', 'anime_brawl', 'heavy_tactical'] as CombatFeelPresetId[]).map((fid) => (
+                <button
+                  key={fid}
+                  type="button"
+                  tabIndex={-1}
+                  data-testid={`var-feel-${fid}`}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    setCombatFeelPreset(fid);
+                  }}
+                  className={`px-2 py-1 rounded text-[11px] font-semibold whitespace-nowrap cursor-pointer border transition-colors ${
+                    combatFeelPreset === fid
+                      ? 'bg-[#c84236] text-[#fff6e5] border-[#f4c96b]'
+                      : 'bg-[#102336] text-[#d8cbb0] border-[#d4a24c]/25 hover:bg-[#19344f]'
+                  }`}
+                >
+                  {COMBAT_FEEL_PRESETS[fid].shortLabel}
+                </button>
+              ))}
+            </div>
+
+            <div className="w-px h-5 bg-[#d4a24c]/30 shrink-0" />
+
+            {/* 2. Web Audio Soundscape */}
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="font-mono-num text-[10px] uppercase tracking-wider text-[#4fd1c5] mr-0.5">
+                Audio
+              </span>
+              {(
+                [
+                  ['brass', 'Brass'],
+                  ['synth', 'Synth'],
+                  ['ocean', 'Ocean'],
+                  ['muted', 'Off'],
+                ] as ReadonlyArray<[AudioSoundscapeId, string]>
+              ).map(([sid, label]) => (
+                <button
+                  key={sid}
+                  type="button"
+                  tabIndex={-1}
+                  data-testid={`var-audio-${sid}`}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    setAudioSoundscape(sid);
+                  }}
+                  className={`px-2 py-1 rounded text-[11px] font-semibold whitespace-nowrap cursor-pointer border transition-colors ${
+                    audioSoundscape === sid
+                      ? 'bg-[#1f6a64] text-[#e6fffb] border-[#4fd1c5]'
+                      : 'bg-[#102336] text-[#d8cbb0] border-[#d4a24c]/25 hover:bg-[#19344f]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="w-px h-5 bg-[#d4a24c]/30 shrink-0" />
+
+            {/* 3. Boss Silhouette & Telegraph Pattern + Instant Stage */}
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="font-mono-num text-[10px] uppercase tracking-wider text-[#f28479] mr-0.5">
+                Boss
+              </span>
+              {(['vane_titan', 'redwake_duelist', 'marrow_bulwark'] as BossArchetypeId[]).map((bid) => (
+                <button
+                  key={bid}
+                  type="button"
+                  tabIndex={-1}
+                  data-testid={`var-boss-${bid}`}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    setBossArchetype(bid);
+                  }}
+                  className={`px-2 py-1 rounded text-[11px] font-semibold whitespace-nowrap cursor-pointer border transition-colors ${
+                    bossArchetype === bid
+                      ? 'bg-[#6b2121] text-[#ffe9e6] border-[#ff7a6b]'
+                      : 'bg-[#102336] text-[#d8cbb0] border-[#d4a24c]/25 hover:bg-[#19344f]'
+                  }`}
+                >
+                  {BOSS_ARCHETYPES[bid].shortLabel}
+                </button>
+              ))}
+              {(['ring', 'cone', 'wave'] as TelegraphStyleId[]).map((tid) => (
+                <button
+                  key={tid}
+                  type="button"
+                  tabIndex={-1}
+                  data-testid={`var-telegraph-${tid}`}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    setTelegraphStyle(tid);
+                  }}
+                  className={`px-1.5 py-1 rounded text-[10px] font-mono-num uppercase whitespace-nowrap cursor-pointer border transition-colors ${
+                    telegraphStyle === tid
+                      ? 'bg-[#5c3914] text-[#ffe7b3] border-[#f4c96b]'
+                      : 'bg-[#0e1e2e] text-[#9eb4c7] border-[#d4a24c]/20 hover:bg-[#173048]'
+                  }`}
+                >
+                  {tid}
+                </button>
+              ))}
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="stage-boss-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  spawnBossVariationTest();
+                }}
+                className="px-2.5 py-1 rounded text-[11px] font-bold whitespace-nowrap cursor-pointer bg-[#c84236] hover:bg-[#dc5144] text-[#fff6e5] border border-[#f4c96b]"
+              >
+                Stage Boss
+              </button>
+            </div>
+
+            <div className="w-px h-5 bg-[#d4a24c]/30 shrink-0" />
+
+            {/* 4. Saga II Preview Island Biome & Rival Archetype */}
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="font-mono-num text-[10px] uppercase tracking-wider text-[#f4c96b] mr-0.5">
+                Saga II
+              </span>
+              {(['volcanic_spire', 'glacial_atoll', 'abyssal_reef'] as Saga2BiomeId[]).map((bid) => (
+                <button
+                  key={bid}
+                  type="button"
+                  tabIndex={-1}
+                  data-testid={`var-biome-${bid}`}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    setSaga2Biome(bid);
+                  }}
+                  className={`px-2 py-1 rounded text-[11px] font-semibold whitespace-nowrap cursor-pointer border transition-colors ${
+                    saga2Biome === bid
+                      ? 'bg-[#2a4966] text-[#fff6e5] border-[#4fd1c5]'
+                      : 'bg-[#102336] text-[#d8cbb0] border-[#d4a24c]/25 hover:bg-[#19344f]'
+                  }`}
+                >
+                  {SAGA2_BIOMES[bid].shortLabel}
+                </button>
+              ))}
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="visit-saga2-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  teleportToSaga2Preview();
+                }}
+                className="px-2.5 py-1 rounded text-[11px] font-bold whitespace-nowrap cursor-pointer bg-[#2aa89c] hover:bg-[#35bfb2] text-[#091926]"
+              >
+                Visit Isle
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Unified Collapsible Bottom Control Dock */}
         <div className="flex flex-col items-center max-w-[96vw] pointer-events-auto">
           <button
@@ -974,19 +1280,90 @@ export function GameHud() {
 
           {!dockCollapsed && (
             <div className="nautical-panel rounded-lg px-2 py-1.5 flex items-center gap-1 overflow-x-auto max-w-[96vw] nautical-scroll">
-              {/* Quick Ship Board / Dock button */}
+              {/* Quick Ship Board / Escape Island / Dock button */}
               <button
                 type="button"
                 tabIndex={-1}
+                data-testid="board-or-dock-btn"
                 onClick={(e) => {
                   e.currentTarget.blur();
                   if (isSailing) dockAtNearestIsland();
                   else boardOrDisembarkShip();
                 }}
-                className="px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer bg-[#1e435e] hover:bg-[#265475] text-[#f5ebd6] border border-[#4fd1c5]/45 transition-colors"
+                className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer border transition-colors whitespace-nowrap ${
+                  !isSailing && escapePreview.shouldTrigger
+                    ? 'bg-[#6b2121] hover:bg-[#822828] text-[#fff2e6] border-[#f4c96b]'
+                    : 'bg-[#1e435e] hover:bg-[#265475] text-[#f5ebd6] border-[#4fd1c5]/45'
+                }`}
               >
                 {isSailing ? <Anchor className="w-3.5 h-3.5 text-[#f4c96b]" /> : <Ship className="w-3.5 h-3.5 text-[#4fd1c5]" />}
-                <span>{isSailing ? 'Dock Ship' : 'Board Ship'}</span>
+                <span>
+                  {isSailing
+                    ? 'Dock Ship'
+                    : escapePreview.shouldTrigger
+                      ? 'Escape Island'
+                      : 'Board Ship'}
+                </span>
+              </button>
+
+              {/* Quick Escape Drill Launcher (shown when primary ship button isn't already Escape Island) */}
+              {(isSailing || !escapePreview.shouldTrigger) && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="launch-escape-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    startIslandEscape({
+                      islandId: currentIsland.id,
+                      reason: escapePreview.reason ?? 'manual-drill',
+                      headline: escapePreview.shouldTrigger
+                        ? escapePreview.headline
+                        : `Navy Buster Call Drill on ${currentIsland.name}! Break out to the pier before time runs out!`,
+                    });
+                  }}
+                  className="px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer bg-[#2a1d26] hover:bg-[#3d2836] text-[#ffd4ce] border border-[#e05246]/55 transition-colors whitespace-nowrap"
+                >
+                  <Dices className="w-3.5 h-3.5 text-[#f4c96b]" />
+                  <span>Escape Drill</span>
+                </button>
+              )}
+
+              {/* Quick Ship-to-Ship Naval Battle Launcher */}
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="launch-naval-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  startNavalBattle({
+                    islandId: currentIsland.id,
+                    encounterKind: currentIsland.dangerLevel >= 3 ? 'navy-flotilla' : 'navy-patrol',
+                  });
+                }}
+                className="px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer bg-[#14304b] hover:bg-[#1e466b] text-[#d6f0ff] border border-[#38bdf8]/55 transition-colors whitespace-nowrap"
+              >
+                <Ship className="w-3.5 h-3.5 text-[#38bdf8]" />
+                <span>Naval Battle</span>
+              </button>
+
+              {/* Quick Live Variations Lab Switcher Toggle */}
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="lab-toggle-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  toggleVariationsBar();
+                }}
+                className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer border transition-colors ${
+                  variationsBarOpen
+                    ? 'bg-[#2a4966] text-[#fff6e5] border-[#4fd1c5]'
+                    : 'bg-[#13283d] text-[#f4c96b] border-[#d4a24c]/45 hover:bg-[#1b3854]'
+                }`}
+              >
+                <FlaskConical className="w-3.5 h-3.5" />
+                <span>Lab</span>
               </button>
 
               <div className="w-px h-5 bg-[#d4a24c]/30 mx-0.5 shrink-0" />
@@ -1015,7 +1392,7 @@ export function GameHud() {
               })}
 
               {/* Quick compass indicator */}
-              <div className="hidden lg:flex items-center gap-1 pl-2 ml-1 border-l border-[#d4a24c]/25 text-[11px] text-[#9ec7d8] shrink-0">
+              <div className="hidden 2xl:flex items-center gap-1 pl-2 ml-1 border-l border-[#d4a24c]/25 text-[11px] text-[#9ec7d8] shrink-0">
                 <Compass className="w-3.5 h-3.5 text-[#d4a24c]" />
                 <span>{db.seaRegionName}</span>
               </div>

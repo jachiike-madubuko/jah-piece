@@ -1,4 +1,4 @@
-import { IslandData } from '../data/schema';
+import { IslandData, IslandZoneData, SeasonId } from '../data/schema';
 
 /** Deterministic seeded PRNG (Mulberry32) */
 export function createSeededRng(seed: number): () => number {
@@ -40,6 +40,131 @@ export function getWaveHeight(x: number, z: number, time: number, weatherFactor 
   return (w1 + w2 + w3) * weatherFactor;
 }
 
+export interface SeasonPalette {
+  sand: string;
+  grass: string;
+  rock: string;
+  foliage: string;
+  accent: string;
+  label: string;
+}
+
+export const SEASON_PALETTES: Record<SeasonId, SeasonPalette> = {
+  spring: {
+    sand: '#ebd7a7',
+    grass: '#56a85c',
+    rock: '#7a7a74',
+    foliage: '#e68fb2', // cherry blossom & lush spring canopy
+    accent: '#f08db5',
+    label: 'Spring Blossom',
+  },
+  summer: {
+    sand: '#f0d28b',
+    grass: '#6b9441',
+    rock: '#6b584d',
+    foliage: '#2f8c56',
+    accent: '#f58b2c',
+    label: 'Summer Heat',
+  },
+  autumn: {
+    sand: '#d9bc86',
+    grass: '#a87d39',
+    rock: '#6e5e54',
+    foliage: '#c95c2b', // amber & crimson maple canopy
+    accent: '#e07a32',
+    label: 'Autumn Amber',
+  },
+  winter: {
+    sand: '#d4e2ed',
+    grass: '#edf5fa',
+    rock: '#718599',
+    foliage: '#8dbad1', // frost-dusted evergreen
+    accent: '#7cd8f5',
+    label: 'Winter Frost',
+  },
+};
+
+export function getSeasonPalette(season: SeasonId, biome?: IslandData['biome']): SeasonPalette {
+  if (season === 'summer' && biome === 'volcanic-reef') {
+    return {
+      sand: '#755c4e',
+      grass: '#7d4d31',
+      rock: '#3a3034',
+      foliage: '#d95b2b',
+      accent: '#ff7034',
+      label: 'Summer Volcanic',
+    };
+  }
+  return SEASON_PALETTES[season];
+}
+
+/**
+ * Computes seasonal blend (0 = primarySeason, 1 = secondarySeason) at island-local (lx, lz).
+ * Uses an organic noise-warped split seam so half-and-half Grand Line islands look natural!
+ */
+export function getIslandSeasonBlend(
+  island: IslandData,
+  lx: number,
+  lz: number,
+): { primary: SeasonId; secondary: SeasonId; blend: number } {
+  const profile = island.seasonProfile;
+  if (!profile) {
+    return { primary: 'summer', secondary: 'summer', blend: 0 };
+  }
+  if (profile.mode !== 'split' || !profile.secondarySeason) {
+    return {
+      primary: profile.primarySeason,
+      secondary: profile.primarySeason,
+      blend: 0,
+    };
+  }
+
+  const axis = profile.splitAxisAngle ?? 0;
+  // Project (lx, lz) onto normal perpendicular to the split axis
+  // axis = 0 -> seam runs East-West (Z > 0 is primary South, Z < 0 is secondary North)
+  // axis = PI/2 -> seam runs North-South (X < 0 is primary West, X > 0 is secondary East)
+  const signedDist = -Math.cos(axis) * lz + Math.sin(axis) * lx;
+  const warp = (smoothNoise2D(lx * 0.06, lz * 0.06, island.seed + 19) - 0.5) * 11.0;
+  const seamWidth = Math.max(6.5, island.radius * 0.14);
+  const t = (signedDist + warp) / seamWidth + 0.5;
+  const clamped = Math.max(0, Math.min(1, t));
+  const smoothBlend = clamped * clamped * (3 - 2 * clamped);
+  return {
+    primary: profile.primarySeason,
+    secondary: profile.secondarySeason,
+    blend: smoothBlend,
+  };
+}
+
+/** Returns the dominant SeasonId at island-local (lx, lz) */
+export function getIslandSeasonAt(island: IslandData, lx: number, lz: number): SeasonId {
+  const res = getIslandSeasonBlend(island, lx, lz);
+  return res.blend >= 0.5 ? res.secondary : res.primary;
+}
+
+/** Find the named geographic zone on an island containing world (wx, wz) (or nearest zone on that island) */
+export function getIslandZoneAt(
+  island: IslandData,
+  wx: number,
+  wz: number,
+): IslandZoneData | null {
+  const zones = island.zones;
+  if (!zones || zones.length === 0) return null;
+  const lx = wx - island.travelPosition.x;
+  const lz = wz - island.travelPosition.z;
+  let best: IslandZoneData = zones[0];
+  let bestScore = Infinity;
+  for (const z of zones) {
+    const d = Math.hypot(lx - z.offsetX, lz - z.offsetZ);
+    const norm = d / Math.max(1, z.radius);
+    if (norm < bestScore) {
+      bestScore = norm;
+      best = z;
+    }
+  }
+  return best;
+}
+
 /**
  * Deterministic terrain height for a single island in local coordinates (lx, lz).
  * Guarantees:
@@ -60,10 +185,11 @@ export function getIslandLocalHeight(island: IslandData, lx: number, lz: number)
   const coastFalloff = Math.max(0, 1 - norm * norm);
   const baseDome = Math.pow(coastFalloff, 1.15) * island.maxElevation;
 
-  // Multi-octave organic relief
-  const n1 = smoothNoise2D(lx * 0.075, lz * 0.075, island.seed) * 2 - 1;
-  const n2 = smoothNoise2D(lx * 0.16, lz * 0.16, island.seed + 31) * 2 - 1;
-  let height = baseDome + (n1 * 2.1 + n2 * 0.85) * Math.pow(coastFalloff, 0.8);
+  // Multi-octave organic relief scaled cleanly for larger open-world islands
+  const noiseScale = 34 / Math.max(32, r);
+  const n1 = smoothNoise2D(lx * 0.075 * noiseScale, lz * 0.075 * noiseScale, island.seed) * 2 - 1;
+  const n2 = smoothNoise2D(lx * 0.16 * noiseScale, lz * 0.16 * noiseScale, island.seed + 31) * 2 - 1;
+  let height = baseDome + (n1 * 2.5 + n2 * 1.05) * Math.pow(coastFalloff, 0.8);
 
   // Smooth beach shelf near water edge
   if (norm > 0.72) {
@@ -75,16 +201,16 @@ export function getIslandLocalHeight(island: IslandData, lx: number, lz: number)
   const landDx = lx - island.landingZoneOffset.x;
   const landDz = lz - island.landingZoneOffset.z;
   const landDist = Math.hypot(landDx, landDz);
-  if (landDist < 9.5) {
-    const t = Math.max(0, 1 - landDist / 9.5);
+  if (landDist < 11.5) {
+    const t = Math.max(0, 1 - landDist / 11.5);
     const smoothT = t * t * (3 - 2 * t);
-    height = height * (1 - smoothT) + 1.15 * smoothT;
+    height = height * (1 - smoothT) + 1.25 * smoothT;
   }
 
   // Flatten build zone pad if island has one
   if (island.hasBuildZone && island.buildZoneOffset) {
     const bDist = Math.hypot(lx - island.buildZoneOffset.x, lz - island.buildZoneOffset.z);
-    const padR = island.buildZoneOffset.radius + 2;
+    const padR = island.buildZoneOffset.radius + 2.5;
     if (bDist < padR) {
       const t = Math.max(0, 1 - bDist / padR);
       const smoothT = t * t * (3 - 2 * t);
@@ -93,11 +219,11 @@ export function getIslandLocalHeight(island: IslandData, lx: number, lz: number)
   }
 
   // Flatten dock approach road toward center
-  const dockDx = lx - island.dockOffset.x * 0.75;
-  const dockDz = lz - island.dockOffset.z * 0.75;
+  const dockDx = lx - island.dockOffset.x * 0.78;
+  const dockDz = lz - island.dockOffset.z * 0.78;
   const dockDist = Math.hypot(dockDx, dockDz);
-  if (dockDist < 6.5) {
-    const t = Math.max(0, 1 - dockDist / 6.5);
+  if (dockDist < 8.0) {
+    const t = Math.max(0, 1 - dockDist / 8.0);
     height = height * (1 - t * 0.7) + 0.9 * (t * 0.7);
   }
 
@@ -167,41 +293,45 @@ export interface ProceduralPropTransform {
   rotY: number;
   scale: number;
   tint: number; // -0.15 to +0.15
+  season: SeasonId;
 }
 
 /**
  * Deterministically generate tree and rock instance transforms for an island,
  * keeping docks, landing zones, buildings, landmarks, resources, and build zones clear.
+ * Also stamps each prop with its local SeasonId for vivid split-season foliage & rocks.
  */
 export function generateIslandPropPlacements(island: IslandData): {
   trees: ProceduralPropTransform[];
   rocks: ProceduralPropTransform[];
+  seamMarkers: ProceduralPropTransform[];
 } {
   const rng = createSeededRng(island.seed * 17 + 91);
   const trees: ProceduralPropTransform[] = [];
   const rocks: ProceduralPropTransform[] = [];
+  const seamMarkers: ProceduralPropTransform[] = [];
 
   const clearancePoints: Array<{ x: number; z: number; r: number }> = [
-    { x: island.landingZoneOffset.x, z: island.landingZoneOffset.z, r: 7.5 },
-    { x: island.dockOffset.x, z: island.dockOffset.z, r: 7.0 },
+    { x: island.landingZoneOffset.x, z: island.landingZoneOffset.z, r: 8.5 },
+    { x: island.dockOffset.x, z: island.dockOffset.z, r: 8.0 },
   ];
 
   if (island.hasBuildZone && island.buildZoneOffset) {
     clearancePoints.push({
       x: island.buildZoneOffset.x,
       z: island.buildZoneOffset.z,
-      r: island.buildZoneOffset.radius + 2,
+      r: island.buildZoneOffset.radius + 2.5,
     });
   }
-  if (island.craftingOffset) clearancePoints.push({ ...island.craftingOffset, r: 4.0 });
-  if (island.cookingOffset) clearancePoints.push({ ...island.cookingOffset, r: 4.0 });
-  if (island.recruitOffset) clearancePoints.push({ ...island.recruitOffset, r: 4.0 });
-  if (island.enemySpawnOffset) clearancePoints.push({ ...island.enemySpawnOffset, r: 12.5 });
+  if (island.craftingOffset) clearancePoints.push({ ...island.craftingOffset, r: 4.5 });
+  if (island.cookingOffset) clearancePoints.push({ ...island.cookingOffset, r: 4.5 });
+  if (island.recruitOffset) clearancePoints.push({ ...island.recruitOffset, r: 4.5 });
+  if (island.enemySpawnOffset) clearancePoints.push({ ...island.enemySpawnOffset, r: 13.5 });
 
-  for (const lm of island.landmarks) clearancePoints.push({ x: lm.offsetX, z: lm.offsetZ, r: 6.5 });
-  for (const b of island.buildings) clearancePoints.push({ x: b.offsetX, z: b.offsetZ, r: 5.5 });
-  for (const res of island.resources) clearancePoints.push({ x: res.offsetX, z: res.offsetZ, r: 3.2 });
-  for (const ch of island.chests) clearancePoints.push({ x: ch.offsetX, z: ch.offsetZ, r: 3.2 });
+  for (const lm of island.landmarks) clearancePoints.push({ x: lm.offsetX, z: lm.offsetZ, r: 7.5 });
+  for (const b of island.buildings) clearancePoints.push({ x: b.offsetX, z: b.offsetZ, r: 6.2 });
+  for (const res of island.resources) clearancePoints.push({ x: res.offsetX, z: res.offsetZ, r: 3.6 });
+  for (const ch of island.chests) clearancePoints.push({ x: ch.offsetX, z: ch.offsetZ, r: 3.6 });
 
   const isClear = (lx: number, lz: number, minPad: number) => {
     for (const p of clearancePoints) {
@@ -210,33 +340,34 @@ export function generateIslandPropPlacements(island: IslandData): {
     return true;
   };
 
-  // Seeded trees (28-36 per island)
-  const targetTrees = 32;
+  // Seeded trees scaled for larger open-world islands (capped at 46 for fast software WebGL)
+  const targetTrees = island.radius >= 50 ? 46 : 32;
   let attempts = 0;
-  while (trees.length < targetTrees && attempts < 260) {
+  while (trees.length < targetTrees && attempts < 420) {
     attempts++;
     const angle = rng() * Math.PI * 2;
-    const rad = Math.sqrt(rng()) * (island.radius * 0.84);
+    const rad = Math.sqrt(rng()) * (island.radius * 0.85);
     const lx = Math.cos(angle) * rad;
     const lz = Math.sin(angle) * rad;
     const y = getIslandLocalHeight(island, lx, lz);
     if (y < 0.85) continue;
-    if (!isClear(lx, lz, 1.4)) continue;
-    if (trees.some((t) => Math.hypot(t.x - lx, t.z - lz) < 3.4)) continue;
+    if (!isClear(lx, lz, 1.5)) continue;
+    if (trees.some((t) => Math.hypot(t.x - lx, t.z - lz) < 4.2)) continue;
     trees.push({
       x: lx,
       y: y - 0.1,
       z: lz,
       rotY: rng() * Math.PI * 2,
-      scale: 0.85 + rng() * 0.35,
+      scale: 0.9 + rng() * 0.45,
       tint: (rng() - 0.5) * 0.18,
+      season: getIslandSeasonAt(island, lx, lz),
     });
   }
 
-  // Seeded coastal & ridge rocks (24 per island)
-  const targetRocks = 24;
+  // Seeded coastal & ridge rocks
+  const targetRocks = island.radius >= 50 ? 34 : 24;
   attempts = 0;
-  while (rocks.length < targetRocks && attempts < 220) {
+  while (rocks.length < targetRocks && attempts < 340) {
     attempts++;
     const angle = rng() * Math.PI * 2;
     const rad = Math.sqrt(rng()) * (island.radius * 0.94);
@@ -250,12 +381,38 @@ export function generateIslandPropPlacements(island: IslandData): {
       y: y - 0.15,
       z: lz,
       rotY: rng() * Math.PI * 2,
-      scale: 0.75 + rng() * 0.75,
+      scale: 0.8 + rng() * 0.85,
       tint: (rng() - 0.5) * 0.16,
+      season: getIslandSeasonAt(island, lx, lz),
     });
   }
 
-  return { trees, rocks };
+  // Split-season crystalline / thermal seam markers along the micro-climate divide
+  if (island.seasonProfile?.mode === 'split' && island.seasonProfile.secondarySeason) {
+    const axis = island.seasonProfile.splitAxisAngle ?? 0;
+    const dirX = Math.cos(axis);
+    const dirZ = Math.sin(axis);
+    for (let s = -island.radius * 0.68; s <= island.radius * 0.68; s += 11.5) {
+      const lx = dirX * s + (rng() - 0.5) * 3.5;
+      const lz = dirZ * s + (rng() - 0.5) * 3.5;
+      const y = getIslandLocalHeight(island, lx, lz);
+      if (y < 0.75 || !isClear(lx, lz, 1.2)) continue;
+      seamMarkers.push({
+        x: lx,
+        y: y - 0.08,
+        z: lz,
+        rotY: rng() * Math.PI * 2,
+        scale: 0.95 + rng() * 0.55,
+        tint: (rng() - 0.5) * 0.1,
+        season:
+          seamMarkers.length % 2 === 0
+            ? island.seasonProfile.primarySeason
+            : island.seasonProfile.secondarySeason,
+      });
+    }
+  }
+
+  return { trees, rocks, seamMarkers };
 }
 
 /** Find nearest island to a world position */

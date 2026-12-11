@@ -1,10 +1,13 @@
 import React, { useMemo } from 'react';
 import * as THREE from 'three';
 import { IslandControlState } from '../data/schema';
+import { BossArchetypeId, Saga2BiomeId, TelegraphStyleId } from '../game/variations';
 import {
   getContactShadowTexture,
   getNavySailTexture,
   getPirateSailTexture,
+  getPoneglyphRuneTexture,
+  getRivalSailTexture,
   getStoneBumpTexture,
   getWoodBumpTexture,
 } from './textures';
@@ -214,24 +217,51 @@ export function StylizedShipMesh({
   sailOpen = true,
   hasBronzeCannons = false,
   hasStormSails = false,
+  scale = 1,
+  hullTint,
+  isSelected = false,
+  hitFlash = false,
+  sailsRatio = 1,
 }: {
-  variant?: 'player' | 'navy';
+  variant?: 'player' | 'navy' | 'rival';
   sailOpen?: boolean;
   hasBronzeCannons?: boolean;
   hasStormSails?: boolean;
+  scale?: number;
+  hullTint?: string;
+  isSelected?: boolean;
+  hitFlash?: boolean;
+  sailsRatio?: number;
 }) {
   const woodBump = useMemo(() => getWoodBumpTexture(), []);
   const sailTex = useMemo(
-    () => (variant === 'navy' ? getNavySailTexture() : getPirateSailTexture()),
+    () =>
+      variant === 'navy'
+        ? getNavySailTexture()
+        : variant === 'rival'
+          ? getRivalSailTexture()
+          : getPirateSailTexture(),
     [variant],
   );
 
-  const hullColor = variant === 'navy' ? '#dfe6ee' : '#6c4223';
-  const trimColor = variant === 'navy' ? '#1e4f8a' : '#d4a24c';
-  const flagColor = variant === 'navy' ? '#1e4f8a' : '#c84236';
+  const baseHull =
+    hullTint ?? (variant === 'navy' ? '#dfe6ee' : variant === 'rival' ? '#5c2320' : '#6c4223');
+  const hullColor = hitFlash ? '#ffcf86' : baseHull;
+  const trimColor =
+    variant === 'navy' ? '#1e4f8a' : variant === 'rival' ? '#c84236' : '#d4a24c';
+  const flagColor =
+    variant === 'navy' ? '#1e4f8a' : variant === 'rival' ? '#a62626' : '#c84236';
+  const effectiveSailScaleY = sailOpen ? Math.max(0.28, sailsRatio) : 0.22;
 
   return (
-    <group>
+    <group scale={scale}>
+      {isSelected && (
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.28, 0.3]}>
+          <ringGeometry args={[4.4, 5.15, 36]} />
+          <meshBasicMaterial color="#ff5b49" side={THREE.DoubleSide} transparent opacity={0.88} />
+        </mesh>
+      )}
+
       {/* 1. Main Tapered Hull Body */}
       <mesh position={[0, 0.55, 0]} castShadow receiveShadow>
         <boxGeometry args={[3.4, 1.35, 7.2]} />
@@ -301,13 +331,13 @@ export function StylizedShipMesh({
       {/* 9. Billowing Main Sail with Custom Emblem Texture */}
       <mesh
         position={[0, 4.4, sailOpen ? 0.85 : 0.56]}
-        scale={[1, sailOpen ? 1 : 0.22, 1]}
+        scale={[1, effectiveSailScaleY, 1]}
         castShadow
       >
         <boxGeometry args={[4.6, 3.8, 0.14]} />
         <meshStandardMaterial
           map={sailTex}
-          color={hasStormSails ? '#fff5dc' : '#ffffff'}
+          color={hasStormSails ? '#fff5dc' : sailsRatio < 0.5 ? '#c4b8a6' : '#ffffff'}
           roughness={0.82}
           metalness={0.02}
         />
@@ -350,6 +380,145 @@ export function StylizedShipMesh({
           roughness={0.2}
         />
       </mesh>
+    </group>
+  );
+}
+
+/**
+ * Composite 3D Grappled Twin-Ship Boarding Arena floating directly on the open ocean.
+ * Renders Dawnbreaker (south deck, z = +4.4) lashed alongside the boarded Enemy Warship
+ * (north deck, z = -4.4) connected by twin heavy timber boarding gangplanks at y = 1.45.
+ */
+export function ShipDeckBoardingArenaMesh({
+  enemyFaction = 'navy',
+}: {
+  enemyFaction?: 'navy' | 'rival';
+}) {
+  const woodBump = useMemo(() => getWoodBumpTexture(), []);
+  const pirateSail = useMemo(() => getPirateSailTexture(), []);
+  const enemySail = useMemo(
+    () => (enemyFaction === 'rival' ? getRivalSailTexture() : getNavySailTexture()),
+    [enemyFaction],
+  );
+  const enemyHull = enemyFaction === 'rival' ? '#59211e' : '#cfd9e5';
+  const enemyTrim = enemyFaction === 'rival' ? '#c84236' : '#1e4f8a';
+
+  return (
+    <group>
+      {/* ===== SOUTH SHIP: DAWNBREAKER BOARDING DECK (z = +4.4) ===== */}
+      <group position={[0, 0, 4.4]}>
+        {/* Lower hull seated in waves */}
+        <mesh position={[0, 0.55, 0]} castShadow receiveShadow>
+          <boxGeometry args={[12.8, 1.65, 5.2]} />
+          <meshStandardMaterial color="#613a1f" bumpMap={woodBump} bumpScale={0.06} roughness={0.8} />
+        </mesh>
+        {/* Walkable main plank deck (top at y = 1.45) */}
+        <mesh position={[0, 1.38, 0]} receiveShadow>
+          <boxGeometry args={[12.4, 0.16, 4.9]} />
+          <meshStandardMaterial color="#b3824d" bumpMap={woodBump} bumpScale={0.05} roughness={0.84} />
+        </mesh>
+        {/* Tapered Prow & Stern extensions */}
+        <mesh position={[7.2, 0.66, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
+          <boxGeometry args={[3.2, 1.32, 3.2]} />
+          <meshStandardMaterial color="#613a1f" bumpMap={woodBump} bumpScale={0.05} roughness={0.8} />
+        </mesh>
+        <mesh position={[-6.8, 1.65, 0]} castShadow receiveShadow>
+          <boxGeometry args={[2.2, 1.8, 4.9]} />
+          <meshStandardMaterial color="#523018" roughness={0.78} />
+        </mesh>
+        {/* Outer gunwale rail + brass trim */}
+        <mesh position={[0, 1.82, 2.45]} castShadow>
+          <boxGeometry args={[12.6, 0.72, 0.28]} />
+          <meshStandardMaterial color="#704425" roughness={0.74} />
+        </mesh>
+        <mesh position={[0, 2.2, 2.45]}>
+          <boxGeometry args={[12.7, 0.12, 0.32]} />
+          <meshStandardMaterial color="#d4a24c" roughness={0.3} metalness={0.75} />
+        </mesh>
+        {/* Dawnbreaker Main Mast & Sail (positioned to the side so camera has unobstructed sightline) */}
+        <mesh position={[-4.8, 5.4, 1.8]} castShadow>
+          <cylinderGeometry args={[0.18, 0.26, 8.2, 10]} />
+          <meshStandardMaterial color="#5a361a" roughness={0.82} />
+        </mesh>
+        <mesh position={[-4.8, 6.2, 1.4]} castShadow>
+          <boxGeometry args={[4.4, 3.2, 0.14]} />
+          <meshStandardMaterial map={pirateSail} roughness={0.84} />
+        </mesh>
+        {/* Broadside cannons along rail */}
+        {[-3.2, 0, 3.2].map((cx) => (
+          <mesh key={cx} position={[cx, 1.78, -2.0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <cylinderGeometry args={[0.18, 0.22, 1.15, 10]} />
+            <meshStandardMaterial color="#c79238" roughness={0.28} metalness={0.85} />
+          </mesh>
+        ))}
+      </group>
+
+      {/* ===== NORTH SHIP: BOARDED ENEMY WARSHIP DECK (z = -4.4) ===== */}
+      <group position={[0, 0, -4.4]}>
+        {/* Lower warship hull */}
+        <mesh position={[0, 0.55, 0]} castShadow receiveShadow>
+          <boxGeometry args={[14.2, 1.72, 5.8]} />
+          <meshStandardMaterial color={enemyHull} bumpMap={woodBump} bumpScale={0.05} roughness={0.76} />
+        </mesh>
+        {/* Walkable main deck (top at y = 1.45) */}
+        <mesh position={[0, 1.38, 0]} receiveShadow>
+          <boxGeometry args={[13.8, 0.16, 5.4]} />
+          <meshStandardMaterial color="#9c754d" bumpMap={woodBump} bumpScale={0.05} roughness={0.84} />
+        </mesh>
+        {/* Warship prow & raised quarterdeck */}
+        <mesh position={[-7.8, 0.68, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
+          <boxGeometry args={[3.5, 1.38, 3.5]} />
+          <meshStandardMaterial color={enemyHull} roughness={0.78} />
+        </mesh>
+        <mesh position={[7.4, 1.78, 0]} castShadow receiveShadow>
+          <boxGeometry args={[2.6, 2.0, 5.4]} />
+          <meshStandardMaterial color={enemyTrim} roughness={0.72} />
+        </mesh>
+        {/* Outer armored gunwale rail */}
+        <mesh position={[0, 1.88, -2.75]} castShadow>
+          <boxGeometry args={[14.0, 0.82, 0.32]} />
+          <meshStandardMaterial color={enemyHull} roughness={0.7} />
+        </mesh>
+        <mesh position={[0, 2.32, -2.75]}>
+          <boxGeometry args={[14.1, 0.14, 0.36]} />
+          <meshStandardMaterial color={enemyTrim} roughness={0.35} metalness={0.62} />
+        </mesh>
+        {/* Warship Main Mast & Emblem Sail */}
+        <mesh position={[4.8, 5.8, -2.1]} castShadow>
+          <cylinderGeometry args={[0.2, 0.3, 9.0, 10]} />
+          <meshStandardMaterial color="#4e3119" roughness={0.82} />
+        </mesh>
+        <mesh position={[4.8, 6.7, -1.7]} castShadow>
+          <boxGeometry args={[5.0, 3.6, 0.16]} />
+          <meshStandardMaterial map={enemySail} roughness={0.84} />
+        </mesh>
+        {/* Enemy Deck Cannons */}
+        {[-3.6, 0, 3.6].map((cx) => (
+          <mesh key={cx} position={[cx, 1.78, 2.2]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <cylinderGeometry args={[0.2, 0.24, 1.25, 10]} />
+            <meshStandardMaterial color="#2a3038" roughness={0.32} metalness={0.86} />
+          </mesh>
+        ))}
+      </group>
+
+      {/* ===== TWIN TIMBER BOARDING GANGPLANKS & GRAPPLING CHAINS (z = 0) ===== */}
+      {[-2.8, 2.8].map((px) => (
+        <group key={px} position={[px, 1.38, 0]}>
+          <mesh castShadow receiveShadow>
+            <boxGeometry args={[2.2, 0.18, 4.4]} />
+            <meshStandardMaterial color="#8f5f32" bumpMap={woodBump} bumpScale={0.05} roughness={0.86} />
+          </mesh>
+          {/* Iron grapple cleats at both ends */}
+          <mesh position={[-0.9, 0.16, -1.8]}>
+            <boxGeometry args={[0.26, 0.18, 0.42]} />
+            <meshStandardMaterial color="#3b444f" roughness={0.35} metalness={0.85} />
+          </mesh>
+          <mesh position={[0.9, 0.16, 1.8]}>
+            <boxGeometry args={[0.26, 0.18, 0.42]} />
+            <meshStandardMaterial color="#3b444f" roughness={0.35} metalness={0.85} />
+          </mesh>
+        </group>
+      ))}
     </group>
   );
 }
@@ -724,3 +893,720 @@ export function ResourceNodeProp({ itemId, gathered }: { itemId: string; gathere
     </group>
   );
 }
+
+/**
+ * Composite 11-part Crimson Wake / Saga II Rival Warship patrolling the open sea lanes.
+ * Hot-swaps hull, sail, and trim accents live with the selected Saga II biome archetype.
+ */
+export function RivalShipMesh({
+  hullColor = '#2c2226',
+  sailColor = '#c94726',
+  accentColor = '#ff9638',
+}: {
+  hullColor?: string;
+  sailColor?: string;
+  accentColor?: string;
+}) {
+  const woodBump = useMemo(() => getWoodBumpTexture(), []);
+  const sailTex = useMemo(() => getRivalSailTexture(), []);
+
+  return (
+    <group scale={1.14}>
+      {/* Main Heavy Warship Hull */}
+      <mesh position={[0, 0.65, 0]} castShadow receiveShadow>
+        <boxGeometry args={[3.9, 1.55, 8.4]} />
+        <meshStandardMaterial color={hullColor} bumpMap={woodBump} bumpScale={0.07} roughness={0.74} metalness={0.12} />
+      </mesh>
+      {/* Iron-Clad Ramming Prow */}
+      <mesh position={[0, 0.72, 5.1]} rotation={[0, Math.PI / 4, 0]} castShadow>
+        <boxGeometry args={[2.75, 1.45, 2.75]} />
+        <meshStandardMaterial color={hullColor} roughness={0.72} metalness={0.18} />
+      </mesh>
+      <mesh position={[0, 0.52, 6.95]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+        <coneGeometry args={[0.62, 2.2, 6]} />
+        <meshStandardMaterial color="#3c4652" roughness={0.28} metalness={0.86} />
+      </mesh>
+      {/* Armored Gunwales & Accent Trim */}
+      {[-1.96, 1.96].map((x, idx) => (
+        <mesh key={idx} position={[x, 1.48, 0.1]}>
+          <boxGeometry args={[0.22, 0.34, 8.5]} />
+          <meshStandardMaterial color={accentColor} roughness={0.34} metalness={0.72} />
+        </mesh>
+      ))}
+      {/* Raised Aft War-Castle */}
+      <mesh position={[0, 1.95, -2.9]} castShadow>
+        <boxGeometry args={[3.6, 1.25, 2.5]} />
+        <meshStandardMaterial color={hullColor} roughness={0.76} />
+      </mesh>
+      {/* Fore & Main Masts */}
+      <mesh position={[0, 5.4, 1.6]} castShadow>
+        <cylinderGeometry args={[0.14, 0.22, 8.6, 9]} />
+        <meshStandardMaterial color="#382419" roughness={0.84} />
+      </mesh>
+      <mesh position={[0, 4.7, -1.5]} castShadow>
+        <cylinderGeometry args={[0.12, 0.18, 7.2, 9]} />
+        <meshStandardMaterial color="#382419" roughness={0.84} />
+      </mesh>
+      {/* Fore & Main Rival Sails with Emblem */}
+      <mesh position={[0, 4.9, 2.08]} castShadow>
+        <boxGeometry args={[5.2, 4.1, 0.16]} />
+        <meshStandardMaterial map={sailTex} color={sailColor} roughness={0.78} />
+      </mesh>
+      <mesh position={[0, 4.3, -1.08]} castShadow>
+        <boxGeometry args={[4.1, 3.2, 0.15]} />
+        <meshStandardMaterial map={sailTex} color={sailColor} roughness={0.78} />
+      </mesh>
+      {/* War Pennant & Glowing Bow Lantern */}
+      <mesh position={[0.9, 9.4, 1.6]}>
+        <boxGeometry args={[1.8, 0.6, 0.08]} />
+        <meshStandardMaterial color={accentColor} emissive={accentColor} emissiveIntensity={0.4} roughness={0.45} />
+      </mesh>
+      <mesh position={[0, 2.75, -4.25]}>
+        <octahedronGeometry args={[0.38, 0]} />
+        <meshStandardMaterial color={accentColor} emissive={accentColor} emissiveIntensity={1.6} roughness={0.2} />
+      </mesh>
+    </group>
+  );
+}
+
+/**
+ * Distinct multi-part 3D Boss Silhouettes for the Live Variations Switcher & Campaign Showdowns:
+ *  - vane_titan: Towering Iron-Coat Admiral with gilded epaulettes, billowing justice cape & anchor-halberd
+ *  - redwake_duelist: Sleek Crimson Sovereign with plumed tricorn & twin ember-edged sabers
+ *  - marrow_bulwark: Heavy Harbor Juggernaut with brass tower-shield & chain war-mace
+ */
+export function BossCharacterMesh({
+  archetype,
+  coatColor,
+  accentColor,
+  auraColor,
+  phase = 1,
+  hitFlash = false,
+  highlightRingColor,
+}: {
+  archetype: BossArchetypeId;
+  coatColor: string;
+  accentColor: string;
+  auraColor: string;
+  phase?: 1 | 2;
+  hitFlash?: boolean;
+  highlightRingColor?: string;
+}) {
+  const isTitan = archetype === 'vane_titan';
+  const isDuelist = archetype === 'redwake_duelist';
+  const bodyScale = isTitan ? 1.48 : isDuelist ? 1.28 : 1.38;
+  const activeCoat = hitFlash ? '#fff6dc' : coatColor;
+
+  return (
+    <group scale={bodyScale}>
+      <ContactShadowDisc radius={1.08} y={0.03} />
+
+      {/* Ground Lock / Telegraph Ring */}
+      {highlightRingColor && (
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.07, 0]}>
+          <ringGeometry args={[0.92, 1.22, 28]} />
+          <meshBasicMaterial color={highlightRingColor} side={THREE.DoubleSide} />
+        </mesh>
+      )}
+
+      {/* Phase 2 Awakening Aura Rings */}
+      {phase === 2 && (
+        <group>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.11, 0]}>
+            <ringGeometry args={[1.28, 1.62, 32]} />
+            <meshBasicMaterial color={auraColor} transparent opacity={0.85} side={THREE.DoubleSide} />
+          </mesh>
+          <mesh position={[0, 1.32, 0]} rotation={[0.35, 0.4, 0.15]}>
+            <torusGeometry args={[0.92, 0.055, 8, 28]} />
+            <meshStandardMaterial color={auraColor} emissive={auraColor} emissiveIntensity={1.8} roughness={0.2} />
+          </mesh>
+        </group>
+      )}
+
+      {/* Heavy Boots */}
+      {[-0.24, 0.24].map((x, idx) => (
+        <mesh key={idx} position={[x, 0.26, 0]} castShadow>
+          <cylinderGeometry args={[0.15, 0.18, 0.52, 8]} />
+          <meshStandardMaterial color="#1d2228" roughness={0.78} metalness={0.2} />
+        </mesh>
+      ))}
+
+      {/* Lower Coat / Armored Greaves */}
+      <mesh position={[0, 0.68, 0]} castShadow>
+        <cylinderGeometry args={[0.36, 0.44, 0.52, 10]} />
+        <meshStandardMaterial color={isTitan ? '#1e3a5f' : '#25242c'} roughness={0.78} />
+      </mesh>
+
+      {/* Broad Boss Torso */}
+      <mesh position={[0, 1.22, 0]} castShadow>
+        <cylinderGeometry args={[isDuelist ? 0.34 : 0.44, 0.36, 0.78, 10]} />
+        <meshStandardMaterial color={activeCoat} roughness={0.58} metalness={0.14} />
+      </mesh>
+
+      {/* Gilded Sash & Chest Crest */}
+      <mesh position={[0, 0.9, 0]}>
+        <cylinderGeometry args={[0.42, 0.42, 0.15, 12]} />
+        <meshStandardMaterial color={accentColor} roughness={0.26} metalness={0.82} />
+      </mesh>
+      <mesh position={[0, 1.32, 0.38]}>
+        <octahedronGeometry args={[0.16, 0]} />
+        <meshStandardMaterial
+          color={accentColor}
+          emissive={phase === 2 ? auraColor : '#000000'}
+          emissiveIntensity={phase === 2 ? 1.5 : 0}
+          roughness={0.2}
+          metalness={0.9}
+        />
+      </mesh>
+
+      {/* Shoulder Pauldrons / Epaulettes */}
+      {[-0.52, 0.52].map((sx, idx) => (
+        <mesh key={idx} position={[sx, 1.52, 0]} castShadow>
+          <boxGeometry args={[isTitan ? 0.42 : 0.3, 0.22, 0.34]} />
+          <meshStandardMaterial color={accentColor} roughness={0.25} metalness={0.85} />
+        </mesh>
+      ))}
+
+      {/* Flowing Admiral / Sovereign Mantle Cape */}
+      <mesh position={[0, 1.24, -0.34]} rotation={[0.28, 0, 0]} castShadow>
+        <boxGeometry args={[isTitan ? 1.05 : 0.82, 1.08, 0.1]} />
+        <meshStandardMaterial color={isDuelist ? '#591118' : activeCoat} roughness={0.7} />
+      </mesh>
+
+      {/* Arms */}
+      <mesh position={[-0.5, 1.18, 0.12]} rotation={[0.25, 0, 0.22]} castShadow>
+        <capsuleGeometry args={[0.12, 0.46, 4, 8]} />
+        <meshStandardMaterial color={activeCoat} roughness={0.68} />
+      </mesh>
+      <mesh position={[0.5, 1.18, 0.12]} rotation={[0.25, 0, -0.22]} castShadow>
+        <capsuleGeometry args={[0.12, 0.46, 4, 8]} />
+        <meshStandardMaterial color={activeCoat} roughness={0.68} />
+      </mesh>
+
+      {/* Head */}
+      <mesh position={[0, 1.84, 0]} castShadow>
+        <sphereGeometry args={[0.26, 14, 12]} />
+        <meshStandardMaterial color="#e7bd95" roughness={0.65} />
+      </mesh>
+
+      {/* Archetype Signature Headgear & Weapons */}
+      {isTitan && (
+        <>
+          {/* Admiral Peaked Cap with Gold Crest */}
+          <group position={[0, 2.08, 0]}>
+            <mesh castShadow>
+              <cylinderGeometry args={[0.34, 0.28, 0.22, 12]} />
+              <meshStandardMaterial color="#eef4fa" roughness={0.48} />
+            </mesh>
+            <mesh position={[0, -0.06, 0.22]} rotation={[0.18, 0, 0]}>
+              <boxGeometry args={[0.42, 0.05, 0.28]} />
+              <meshStandardMaterial color="#1e3a5f" roughness={0.35} />
+            </mesh>
+            <mesh position={[0, 0.04, 0.28]}>
+              <boxGeometry args={[0.16, 0.12, 0.06]} />
+              <meshStandardMaterial color="#f0c858" roughness={0.22} metalness={0.9} />
+            </mesh>
+          </group>
+          {/* Massive Iron Anchor-Halberd */}
+          <group position={[0.68, 1.25, 0.34]} rotation={[0.25, 0, -0.15]}>
+            <mesh castShadow>
+              <cylinderGeometry args={[0.06, 0.07, 2.35, 8]} />
+              <meshStandardMaterial color="#3c4654" roughness={0.3} metalness={0.86} />
+            </mesh>
+            <mesh position={[0, 0.92, 0]} castShadow>
+              <boxGeometry args={[0.85, 0.24, 0.16]} />
+              <meshStandardMaterial color="#c99a3e" roughness={0.24} metalness={0.88} />
+            </mesh>
+            <mesh position={[0, 1.15, 0]}>
+              <coneGeometry args={[0.22, 0.55, 4]} />
+              <meshStandardMaterial
+                color="#dce4ee"
+                emissive={phase === 2 ? auraColor : '#000000'}
+                emissiveIntensity={phase === 2 ? 1.1 : 0}
+                roughness={0.2}
+                metalness={0.92}
+              />
+            </mesh>
+          </group>
+        </>
+      )}
+
+      {isDuelist && (
+        <>
+          {/* Grand Crimson Plumed Tricorn */}
+          <group position={[0, 2.08, 0]}>
+            <mesh castShadow>
+              <coneGeometry args={[0.52, 0.32, 3]} />
+              <meshStandardMaterial color="#2b1216" roughness={0.68} />
+            </mesh>
+            <mesh position={[0.26, 0.16, -0.12]} rotation={[0.3, 0, -0.45]}>
+              <boxGeometry args={[0.14, 0.52, 0.08]} />
+              <meshStandardMaterial color="#f59e0b" emissive="#d97706" emissiveIntensity={0.45} />
+            </mesh>
+          </group>
+          {/* Twin Ember-Edged Sabers */}
+          {[-0.64, 0.64].map((wx, idx) => (
+            <group key={idx} position={[wx, 1.15, 0.42]} rotation={[0.92, idx === 0 ? 0.25 : -0.25, 0]}>
+              <mesh castShadow>
+                <boxGeometry args={[0.07, 1.42, 0.12]} />
+                <meshStandardMaterial
+                  color="#f5d0a9"
+                  emissive={phase === 2 ? '#ff4500' : '#d95b16'}
+                  emissiveIntensity={phase === 2 ? 1.5 : 0.7}
+                  roughness={0.2}
+                  metalness={0.88}
+                />
+              </mesh>
+              <mesh position={[0, -0.68, 0]}>
+                <cylinderGeometry args={[0.11, 0.11, 0.14, 8]} />
+                <meshStandardMaterial color="#e7be5d" roughness={0.25} metalness={0.86} />
+              </mesh>
+            </group>
+          ))}
+        </>
+      )}
+
+      {!isTitan && !isDuelist && (
+        <>
+          {/* Iron-Banded Harbor Helm */}
+          <group position={[0, 2.04, 0]}>
+            <mesh castShadow>
+              <cylinderGeometry args={[0.3, 0.34, 0.28, 10]} />
+              <meshStandardMaterial color="#374151" roughness={0.35} metalness={0.82} />
+            </mesh>
+            <mesh position={[0, 0.18, 0]}>
+              <boxGeometry args={[0.08, 0.22, 0.46]} />
+              <meshStandardMaterial color="#f59e0b" roughness={0.3} metalness={0.78} />
+            </mesh>
+          </group>
+          {/* Brass Tower-Shield (Left) + Iron War-Mace (Right) */}
+          <mesh position={[-0.68, 1.1, 0.35]} rotation={[0, 0.28, 0]} castShadow>
+            <boxGeometry args={[0.2, 1.38, 0.88]} />
+            <meshStandardMaterial color="#4b5563" roughness={0.32} metalness={0.85} />
+          </mesh>
+          <mesh position={[-0.79, 1.1, 0.35]} rotation={[0, 0.28, 0]}>
+            <boxGeometry args={[0.05, 0.9, 0.46]} />
+            <meshStandardMaterial color="#d4a24c" roughness={0.25} metalness={0.88} />
+          </mesh>
+          <group position={[0.66, 1.24, 0.36]} rotation={[0.55, 0, -0.15]}>
+            <mesh castShadow>
+              <cylinderGeometry args={[0.06, 0.06, 1.25, 8]} />
+              <meshStandardMaterial color="#4b3621" roughness={0.82} />
+            </mesh>
+            <mesh position={[0, 0.68, 0]} castShadow>
+              <dodecahedronGeometry args={[0.28, 0]} />
+              <meshStandardMaterial
+                color="#9ca3af"
+                emissive={phase === 2 ? auraColor : '#000000'}
+                emissiveIntensity={phase === 2 ? 1.2 : 0}
+                roughness={0.28}
+                metalness={0.88}
+              />
+            </mesh>
+          </group>
+        </>
+      )}
+    </group>
+  );
+}
+
+/**
+ * Ground Attack Telegraph Zone rendered on terrain during Boss windup.
+ * Supports Ring (AoE slam), Cone (directional cleave), and Wave (expanding shockwave bands).
+ */
+export function BossTelegraphMesh({
+  style = 'ring',
+  radius = 5.5,
+  progress = 0.5,
+  yaw = 0,
+  color = '#ff3b30',
+}: {
+  style: TelegraphStyleId;
+  radius: number;
+  progress: number;
+  yaw?: number;
+  color?: string;
+}) {
+  const clampedProgress = Math.max(0.06, Math.min(1, progress));
+
+  if (style === 'cone') {
+    // 120-degree forward cleave sector aligned with boss facing yaw (+Z in local Three.js character space)
+    const arc = Math.PI * 0.68;
+    return (
+      <group rotation={[0, yaw, 0]} position={[0, 0.15, 0]}>
+        <mesh rotation={[-Math.PI / 2, 0, -Math.PI / 2 - arc / 2]}>
+          <circleGeometry args={[radius, 24, 0, arc]} />
+          <meshBasicMaterial
+            color={color}
+            transparent
+            opacity={0.22}
+            depthWrite={false}
+            side={THREE.DoubleSide}
+            polygonOffset
+            polygonOffsetFactor={-2}
+          />
+        </mesh>
+        <mesh rotation={[-Math.PI / 2, 0, -Math.PI / 2 - arc / 2]} position={[0, 0.02, 0]}>
+          <circleGeometry args={[radius * clampedProgress, 24, 0, arc]} />
+          <meshBasicMaterial
+            color="#ff8533"
+            transparent
+            opacity={0.48}
+            depthWrite={false}
+            side={THREE.DoubleSide}
+            polygonOffset
+            polygonOffsetFactor={-3}
+          />
+        </mesh>
+      </group>
+    );
+  }
+
+  if (style === 'wave') {
+    const waveR = Math.max(0.8, radius * clampedProgress);
+    return (
+      <group position={[0, 0.15, 0]}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[Math.max(0.4, radius - 0.35), radius, 36]} />
+          <meshBasicMaterial
+            color={color}
+            transparent
+            opacity={0.82}
+            depthWrite={false}
+            side={THREE.DoubleSide}
+            polygonOffset
+            polygonOffsetFactor={-2}
+          />
+        </mesh>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
+          <ringGeometry args={[Math.max(0.25, waveR - 0.9), waveR, 36]} />
+          <meshBasicMaterial
+            color="#ffad33"
+            transparent
+            opacity={0.62}
+            depthWrite={false}
+            side={THREE.DoubleSide}
+            polygonOffset
+            polygonOffsetFactor={-3}
+          />
+        </mesh>
+      </group>
+    );
+  }
+
+  // Default 'ring' AoE slam zone with interior charge fill
+  return (
+    <group position={[0, 0.15, 0]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[Math.max(0.5, radius - 0.3), radius, 36]} />
+        <meshBasicMaterial
+          color={color}
+          transparent
+          opacity={0.88}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+          polygonOffset
+          polygonOffsetFactor={-2}
+        />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
+        <circleGeometry args={[radius * clampedProgress, 32]} />
+        <meshBasicMaterial
+          color={color}
+          transparent
+          opacity={0.34}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+          polygonOffset
+          polygonOffsetFactor={-3}
+        />
+      </mesh>
+    </group>
+  );
+}
+
+/**
+ * Ancient Carved Poneglyph Monolith placed physically on islands.
+ * Glows crimson-gold for Road Poneglyphs, emerald-teal once deciphered.
+ */
+export function PoneglyphMonolithMesh({
+  clueKind,
+  deciphered,
+  discovered,
+}: {
+  clueKind: 'road' | 'historical' | 'cipher_key';
+  deciphered: boolean;
+  discovered: boolean;
+}) {
+  const runeTex = useMemo(() => getPoneglyphRuneTexture(), []);
+  const stoneColor = clueKind === 'road' ? '#4a1d24' : '#252c36';
+  const rimColor = deciphered ? '#2dd4bf' : clueKind === 'road' ? '#ef4444' : '#e7be5d';
+
+  return (
+    <group>
+      <ContactShadowDisc radius={2.2} y={0.04} />
+      {/* Stepped Ancient Stone Plinth */}
+      <mesh position={[0, 0.3, 0]} castShadow receiveShadow>
+        <boxGeometry args={[3.4, 0.6, 3.4]} />
+        <meshStandardMaterial color="#585d63" roughness={0.9} />
+      </mesh>
+      <mesh position={[0, 0.72, 0]} castShadow receiveShadow>
+        <boxGeometry args={[2.75, 0.35, 2.75]} />
+        <meshStandardMaterial color="#43484f" roughness={0.88} />
+      </mesh>
+      {/* Carved Poneglyph Cube */}
+      <mesh position={[0, 2.2, 0]} castShadow receiveShadow>
+        <boxGeometry args={[2.25, 2.65, 2.25]} />
+        <meshStandardMaterial
+          map={runeTex}
+          color={stoneColor}
+          emissive={rimColor}
+          emissiveIntensity={deciphered ? 0.55 : discovered ? 0.32 : 0.16}
+          roughness={0.55}
+          metalness={0.18}
+        />
+      </mesh>
+      {/* Glowing Ground Identification Ring */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.08, 0]}>
+        <ringGeometry args={[2.05, 2.38, 28]} />
+        <meshBasicMaterial color={rimColor} transparent opacity={0.78} side={THREE.DoubleSide} />
+      </mesh>
+    </group>
+  );
+}
+
+/**
+ * Physical Ocean Iron Sea-Gate Barrier spanning gated sea straits.
+ * When locked, heavy chain spans & crimson beacons block passage; when unlocked, chains drop clear & beacons glow emerald.
+ */
+export function SeaGateBarrierMesh({
+  width = 30,
+  unlocked = false,
+}: {
+  width?: number;
+  unlocked?: boolean;
+}) {
+  const stoneBump = useMemo(() => getStoneBumpTexture(), []);
+  const half = width * 0.5;
+  const beaconColor = unlocked ? '#2dd4bf' : '#ef4444';
+
+  return (
+    <group>
+      {/* Twin Fortress Sea-Pylons */}
+      {[-half, half].map((px, idx) => (
+        <group key={idx} position={[px, 0, 0]}>
+          <mesh position={[0, 3.4, 0]} castShadow receiveShadow>
+            <boxGeometry args={[3.8, 7.4, 3.8]} />
+            <meshStandardMaterial color="#4f5a66" bumpMap={stoneBump} bumpScale={0.07} roughness={0.82} />
+          </mesh>
+          <mesh position={[0, 7.6, 0]} castShadow>
+            <boxGeometry args={[4.4, 1.1, 4.4]} />
+            <meshStandardMaterial color="#343f4b" roughness={0.75} metalness={0.22} />
+          </mesh>
+          <mesh position={[0, 9.2, 0]}>
+            <octahedronGeometry args={[0.92, 0]} />
+            <meshStandardMaterial
+              color={beaconColor}
+              emissive={beaconColor}
+              emissiveIntensity={1.65}
+              roughness={0.22}
+            />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Suspended Iron Chain & Barrier Beam (drops underwater when unlocked!) */}
+      {!unlocked && (
+        <group>
+          <mesh position={[0, 2.4, 0]} castShadow>
+            <boxGeometry args={[width - 3.2, 0.52, 0.52]} />
+            <meshStandardMaterial color="#2b323b" roughness={0.36} metalness={0.86} />
+          </mesh>
+          <mesh position={[0, 4.6, 0]} castShadow>
+            <boxGeometry args={[width - 3.2, 0.34, 0.34]} />
+            <meshStandardMaterial color="#3b444f" roughness={0.38} metalness={0.84} />
+          </mesh>
+          {[-0.3, 0, 0.3].map((frac, idx) => (
+            <mesh key={idx} position={[frac * width, 3.5, 0]}>
+              <boxGeometry args={[1.6, 2.8, 0.6]} />
+              <meshStandardMaterial color="#991b1b" emissive="#7f1d1d" emissiveIntensity={0.45} roughness={0.55} />
+            </mesh>
+          ))}
+        </group>
+      )}
+    </group>
+  );
+}
+
+/**
+ * Dynamic Post-Arc Celebration Feast Camp Props (Bonfire, Feast Tables, Rum Barrels, Overhead Lantern Posts).
+ * Appears automatically on an island once its Oda arc reaches Feast or Resolution!
+ */
+export function FeastCampPropsMesh() {
+  return (
+    <group>
+      {/* Central Beach Bonfire */}
+      <mesh position={[0, 0.25, 0]}>
+        <torusGeometry args={[1.25, 0.28, 7, 14]} />
+        <meshStandardMaterial color="#6b6761" roughness={0.9} />
+      </mesh>
+      <mesh position={[0, 0.85, 0]}>
+        <coneGeometry args={[0.95, 1.85, 7]} />
+        <meshStandardMaterial color="#ff9d2e" emissive="#ff5e00" emissiveIntensity={1.85} roughness={0.35} />
+      </mesh>
+
+      {/* Twin Timber Feast Tables with Golden Banquet Platters */}
+      {[-3.2, 3.2].map((tx, idx) => (
+        <group key={idx} position={[tx, 0, 0.6]} rotation={[0, idx === 0 ? 0.22 : -0.22, 0]}>
+          <mesh position={[0, 0.85, 0]} castShadow>
+            <boxGeometry args={[2.6, 0.18, 1.1]} />
+            <meshStandardMaterial color="#8c5828" roughness={0.8} />
+          </mesh>
+          <mesh position={[-1.0, 0.42, 0]}>
+            <boxGeometry args={[0.2, 0.84, 0.88]} />
+            <meshStandardMaterial color="#593518" roughness={0.86} />
+          </mesh>
+          <mesh position={[1.0, 0.42, 0]}>
+            <boxGeometry args={[0.2, 0.84, 0.88]} />
+            <meshStandardMaterial color="#593518" roughness={0.86} />
+          </mesh>
+          <mesh position={[0, 1.06, 0]}>
+            <cylinderGeometry args={[0.45, 0.38, 0.2, 10]} />
+            <meshStandardMaterial color="#f2c45a" roughness={0.28} metalness={0.75} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Overhead Lantern String Posts */}
+      {[-4.2, 4.2].map((lx, idx) => (
+        <group key={idx} position={[lx, 0, -1.8]}>
+          <mesh position={[0, 2.2, 0]} castShadow>
+            <cylinderGeometry args={[0.1, 0.13, 4.4, 8]} />
+            <meshStandardMaterial color="#613d1e" roughness={0.86} />
+          </mesh>
+          <mesh position={[0, 4.2, 0]}>
+            <sphereGeometry args={[0.32, 10, 10]} />
+            <meshStandardMaterial color="#ffe49e" emissive="#ffaa2b" emissiveIntensity={1.8} />
+          </mesh>
+        </group>
+      ))}
+      {/* Festive Overhead Banner Cord */}
+      <mesh position={[0, 4.15, -1.8]}>
+        <boxGeometry args={[8.4, 0.1, 0.08]} />
+        <meshStandardMaterial color="#d4a24c" roughness={0.5} />
+      </mesh>
+    </group>
+  );
+}
+
+/**
+ * Clean Architectural Brass Ring + Floating Golden Waypoint Diamond for active 3D Story Beat Anchors.
+ */
+export function StoryAnchorMarkerMesh({
+  accentColor = '#f2cf72',
+  triggerRadius = 6.5,
+}: {
+  accentColor?: string;
+  triggerRadius?: number;
+}) {
+  return (
+    <group>
+      {/* Subtle Outer Proximity Trigger Perimeter Ring */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.09, 0]}>
+        <ringGeometry args={[Math.max(1.4, triggerRadius - 0.18), triggerRadius, 36]} />
+        <meshBasicMaterial
+          color={accentColor}
+          transparent
+          opacity={0.42}
+          depthWrite={false}
+          side={THREE.DoubleSide}
+          polygonOffset
+          polygonOffsetFactor={-1}
+        />
+      </mesh>
+      {/* Inner Brass Pedestal Ring */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.11, 0]}>
+        <ringGeometry args={[0.92, 1.24, 24]} />
+        <meshBasicMaterial color={accentColor} side={THREE.DoubleSide} />
+      </mesh>
+      {/* Floating Golden Story Diamond Beacon */}
+      <mesh position={[0, 3.05, 0]} rotation={[0, Math.PI / 4, 0]}>
+        <octahedronGeometry args={[0.42, 0]} />
+        <meshStandardMaterial
+          color={accentColor}
+          emissive={accentColor}
+          emissiveIntensity={1.35}
+          roughness={0.2}
+          metalness={0.75}
+        />
+      </mesh>
+    </group>
+  );
+}
+
+/**
+ * Distinct Towering Centerpiece Landmark for the Saga II Preview Island (Stormspire Reach).
+ * Swaps geometry live between Volcanic Sky-Spire, Glacial Leviathan Ice-Ribs, and Biolume Coral Arch.
+ */
+export function Saga2BiomeLandmarkMesh({ biome }: { biome: Saga2BiomeId }) {
+  if (biome === 'glacial_atoll') {
+    return (
+      <group>
+        {/* Faceted Leviathan Ice-Rib Sanctum */}
+        {[-3.4, -1.6, 1.6, 3.4].map((rx, idx) => (
+          <mesh
+            key={idx}
+            position={[rx, 4.6, idx % 2 === 0 ? -1.4 : 1.4]}
+            rotation={[0, 0, rx < 0 ? -0.34 : 0.34]}
+            castShadow
+          >
+            <coneGeometry args={[1.05, 9.8, 5]} />
+            <meshStandardMaterial color="#b9e3f5" roughness={0.24} metalness={0.18} />
+          </mesh>
+        ))}
+        {/* Floating Aurora Compass Prism */}
+        <mesh position={[0, 7.6, 0]}>
+          <octahedronGeometry args={[1.55, 0]} />
+          <meshStandardMaterial color="#67e8f9" emissive="#22d3ee" emissiveIntensity={1.85} roughness={0.15} />
+        </mesh>
+      </group>
+    );
+  }
+
+  if (biome === 'abyssal_reef') {
+    return (
+      <group>
+        {/* Giant Bioluminescent Twin Coral Arch */}
+        <mesh position={[0, 5.2, 0]} castShadow>
+          <torusGeometry args={[4.8, 1.05, 9, 24, Math.PI]} />
+          <meshStandardMaterial color="#1f6f78" roughness={0.58} metalness={0.12} />
+        </mesh>
+        {[-3.6, 0, 3.6].map((gx, idx) => (
+          <mesh key={idx} position={[gx, idx === 1 ? 10.1 : 6.2, 0]}>
+            <dodecahedronGeometry args={[0.85, 0]} />
+            <meshStandardMaterial color="#48f0d8" emissive="#2dd4bf" emissiveIntensity={1.75} roughness={0.22} />
+          </mesh>
+        ))}
+      </group>
+    );
+  }
+
+  // Default: volcanic_spire (Sky-Spire Magma Obelisk with levitating ember rings)
+  return (
+    <group>
+      <mesh position={[0, 5.4, 0]} castShadow>
+        <coneGeometry args={[2.6, 11.4, 6]} />
+        <meshStandardMaterial color="#2c2429" roughness={0.8} metalness={0.22} />
+      </mesh>
+      <mesh position={[0, 6.2, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[3.4, 0.24, 8, 24]} />
+        <meshStandardMaterial color="#ff7828" emissive="#ff5200" emissiveIntensity={1.8} roughness={0.25} />
+      </mesh>
+      <mesh position={[0, 9.2, 0]} rotation={[Math.PI / 2.4, 0.3, 0]}>
+        <torusGeometry args={[2.2, 0.18, 8, 20]} />
+        <meshStandardMaterial color="#ffb84d" emissive="#ff7b1c" emissiveIntensity={1.7} roughness={0.22} />
+      </mesh>
+    </group>
+  );
+}
+

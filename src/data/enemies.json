@@ -146,5 +146,64 @@
     ],
     "coatColor": "#3e2e36",
     "accentColor": "#c84236"
+  },
+  {
+    "id": "enemy-marine-grunt",
+    "name": "Marine Pursuit Trooper",
+    "factionId": "grand-navy",
+    "archetype": "rusher",
+    "dangerTier": 1,
+    "stats": {
+      "hp": 18,
+      "maxHp": 18,
+      "stamina": 50,
+      "maxStamina": 50,
+      "strength": 11,
+      "speed": 13,
+      "defense": 11,
+      "willpower": 9,
+      "powerMastery": 6,
+      "bounty": 0
+    },
+    "attackDice": "1d6+1",
+    "attackRange": 2.6,
+    "bountyIncrease": 150000,
+    "xpReward": 30,
+    "goldDrop": 30,
+    "lootTable": [
+      { "itemId": "driftwood", "qty": 1 }
+    ],
+    "coatColor": "#edf2f7",
+    "accentColor": "#2b6cb0"
+  },
+  {
+    "id": "enemy-vice-admiral",
+    "name": "Vice Admiral Garrick",
+    "factionId": "grand-navy",
+    "archetype": "commander",
+    "dangerTier": 4,
+    "stats": {
+      "hp": 72,
+      "maxHp": 72,
+      "stamina": 120,
+      "maxStamina": 120,
+      "strength": 18,
+      "speed": 14,
+      "defense": 16,
+      "willpower": 18,
+      "powerMastery": 16,
+      "bounty": 0
+    },
+    "attackDice": "2d8+4",
+    "attackRange": 3.4,
+    "bountyIncrease": 2400000,
+    "xpReward": 220,
+    "goldDrop": 320,
+    "lootTable": [
+      { "itemId": "iron-spike", "qty": 2 },
+      { "itemId": "shock-coil", "qty": 1 }
+    ],
+    "coatColor": "#ffffff",
+    "accentColor": "#c84236"
   }
 ]

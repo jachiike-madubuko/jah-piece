@@ -198,3 +198,133 @@ export function getNavySailTexture(): THREE.CanvasTexture {
   cachedNavySailEmblem = tex;
   return tex;
 }
+
+const cachedRuneTextures = new Map<string, THREE.CanvasTexture>();
+
+/** Procedural carved ancient Poneglyph stone rune tablet texture */
+export function getPoneglyphRuneTexture(
+  stoneHex = '#2a2228',
+  glyphHex = '#f2cf72',
+): THREE.CanvasTexture {
+  const key = `${stoneHex}:${glyphHex}`;
+  const existing = cachedRuneTextures.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = stoneHex;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Chiseled stone frame border
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(10, 10, 236, 236);
+
+  // Ancient geometric maritime glyphs (6x6 grid)
+  ctx.strokeStyle = glyphHex;
+  ctx.lineWidth = 3;
+  for (let row = 0; row < 5; row++) {
+    for (let col = 0; col < 5; col++) {
+      const cx = 36 + col * 46;
+      const cy = 36 + row * 46;
+      const seed = (row * 7 + col * 13) % 5;
+      ctx.beginPath();
+      if (seed === 0) {
+        ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+        ctx.moveTo(cx, cy - 14);
+        ctx.lineTo(cx, cy + 14);
+      } else if (seed === 1) {
+        ctx.moveTo(cx - 12, cy - 10);
+        ctx.lineTo(cx + 12, cy - 10);
+        ctx.lineTo(cx, cy + 12);
+        ctx.closePath();
+      } else if (seed === 2) {
+        ctx.moveTo(cx - 12, cy);
+        ctx.lineTo(cx + 12, cy);
+        ctx.moveTo(cx - 8, cy - 10);
+        ctx.lineTo(cx - 8, cy + 10);
+        ctx.moveTo(cx + 8, cy - 10);
+        ctx.lineTo(cx + 8, cy + 10);
+      } else if (seed === 3) {
+        ctx.moveTo(cx - 11, cy + 9);
+        ctx.lineTo(cx, cy - 11);
+        ctx.lineTo(cx + 11, cy + 9);
+        ctx.moveTo(cx - 6, cy + 2);
+        ctx.lineTo(cx + 6, cy + 2);
+      } else {
+        ctx.rect(cx - 9, cy - 9, 18, 18);
+        ctx.moveTo(cx - 9, cy - 9);
+        ctx.lineTo(cx + 9, cy + 9);
+      }
+      ctx.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cachedRuneTextures.set(key, tex);
+  return tex;
+}
+
+const cachedRivalSailTextures = new Map<string, THREE.CanvasTexture>();
+
+/** Procedural Crimson Wake / Saga II Rival Flagship sail texture */
+export function getRivalSailTexture(
+  sailHex = '#7c1d24',
+  accentHex = '#f59e0b',
+): THREE.CanvasTexture {
+  const key = `${sailHex}:${accentHex}`;
+  const existing = cachedRivalSailTextures.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = sailHex;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Diagonal storm stripes
+  ctx.fillStyle = 'rgba(10, 14, 20, 0.25)';
+  ctx.fillRect(0, 28, 256, 16);
+  ctx.fillRect(0, 212, 256, 16);
+
+  // Twin crossed sabers + ember diamond crest
+  ctx.save();
+  ctx.translate(128, 128);
+  ctx.strokeStyle = accentHex;
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(-54, -54);
+  ctx.lineTo(54, 54);
+  ctx.moveTo(54, -54);
+  ctx.lineTo(-54, 54);
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8f1df';
+  ctx.beginPath();
+  ctx.moveTo(0, -34);
+  ctx.lineTo(26, 0);
+  ctx.lineTo(0, 34);
+  ctx.lineTo(-26, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = sailHex;
+  ctx.beginPath();
+  ctx.arc(0, 0, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cachedRivalSailTextures.set(key, tex);
+  return tex;
+}
+

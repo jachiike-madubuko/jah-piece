@@ -109,11 +109,52 @@ export interface IslandChest {
   goldReward: number;
 }
 
+export type SeasonId = 'spring' | 'summer' | 'autumn' | 'winter';
+
+export type CrewMotiveTrait = 'greed' | 'honor' | 'curiosity' | 'vengeance' | 'mercy' | 'glory';
+
+export type IslandTemptationTag = 'gold' | 'duel' | 'lore' | 'relic' | 'feast' | 'contraband';
+
+export interface IslandSeasonProfile {
+  mode: 'single' | 'split';
+  primarySeason: SeasonId;
+  secondarySeason?: SeasonId;
+  /** Angle in radians defining the dividing line across the island for split-season climates */
+  splitAxisAngle?: number;
+  label: string;
+}
+
+export interface IslandZoneData {
+  id: string;
+  name: string;
+  offsetX: number;
+  offsetZ: number;
+  radius: number;
+  season: SeasonId;
+  stealthRisk: 'low' | 'medium' | 'high';
+  temptationTags: IslandTemptationTag[];
+  description: string;
+}
+
+export interface CrewAutonomyProfile {
+  motiveTrait: CrewMotiveTrait;
+  personalQuestTitle: string;
+  personalQuestGoal: string;
+  personalQuestTargetIslandId: string;
+  temptationTag: IslandTemptationTag;
+  /** 0..100 baseline drive to act independently */
+  baseIndependence: number;
+  /** 0..100 discipline to preserve party stealth cover when splitting off */
+  stealthDiscipline: number;
+}
+
 export interface IslandData {
   id: string;
   name: string;
   seaRegion: string;
   biome: BiomeType;
+  seasonProfile?: IslandSeasonProfile;
+  zones?: IslandZoneData[];
   dangerLevel: number;
   factionControl: IslandControlState;
   controllingFactionId: string;
@@ -199,6 +240,7 @@ export interface CrewMemberData {
     hatStyle: 'straw' | 'tricorn' | 'bandana' | 'goggles' | 'cap';
   };
   bio: string;
+  autonomyProfile?: CrewAutonomyProfile;
 }
 
 export interface EnemyData {
@@ -323,7 +365,7 @@ export interface BuildableBlueprint {
 export interface ShipUpgradeData {
   id: string;
   name: string;
-  slot: 'hull' | 'sails' | 'cannons';
+  slot: 'hull' | 'sails' | 'cannons' | 'boarding';
   bonusValue: number;
   description: string;
   cost: Array<{ itemId: string; qty: number }>;
@@ -442,6 +484,12 @@ export interface ArcPhaseData {
   required: boolean;
 }
 
+export interface StorySkillCheck {
+  stat: 'strength' | 'speed' | 'willpower' | 'powerMastery';
+  dc: number;
+  label: string;
+}
+
 export interface StoryChoiceData {
   id: string;
   label: string;
@@ -451,6 +499,7 @@ export interface StoryChoiceData {
   requiredCrewRole?: CrewRole;
   requiredPowerId?: string;
   requiredItemId?: string;
+  skillCheck?: StorySkillCheck;
   effects: BeatEffect[];
 }
 
@@ -464,6 +513,7 @@ export interface StoryBeatData {
   speaker: string;
   speakerRole: string;
   locationIslandId: string;
+  districtZoneId?: string;
   narrative: string;
   subtext?: string;
   encounterId?: string;

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Anchor,
   CheckCircle2,
@@ -24,7 +24,21 @@ import { computeCrewShipBonuses, getCurrentBountyTier, useGameStore } from '../g
 import { simWorld } from '../game/simState';
 import { computeDodgeProfile } from '../game/openWorldCombat';
 import { evaluateRouteGate, validateStoryReferences } from '../game/storyEngine';
+import { SAGA2_BIOMES, createSaga2PreviewIsland } from '../game/variations';
+import {
+  AlmanacReportRecord,
+  CampaignTableKey,
+  UploadedPackRecord,
+  WorldPulseSummary,
+  fetchAlmanacReportsApi,
+  fetchUploadedPacksApi,
+  fetchWorldSummaryApi,
+  postWorldDispatchApi,
+  runAlmanacDigestApi,
+  uploadVoyagePackApi,
+} from '../game/cloudSync';
 import schemaV4Sql from '../data/schema-v4.sql?raw';
+import { CrewAutonomySection } from './CrewAutonomySection';
 
 export function ManagementDrawers() {
   const phase = useGameStore((s) => s.phase);
@@ -50,6 +64,7 @@ export function ManagementDrawers() {
   const activeCrewId = useGameStore((s) => s.activeCrewId);
   const setActiveCrewMember = useGameStore((s) => s.setActiveCrewMember);
   const recruitCrewMember = useGameStore((s) => s.recruitCrewMember);
+  const openCrewTalk = useGameStore((s) => s.openCrewTalk);
   const feedCrewMember = useGameStore((s) => s.feedCrewMember);
   const equipWeapon = useGameStore((s) => s.equipWeapon);
   const craftWeapon = useGameStore((s) => s.craftWeapon);
@@ -78,9 +93,54 @@ export function ManagementDrawers() {
   const gatheredNodes = useGameStore((s) => s.gatheredNodes);
 
   const story = useGameStore((s) => s.story);
+  const saga2Biome = useGameStore((s) => s.saga2Biome);
+  const teleportToSaga2Preview = useGameStore((s) => s.teleportToSaga2Preview);
+  const cloudSaveSlots = useGameStore((s) => s.cloudSaveSlots);
+  const cloudSyncBusy = useGameStore((s) => s.cloudSyncBusy);
+  const saveToCloudSlot = useGameStore((s) => s.saveToCloudSlot);
+  const loadFromCloudSlot = useGameStore((s) => s.loadFromCloudSlot);
+  const deleteCloudSlot = useGameStore((s) => s.deleteCloudSlot);
+  const updateCampaignTableRecord = useGameStore((s) => s.updateCampaignTableRecord);
+  const resetCampaignTableOverrides = useGameStore((s) => s.resetCampaignTableOverrides);
+
   const [selectedWeaponForFuse, setSelectedWeaponForFuse] = useState('wpn-sea-cutlass');
   const [jsonBuffer, setJsonBuffer] = useState('');
   const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [dataSubTab, setDataSubTab] = useState<'saves' | 'tables' | 'json'>('saves');
+  const [slotLabels, setSlotLabels] = useState<Record<number, string>>({
+    1: 'Main Voyage Log',
+    2: 'Alt Choice Branch',
+    3: 'Boss Lab Snapshot',
+  });
+  const [editorTable, setEditorTable] = useState<CampaignTableKey>('islands');
+  const [editingRowId, setEditingRowId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<Record<string, string | number>>({});
+  const [worldPulse, setWorldPulse] = useState<WorldPulseSummary | null>(null);
+  const [dispatchHeadline, setDispatchHeadline] = useState('');
+  const [dispatchBusy, setDispatchBusy] = useState(false);
+  const [almanacReports, setAlmanacReports] = useState<AlmanacReportRecord[]>([]);
+  const [almanacBusy, setAlmanacBusy] = useState(false);
+  const [uploadedPacks, setUploadedPacks] = useState<UploadedPackRecord[]>([]);
+  const [packUploadBusy, setPackUploadBusy] = useState(false);
+  const [packUploadStatus, setPackUploadStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (activePanel !== 'data') return;
+    let cancelled = false;
+    void Promise.all([
+      fetchWorldSummaryApi(),
+      fetchAlmanacReportsApi(),
+      fetchUploadedPacksApi(),
+    ]).then(([pulse, reports, packs]) => {
+      if (cancelled) return;
+      if (pulse) setWorldPulse(pulse);
+      setAlmanacReports(reports);
+      setUploadedPacks(packs);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activePanel, cloudSaveSlots]);
 
   if (phase !== 'playing' || !activePanel || activePanel === 'story') return null;
 
@@ -149,6 +209,8 @@ export function ManagementDrawers() {
                   <span className="px-2 py-0.5 rounded bg-[#152d42] text-[#e7be5d]">Morale +{bonuses.moralePct}%</span>
                 </div>
               </div>
+
+              <CrewAutonomySection />
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {db.crew.map((member) => {
@@ -221,6 +283,15 @@ export function ManagementDrawers() {
                             >
                               {activeCrewId === member.id ? 'Active Fighter' : 'Set Active Fighter'}
                             </button>
+                            {member.role !== 'captain' && (
+                              <button
+                                type="button"
+                                onClick={() => openCrewTalk(member.id)}
+                                className="px-2.5 py-1 rounded text-xs font-bold cursor-pointer bg-[#14374a] hover:bg-[#1d4d66] text-[#8be9dd] border border-[#3be3cf]/40"
+                              >
+                                Talk / Orders
+                              </button>
+                            )}
                             <select
                               aria-label={`Weapon for ${member.name}`}
                               value={member.weaponId}
@@ -406,13 +477,18 @@ export function ManagementDrawers() {
               {/* Ship Repair & Upgrades */}
               <div className="nautical-card rounded-lg p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                  <h3 className="font-display font-bold text-sm text-[#f4c96b] flex items-center gap-1.5">
-                    <Anchor className="w-4 h-4" /> {ship.name} Shipwright Refit (Hull {ship.hull}/{ship.maxHull})
-                  </h3>
+                  <div>
+                    <h3 className="font-display font-bold text-sm text-[#f4c96b] flex items-center gap-1.5">
+                      <Anchor className="w-4 h-4" /> {ship.name} Shipwright Refit (Hull {ship.hull}/{ship.maxHull})
+                    </h3>
+                    <div className="text-[11px] font-mono-num text-[#9ec7d8] mt-0.5">
+                      Cannons {ship.cannonPower} · Speed {ship.baseSpeed} kn · Upgrades {ship.upgradesInstalled.length}/{db.shipUpgrades.length} · Upgrade hull, mortars &amp; grapple hooks to survive multi-ship Navy Flotillas
+                    </div>
+                  </div>
                   <button
                     type="button"
                     onClick={() => repairShipHull()}
-                    className="px-3 py-1.5 rounded text-xs font-bold bg-[#20544a] hover:bg-[#2a6c5f] text-[#d6fff5] cursor-pointer"
+                    className="px-3 py-1.5 rounded text-xs font-bold bg-[#20544a] hover:bg-[#2a6c5f] text-[#d6fff5] cursor-pointer whitespace-nowrap"
                   >
                     Repair Hull (+45 HP · 2 Driftwood)
                   </button>
@@ -423,7 +499,12 @@ export function ManagementDrawers() {
                     return (
                       <div key={upg.id} className="bg-[#0f1f30] border border-[#d4a24c]/25 rounded-md p-2.5 flex flex-col justify-between gap-2">
                         <div>
-                          <div className="font-semibold text-xs text-[#f7eed9]">{upg.name}</div>
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-semibold text-xs text-[#f7eed9]">{upg.name}</span>
+                            <span className="font-mono-num text-[9.5px] uppercase text-[#4fd1c5]">
+                              {upg.slot}
+                            </span>
+                          </div>
                           <div className="text-[11px] text-[#b4c8d8] mt-0.5">{upg.description}</div>
                           <div className="text-[10px] font-mono-num text-[#d4a24c] mt-1">
                             {upg.cost.map((c) => `${c.qty}x ${c.itemId} (${inventory[c.itemId] ?? 0})`).join(' · ')}
@@ -559,13 +640,13 @@ export function ManagementDrawers() {
             <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
               {/* Interactive Sea Chart SVG */}
               <div className="lg:col-span-2 nautical-card rounded-lg p-3 flex flex-col items-center justify-center">
-                <svg viewBox="-190 -245 380 325" className="w-full max-w-[340px] h-auto rounded bg-[#0c2135] border border-[#d4a24c]/35">
+                <svg viewBox="-195 -265 445 355" className="w-full max-w-[360px] h-auto rounded bg-[#0c2135] border border-[#d4a24c]/35">
                   {/* Chart latitude/longitude grid */}
-                  {[-140, -70, 0, 70, 140].map((x) => (
-                    <line key={`vx-${x}`} x1={x} y1="-245" x2={x} y2="80" stroke="rgba(212,162,76,0.12)" strokeWidth="1" />
+                  {[-140, -70, 0, 70, 140, 210].map((x) => (
+                    <line key={`vx-${x}`} x1={x} y1="-265" x2={x} y2="90" stroke="rgba(212,162,76,0.12)" strokeWidth="1" />
                   ))}
-                  {[-200, -140, -80, -20, 40].map((y) => (
-                    <line key={`hy-${y}`} x1="-190" y1={y} x2="190" y2={y} stroke="rgba(212,162,76,0.12)" strokeWidth="1" />
+                  {[-220, -160, -100, -40, 20].map((y) => (
+                    <line key={`hy-${y}`} x1="-195" y1={y} x2="250" y2={y} stroke="rgba(212,162,76,0.12)" strokeWidth="1" />
                   ))}
 
                   {/* Sea Route Connections (Open = teal solid, Gated = gold dashed) */}
@@ -589,11 +670,13 @@ export function ManagementDrawers() {
                     );
                   })}
 
-                  {/* Islands */}
-                  {db.islands.map((isl) => {
-                    const unlocked = unlockedIslands.includes(isl.id);
-                    const col =
-                      isl.factionControl === 'pirate-held'
+                  {/* Base 5 Islands + 6th Saga II Frontier Preview Island */}
+                  {[...db.islands, createSaga2PreviewIsland(saga2Biome)].map((isl) => {
+                    const isPreview = isl.id === 'stormspire-reach';
+                    const unlocked = isPreview || unlockedIslands.includes(isl.id);
+                    const col = isPreview
+                      ? SAGA2_BIOMES[saga2Biome].palette.accent
+                      : isl.factionControl === 'pirate-held'
                         ? '#c84236'
                         : isl.factionControl === 'allied'
                           ? '#2aa89c'
@@ -610,8 +693,9 @@ export function ManagementDrawers() {
                           r={16}
                           fill={col}
                           fillOpacity={unlocked ? 0.9 : 0.45}
-                          stroke={isl.id === currentIslandId ? '#ffffff' : '#0b1724'}
+                          stroke={isl.id === currentIslandId ? '#ffffff' : isPreview ? '#4fd1c5' : '#0b1724'}
                           strokeWidth={isl.id === currentIslandId ? 3 : 1.5}
+                          strokeDasharray={isPreview ? '4 2' : undefined}
                         />
                         <text
                           x={isl.travelPosition.x}
@@ -626,6 +710,14 @@ export function ManagementDrawers() {
                       </g>
                     );
                   })}
+
+                  {/* Crimson Wake / Saga II Rival Flagship marker */}
+                  <polygon
+                    points={`${simWorld.rivalPos.x},${simWorld.rivalPos.z - 8} ${simWorld.rivalPos.x + 7},${simWorld.rivalPos.z + 6} ${simWorld.rivalPos.x - 7},${simWorld.rivalPos.z + 6}`}
+                    fill="#ff6b4a"
+                    stroke="#fff3d6"
+                    strokeWidth="1.4"
+                  />
 
                   {/* Navy Patrol marker */}
                   <rect
@@ -644,6 +736,7 @@ export function ManagementDrawers() {
                 <div className="flex flex-wrap justify-center gap-2 mt-2 text-[10px] text-[#9ec7d8]">
                   <span>● Gold: Your Ship</span>
                   <span>■ Blue: Navy Patrol</span>
+                  <span>▲ Coral: Rival Flagship</span>
                   <span>○ White Ring: Current Island</span>
                 </div>
               </div>
@@ -702,6 +795,34 @@ export function ManagementDrawers() {
                     </div>
                   );
                 })}
+
+                {/* 6th Saga II Frontier Preview Island Card */}
+                {(() => {
+                  const s2 = SAGA2_BIOMES[saga2Biome];
+                  return (
+                    <div className="nautical-card rounded-lg p-3 border border-[#4fd1c5]/55 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-display font-bold text-sm text-[#f7eed9]">{s2.islandName}</span>
+                          <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-[#143742] text-[#4fd1c5]">
+                            Saga II Frontier · {s2.rivalArchetypeLabel}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#b4c8d8] mt-1">{s2.subtitle}</p>
+                        <div className="text-[10px] text-[#f4c96b] mt-1">
+                          Centerpiece: {s2.landmarkName} · Rival Ship: {s2.rivalShipName}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => teleportToSaga2Preview()}
+                        className="px-3 py-1.5 rounded text-xs font-bold bg-[#2aa89c] hover:bg-[#35bfb2] text-[#091926] flex items-center justify-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <Compass className="w-3.5 h-3.5" /> Visit Saga II Preview
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -857,101 +978,796 @@ export function ManagementDrawers() {
             </div>
           )}
 
-          {/* ===================== SAVE / LOAD & JSON DATABASE IMPORT ===================== */}
+          {/* ===================== SAVE SLOTS, EDITABLE CAMPAIGN TABLES & JSON ===================== */}
           {activePanel === 'data' && (
             <div className="space-y-4">
-              <div className="nautical-card rounded-lg p-3.5 flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => saveGame()}
-                  className="px-4 py-2 rounded-md text-xs font-bold uppercase tracking-wider bg-[#2aa89c] hover:bg-[#35bfb2] text-[#091926] flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Save className="w-4 h-4" /> Save Progress (localStorage)
-                </button>
-                <button
-                  type="button"
-                  disabled={!hasSave}
-                  onClick={() => loadGame()}
-                  className="px-4 py-2 rounded-md text-xs font-bold uppercase tracking-wider bg-[#1d3b54] hover:bg-[#274e70] disabled:opacity-40 text-[#f5ebd6] border border-[#d4a24c]/40 cursor-pointer"
-                >
-                  Load Saved Voyage
-                </button>
-                <button
-                  type="button"
-                  onClick={() => resetNewVoyage()}
-                  className="px-4 py-2 rounded-md text-xs font-bold uppercase tracking-wider bg-[#472026] hover:bg-[#5e2932] text-[#ffd7d2] cursor-pointer"
-                >
-                  Reset Seed Data
-                </button>
+              {/* Sub-tab bar */}
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-[#d4a24c]/25 pb-2.5">
+                {(
+                  [
+                    ['saves', 'Multi-Slot Saves'],
+                    ['tables', 'Campaign Tables'],
+                    ['json', 'JSON & Schema v4'],
+                  ] as const
+                ).map(([tid, label]) => (
+                  <button
+                    key={tid}
+                    type="button"
+                    data-testid={`data-tab-${tid}`}
+                    onClick={() => setDataSubTab(tid)}
+                    className={`px-3 py-1.5 rounded-md text-xs font-bold uppercase tracking-wider cursor-pointer border transition-colors ${
+                      dataSubTab === tid
+                        ? 'bg-[#c84236] text-[#fff6e5] border-[#f4c96b]'
+                        : 'bg-[#102336] text-[#d8cbb0] border-[#d4a24c]/25 hover:bg-[#19344f]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
 
-              <div className="nautical-card rounded-lg p-3.5 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="font-display font-bold text-sm text-[#f4c96b]">
-                      Editable JSON Database Export / Import
-                    </h3>
-                    <p className="text-[11px] text-[#b4c8d8]">
-                      Export the active islands, crew, factions, weapons, items, powers, quests & bounties JSON, or paste a custom JSON database to replace seed data live.
-                    </p>
+              {/* SUB-TAB 1: 3 MULTI-SLOT VOYAGE SAVES */}
+              {dataSubTab === 'saves' && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    {[1, 2, 3].map((slotNum) => {
+                      const slotEntry = cloudSaveSlots.find((s) => s.slot === slotNum);
+                      const saved = slotEntry?.hasData ? slotEntry : undefined;
+                      return (
+                        <div
+                          key={slotNum}
+                          data-testid={`save-slot-card-${slotNum}`}
+                          className="nautical-card rounded-lg p-3 flex flex-col justify-between gap-2.5"
+                        >
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono-num text-[11px] uppercase tracking-wider text-[#f4c96b] font-bold">
+                                Log Pose Slot 0{slotNum}
+                              </span>
+                              <span className="text-[10px] font-mono-num text-[#9ec7d8]">
+                                {saved?.updatedAt ? new Date(saved.updatedAt).toLocaleTimeString() : 'Empty'}
+                              </span>
+                            </div>
+
+                            <input
+                              type="text"
+                              aria-label={`Slot ${slotNum} Label`}
+                              value={slotLabels[slotNum] ?? saved?.label ?? `Slot ${slotNum}`}
+                              onChange={(e) =>
+                                setSlotLabels((prev) => ({ ...prev, [slotNum]: e.target.value }))
+                              }
+                              className="w-full rounded bg-[#0a1624] border border-[#d4a24c]/35 px-2 py-1 text-xs text-[#f7eed9] focus:outline-none focus:border-[#f4c96b]"
+                            />
+
+                            {saved ? (
+                              <div className="text-[11px] text-[#c7d6e3] space-y-0.5 font-mono-num">
+                                <div>Island: {saved.islandName}</div>
+                                <div>Arc: {saved.activeArcTitle}</div>
+                                <div className="text-[#f2cf72]">
+                                  ฿{saved.bounty.toLocaleString()} · {saved.gold}G
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="text-[11px] text-[#8fa5b8]">
+                                No voyage recorded in this slot yet.
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5 pt-2 border-t border-[#d4a24c]/20">
+                            <button
+                              type="button"
+                              disabled={cloudSyncBusy}
+                              data-testid={`save-slot-btn-${slotNum}`}
+                              onClick={() => void saveToCloudSlot(slotNum, slotLabels[slotNum])}
+                              className="flex-1 py-1.5 rounded text-xs font-bold bg-[#2aa89c] hover:bg-[#35bfb2] disabled:opacity-50 text-[#091926] cursor-pointer"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              disabled={cloudSyncBusy || !saved}
+                              data-testid={`load-slot-btn-${slotNum}`}
+                              onClick={() => void loadFromCloudSlot(slotNum)}
+                              className="flex-1 py-1.5 rounded text-xs font-bold bg-[#1d3b54] hover:bg-[#274e70] disabled:opacity-40 text-[#f5ebd6] border border-[#d4a24c]/40 cursor-pointer"
+                            >
+                              Load
+                            </button>
+                            <button
+                              type="button"
+                              disabled={cloudSyncBusy || !saved}
+                              onClick={() => void deleteCloudSlot(slotNum)}
+                              aria-label={`Clear Slot ${slotNum}`}
+                              className="px-2 py-1.5 rounded text-xs font-bold bg-[#421f25] hover:bg-[#5c2a32] disabled:opacity-35 text-[#ffd7d2] cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+
+                  {/* Grand Sea World Pulse & News Coo Dispatches (Neon Functions + Lakebase Postgres) */}
+                  <div className="nautical-card rounded-lg p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-display font-bold text-xs uppercase tracking-wider text-[#f4c96b]">
+                          Grand Sea World Pulse &amp; News Coo Chronicle
+                        </div>
+                        <div className="text-[11px] text-[#9ec7d8]">
+                          Live chronicle tally and sea-wide captain dispatches
+                        </div>
+                      </div>
+                      {worldPulse && (
+                        <div className="flex items-center gap-3 text-[11px] font-mono-num text-[#d8cbb0]">
+                          <span>Voyages: {worldPulse.savedVoyages}</span>
+                          <span className="text-[#f2cf72]">
+                            Peak ฿{worldPulse.highestBounty.toLocaleString()}
+                          </span>
+                          <span>Edits: {worldPulse.campaignOverrides}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        aria-label="News Coo Dispatch Headline"
+                        placeholder="Broadcast a News Coo headline from this voyage..."
+                        value={dispatchHeadline}
+                        onChange={(e) => setDispatchHeadline(e.target.value)}
+                        className="flex-1 rounded bg-[#0a1624] border border-[#d4a24c]/35 px-2.5 py-1.5 text-xs text-[#f7eed9] focus:outline-none focus:border-[#f4c96b]"
+                      />
+                      <button
+                        type="button"
+                        disabled={dispatchBusy || dispatchHeadline.trim().length < 3}
+                        onClick={async () => {
+                          setDispatchBusy(true);
+                          const currentIsland =
+                            db.islands.find((i) => i.id === currentIslandId)?.name ?? 'Windward Cay';
+                          const created = await postWorldDispatchApi({
+                            headline: dispatchHeadline.trim(),
+                            islandName: currentIsland,
+                            bounty,
+                          });
+                          if (created) {
+                            setDispatchHeadline('');
+                            const refreshed = await fetchWorldSummaryApi();
+                            if (refreshed) setWorldPulse(refreshed);
+                          }
+                          setDispatchBusy(false);
+                        }}
+                        className="px-3 py-1.5 rounded text-xs font-bold bg-[#c84236] hover:bg-[#dc5144] disabled:opacity-45 text-[#fff6e5] cursor-pointer"
+                      >
+                        Send Dispatch
+                      </button>
+                    </div>
+
+                    {worldPulse && worldPulse.recentDispatches.length > 0 && (
+                      <div className="space-y-1 pt-1 border-t border-[#d4a24c]/20">
+                        {worldPulse.recentDispatches.map((d) => (
+                          <div
+                            key={d.id}
+                            className="flex items-center justify-between gap-2 text-[11px] text-[#d8cbb0]"
+                          >
+                            <span className="truncate">&ldquo;{d.headline}&rdquo;</span>
+                            <span className="shrink-0 font-mono-num text-[10px] text-[#9ec7d8]">
+                              {d.islandName} · ฿{d.bounty.toLocaleString()}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Scheduled Grand Sea Bounty Almanac & Cloud Campaign Packs */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div className="nautical-card rounded-lg p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-display font-bold text-xs uppercase tracking-wider text-[#f4c96b]">
+                            Grand Sea Bounty Almanac
+                          </div>
+                          <div className="text-[11px] text-[#9ec7d8]">
+                            Hourly scheduled digest &amp; dispatch cleanup
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={almanacBusy}
+                          onClick={async () => {
+                            setAlmanacBusy(true);
+                            const created = await runAlmanacDigestApi();
+                            if (created) {
+                              const next = await fetchAlmanacReportsApi();
+                              setAlmanacReports(next);
+                            }
+                            setAlmanacBusy(false);
+                          }}
+                          className="px-2.5 py-1 rounded text-[11px] font-bold bg-[#1d3b54] hover:bg-[#274e70] disabled:opacity-45 text-[#f5ebd6] border border-[#d4a24c]/40 cursor-pointer"
+                        >
+                          {almanacBusy ? 'Running...' : 'Run Digest'}
+                        </button>
+                      </div>
+                      {almanacReports.length > 0 ? (
+                        <div className="space-y-1.5 pt-1 border-t border-[#d4a24c]/20">
+                          {almanacReports.slice(0, 3).map((rep) => (
+                            <div key={rep.id} className="text-[11px] text-[#d8cbb0] space-y-0.5">
+                              <div className="leading-snug">{rep.summaryHeadline}</div>
+                              <div className="font-mono-num text-[10px] text-[#9ec7d8]">
+                                {rep.triggerName} · {new Date(rep.scheduledAt).toLocaleTimeString()} · Pruned {rep.prunedDispatches}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="text-[11px] text-[#8fa5b8]">
+                          No Almanac editions recorded yet.
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="nautical-card rounded-lg p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-display font-bold text-xs uppercase tracking-wider text-[#f4c96b]">
+                            Cloud Campaign Packs
+                          </div>
+                          <div className="text-[11px] text-[#9ec7d8]">
+                            Auto-indexed on upload to voyage-packs bucket
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={packUploadBusy}
+                          onClick={async () => {
+                            setPackUploadBusy(true);
+                            setPackUploadStatus(null);
+                            const exported = exportDatabaseJson();
+                            const res = await uploadVoyagePackApi({
+                              filename: `campaign-${currentIslandId}.json`,
+                              content: exported,
+                              contentType: 'application/json',
+                            });
+                            if (res.ok) {
+                              setPackUploadStatus('Uploaded! Indexing in background...');
+                              setTimeout(async () => {
+                                const next = await fetchUploadedPacksApi();
+                                setUploadedPacks(next);
+                                setPackUploadStatus(null);
+                              }, 2000);
+                            } else {
+                              setPackUploadStatus(res.error ?? 'Upload failed.');
+                            }
+                            setPackUploadBusy(false);
+                          }}
+                          className="px-2.5 py-1 rounded text-[11px] font-bold bg-[#2aa89c] hover:bg-[#35bfb2] disabled:opacity-45 text-[#091926] cursor-pointer flex items-center gap-1"
+                        >
+                          <Upload className="w-3 h-3" /> {packUploadBusy ? 'Uploading...' : 'Upload Pack'}
+                        </button>
+                      </div>
+                      {packUploadStatus && (
+                        <div className="text-[11px] text-[#5ce1e6]">{packUploadStatus}</div>
+                      )}
+                      {uploadedPacks.length > 0 ? (
+                        <div className="space-y-1.5 pt-1 border-t border-[#d4a24c]/20">
+                          {uploadedPacks.slice(0, 3).map((pack) => (
+                            <div key={pack.objectKey} className="text-[11px] text-[#d8cbb0] space-y-0.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="truncate font-mono-num text-[#f7eed9]">
+                                  {pack.objectKey.replace(/^packs\//, '')}
+                                </span>
+                                <span className="shrink-0 font-mono-num text-[10px] text-[#5ce1e6]">
+                                  {pack.validationStatus}
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-[#9ec7d8]">{pack.summary}</div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="text-[11px] text-[#8fa5b8]">
+                          Upload your current campaign JSON to index it automatically.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Quick Local Browser Save & Reset */}
+                  <div className="nautical-card rounded-lg p-3 flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => saveGame()}
+                      className="px-3.5 py-1.5 rounded-md text-xs font-bold uppercase tracking-wider bg-[#1f5c57] hover:bg-[#28756e] text-[#e6fffb] flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Save className="w-3.5 h-3.5" /> Quick Browser Save
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!hasSave}
+                      onClick={() => loadGame()}
+                      className="px-3.5 py-1.5 rounded-md text-xs font-bold uppercase tracking-wider bg-[#1d3b54] hover:bg-[#274e70] disabled:opacity-40 text-[#f5ebd6] border border-[#d4a24c]/40 cursor-pointer"
+                    >
+                      Load Quick Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => resetNewVoyage()}
+                      className="px-3.5 py-1.5 rounded-md text-xs font-bold uppercase tracking-wider bg-[#472026] hover:bg-[#5e2932] text-[#ffd7d2] cursor-pointer"
+                    >
+                      Reset New Voyage
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* SUB-TAB 2: EDITABLE CAMPAIGN TABLES */}
+              {dataSubTab === 'tables' && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          ['islands', 'Islands'],
+                          ['arcs', 'Arcs'],
+                          ['beats', 'Story Beats'],
+                          ['poneglyphs', 'Poneglyphs'],
+                          ['rivals', 'Rival Crews'],
+                        ] as ReadonlyArray<[CampaignTableKey, string]>
+                      ).map(([tkey, tlabel]) => (
+                        <button
+                          key={tkey}
+                          type="button"
+                          data-testid={`campaign-table-tab-${tkey}`}
+                          onClick={() => {
+                            setEditorTable(tkey);
+                            setEditingRowId(null);
+                            setEditDraft({});
+                          }}
+                          className={`px-2.5 py-1 rounded text-xs font-semibold cursor-pointer border ${
+                            editorTable === tkey
+                              ? 'bg-[#2a4966] text-[#fff6e5] border-[#4fd1c5]'
+                              : 'bg-[#102336] text-[#c7d6e3] border-[#d4a24c]/25 hover:bg-[#19344f]'
+                          }`}
+                        >
+                          {tlabel}
+                        </button>
+                      ))}
+                    </div>
                     <button
                       type="button"
                       onClick={() => {
-                        setJsonBuffer(exportDatabaseJson());
-                        setImportStatus(
-                          `Loaded active v${db.version} JSON (${storyValidation.summary.arcs} arcs, ${storyValidation.summary.beats} beats, ${storyValidation.errors.length} broken targets).`,
+                        setEditingRowId(null);
+                        void resetCampaignTableOverrides();
+                      }}
+                      className="px-3 py-1 rounded text-xs font-bold bg-[#472026] hover:bg-[#5e2932] text-[#ffd7d2] cursor-pointer"
+                    >
+                      Reset Table Overrides
+                    </button>
+                  </div>
+
+                  {/* Table Rows */}
+                  <div className="space-y-2 max-h-[46vh] overflow-y-auto nautical-scroll pr-1">
+                    {editorTable === 'islands' &&
+                      db.islands.map((isl) => {
+                        const isEditing = editingRowId === isl.id;
+                        return (
+                          <div key={isl.id} className="nautical-card rounded-lg p-3 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div>
+                                <div className="font-display font-bold text-sm text-[#f7eed9]">{isl.name}</div>
+                                <div className="text-[11px] text-[#9ec7d8]">
+                                  Danger {isl.dangerLevel} · {isl.factionControl} · Tax {isl.taxRate}%
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isEditing) {
+                                    setEditingRowId(null);
+                                  } else {
+                                    setEditingRowId(isl.id);
+                                    setEditDraft({
+                                      name: isl.name,
+                                      dangerLevel: isl.dangerLevel,
+                                      description: isl.description,
+                                    });
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded text-xs font-semibold bg-[#18344d] hover:bg-[#234a6e] text-[#f5ebd6] cursor-pointer"
+                              >
+                                {isEditing ? 'Cancel' : 'Edit'}
+                              </button>
+                            </div>
+                            {isEditing && (
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-[#d4a24c]/20">
+                                <input
+                                  type="text"
+                                  value={String(editDraft.name ?? '')}
+                                  onChange={(e) => setEditDraft((d) => ({ ...d, name: e.target.value }))}
+                                  className="rounded bg-[#0a1624] border border-[#d4a24c]/40 px-2 py-1 text-xs text-[#f7eed9]"
+                                />
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={10}
+                                  value={Number(editDraft.dangerLevel ?? 1)}
+                                  onChange={(e) =>
+                                    setEditDraft((d) => ({ ...d, dangerLevel: Number(e.target.value) }))
+                                  }
+                                  className="rounded bg-[#0a1624] border border-[#d4a24c]/40 px-2 py-1 text-xs text-[#f7eed9]"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void updateCampaignTableRecord('islands', isl.id, {
+                                      name: String(editDraft.name ?? isl.name),
+                                      dangerLevel: Number(editDraft.dangerLevel ?? isl.dangerLevel),
+                                      description: String(editDraft.description ?? isl.description),
+                                    });
+                                    setEditingRowId(null);
+                                  }}
+                                  className="py-1 rounded text-xs font-bold bg-[#2aa89c] hover:bg-[#35bfb2] text-[#091926] cursor-pointer"
+                                >
+                                  Save Row
+                                </button>
+                                <textarea
+                                  rows={2}
+                                  value={String(editDraft.description ?? '')}
+                                  onChange={(e) => setEditDraft((d) => ({ ...d, description: e.target.value }))}
+                                  className="sm:col-span-3 rounded bg-[#0a1624] border border-[#d4a24c]/40 px-2 py-1 text-xs text-[#f7eed9]"
+                                />
+                              </div>
+                            )}
+                          </div>
                         );
-                      }}
-                      className="px-3 py-1.5 rounded text-xs font-bold bg-[#1a344c] hover:bg-[#234666] text-[#f5ebd6] flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" /> Export JSON
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setJsonBuffer(schemaV4Sql);
-                        setImportStatus('Loaded unified Postgres Schema v4 SQL reference into viewer below.');
-                      }}
-                      className="px-3 py-1.5 rounded text-xs font-bold bg-[#173a42] hover:bg-[#1f4d57] text-[#a7f3ea] flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5" /> View Schema v4 SQL
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const res = importDatabaseJson(jsonBuffer);
-                        setImportStatus(res.ok ? 'Database JSON imported successfully!' : `Error: ${res.error}`);
-                      }}
-                      className="px-3 py-1.5 rounded text-xs font-bold bg-[#d4a24c] hover:bg-[#e5b660] text-[#0c1a27] flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                    >
-                      <Upload className="w-3.5 h-3.5" /> Import JSON
-                    </button>
+                      })}
+
+                    {editorTable === 'arcs' &&
+                      (db.story?.arcs ?? []).map((arc) => {
+                        const isEditing = editingRowId === arc.id;
+                        return (
+                          <div key={arc.id} className="nautical-card rounded-lg p-3 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div>
+                                <div className="font-display font-bold text-sm text-[#f7eed9]">{arc.title}</div>
+                                <div className="text-[11px] text-[#9ec7d8] line-clamp-1">{arc.moralWound}</div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isEditing) {
+                                    setEditingRowId(null);
+                                  } else {
+                                    setEditingRowId(arc.id);
+                                    setEditDraft({
+                                      title: arc.title,
+                                      moralWound: arc.moralWound,
+                                      villainIdeology: arc.villainIdeology,
+                                    });
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded text-xs font-semibold bg-[#18344d] hover:bg-[#234a6e] text-[#f5ebd6] cursor-pointer"
+                              >
+                                {isEditing ? 'Cancel' : 'Edit'}
+                              </button>
+                            </div>
+                            {isEditing && (
+                              <div className="space-y-2 pt-2 border-t border-[#d4a24c]/20">
+                                <input
+                                  type="text"
+                                  value={String(editDraft.title ?? '')}
+                                  onChange={(e) => setEditDraft((d) => ({ ...d, title: e.target.value }))}
+                                  className="w-full rounded bg-[#0a1624] border border-[#d4a24c]/40 px-2 py-1 text-xs text-[#f7eed9]"
+                                />
+                                <textarea
+                                  rows={2}
+                                  value={String(editDraft.moralWound ?? '')}
+                                  onChange={(e) => setEditDraft((d) => ({ ...d, moralWound: e.target.value }))}
+                                  className="w-full rounded bg-[#0a1624] border border-[#d4a24c]/40 px-2 py-1 text-xs text-[#f7eed9]"
+                                />
+                                <textarea
+                                  rows={2}
+                                  value={String(editDraft.villainIdeology ?? '')}
+                                  onChange={(e) => setEditDraft((d) => ({ ...d, villainIdeology: e.target.value }))}
+                                  className="w-full rounded bg-[#0a1624] border border-[#d4a24c]/40 px-2 py-1 text-xs text-[#f7eed9]"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void updateCampaignTableRecord('arcs', arc.id, {
+                                      title: String(editDraft.title ?? arc.title),
+                                      moralWound: String(editDraft.moralWound ?? arc.moralWound),
+                                      villainIdeology: String(editDraft.villainIdeology ?? arc.villainIdeology),
+                                    });
+                                    setEditingRowId(null);
+                                  }}
+                                  className="px-4 py-1.5 rounded text-xs font-bold bg-[#2aa89c] hover:bg-[#35bfb2] text-[#091926] cursor-pointer"
+                                >
+                                  Save Row
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                    {editorTable === 'beats' &&
+                      (db.story?.beats ?? []).map((beat) => {
+                        const isEditing = editingRowId === beat.id;
+                        return (
+                          <div key={beat.id} className="nautical-card rounded-lg p-3 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="font-display font-bold text-sm text-[#f7eed9] truncate">{beat.title}</div>
+                                <div className="text-[11px] text-[#9ec7d8] line-clamp-1">{beat.narrative}</div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isEditing) {
+                                    setEditingRowId(null);
+                                  } else {
+                                    setEditingRowId(beat.id);
+                                    setEditDraft({ title: beat.title, narrative: beat.narrative });
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded text-xs font-semibold bg-[#18344d] hover:bg-[#234a6e] text-[#f5ebd6] shrink-0 cursor-pointer"
+                              >
+                                {isEditing ? 'Cancel' : 'Edit'}
+                              </button>
+                            </div>
+                            {isEditing && (
+                              <div className="space-y-2 pt-2 border-t border-[#d4a24c]/20">
+                                <input
+                                  type="text"
+                                  value={String(editDraft.title ?? '')}
+                                  onChange={(e) => setEditDraft((d) => ({ ...d, title: e.target.value }))}
+                                  className="w-full rounded bg-[#0a1624] border border-[#d4a24c]/40 px-2 py-1 text-xs text-[#f7eed9]"
+                                />
+                                <textarea
+                                  rows={3}
+                                  value={String(editDraft.narrative ?? '')}
+                                  onChange={(e) => setEditDraft((d) => ({ ...d, narrative: e.target.value }))}
+                                  className="w-full rounded bg-[#0a1624] border border-[#d4a24c]/40 px-2 py-1 text-xs text-[#f7eed9]"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void updateCampaignTableRecord('beats', beat.id, {
+                                      title: String(editDraft.title ?? beat.title),
+                                      narrative: String(editDraft.narrative ?? beat.narrative),
+                                    });
+                                    setEditingRowId(null);
+                                  }}
+                                  className="px-4 py-1.5 rounded text-xs font-bold bg-[#2aa89c] hover:bg-[#35bfb2] text-[#091926] cursor-pointer"
+                                >
+                                  Save Row
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                    {editorTable === 'poneglyphs' &&
+                      (db.story?.poneglyphClues ?? []).map((pg) => {
+                        const isEditing = editingRowId === pg.id;
+                        return (
+                          <div key={pg.id} className="nautical-card rounded-lg p-3 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="font-display font-bold text-sm text-[#f7eed9]">{pg.title}</div>
+                                <div className="text-[11px] text-[#9ec7d8] line-clamp-1">{pg.inscription}</div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isEditing) {
+                                    setEditingRowId(null);
+                                  } else {
+                                    setEditingRowId(pg.id);
+                                    setEditDraft({
+                                      title: pg.title,
+                                      inscription: pg.inscription,
+                                      decipheredMeaning: pg.decipheredMeaning,
+                                    });
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded text-xs font-semibold bg-[#18344d] hover:bg-[#234a6e] text-[#f5ebd6] shrink-0 cursor-pointer"
+                              >
+                                {isEditing ? 'Cancel' : 'Edit'}
+                              </button>
+                            </div>
+                            {isEditing && (
+                              <div className="space-y-2 pt-2 border-t border-[#d4a24c]/20">
+                                <input
+                                  type="text"
+                                  value={String(editDraft.title ?? '')}
+                                  onChange={(e) => setEditDraft((d) => ({ ...d, title: e.target.value }))}
+                                  className="w-full rounded bg-[#0a1624] border border-[#d4a24c]/40 px-2 py-1 text-xs text-[#f7eed9]"
+                                />
+                                <textarea
+                                  rows={2}
+                                  value={String(editDraft.inscription ?? '')}
+                                  onChange={(e) => setEditDraft((d) => ({ ...d, inscription: e.target.value }))}
+                                  className="w-full rounded bg-[#0a1624] border border-[#d4a24c]/40 px-2 py-1 text-xs text-[#f7eed9]"
+                                />
+                                <textarea
+                                  rows={2}
+                                  value={String(editDraft.decipheredMeaning ?? '')}
+                                  onChange={(e) =>
+                                    setEditDraft((d) => ({ ...d, decipheredMeaning: e.target.value }))
+                                  }
+                                  className="w-full rounded bg-[#0a1624] border border-[#d4a24c]/40 px-2 py-1 text-xs text-[#f7eed9]"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void updateCampaignTableRecord('poneglyphs', pg.id, {
+                                      title: String(editDraft.title ?? pg.title),
+                                      inscription: String(editDraft.inscription ?? pg.inscription),
+                                      decipheredMeaning: String(editDraft.decipheredMeaning ?? pg.decipheredMeaning),
+                                    });
+                                    setEditingRowId(null);
+                                  }}
+                                  className="px-4 py-1.5 rounded text-xs font-bold bg-[#2aa89c] hover:bg-[#35bfb2] text-[#091926] cursor-pointer"
+                                >
+                                  Save Row
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                    {editorTable === 'rivals' &&
+                      (db.story?.rivalCrews ?? []).map((rc) => {
+                        const isEditing = editingRowId === rc.id;
+                        return (
+                          <div key={rc.id} className="nautical-card rounded-lg p-3 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div>
+                                <div className="font-display font-bold text-sm text-[#f7eed9]">
+                                  {rc.name} — {rc.captainName}
+                                </div>
+                                <div className="text-[11px] text-[#9ec7d8]">
+                                  Ship: {rc.shipName} · Bounty ฿{rc.bounty.toLocaleString()}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isEditing) {
+                                    setEditingRowId(null);
+                                  } else {
+                                    setEditingRowId(rc.id);
+                                    setEditDraft({
+                                      name: rc.name,
+                                      bounty: rc.bounty,
+                                      goal: rc.goal,
+                                    });
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded text-xs font-semibold bg-[#18344d] hover:bg-[#234a6e] text-[#f5ebd6] cursor-pointer"
+                              >
+                                {isEditing ? 'Cancel' : 'Edit'}
+                              </button>
+                            </div>
+                            {isEditing && (
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-[#d4a24c]/20">
+                                <input
+                                  type="text"
+                                  value={String(editDraft.name ?? '')}
+                                  onChange={(e) => setEditDraft((d) => ({ ...d, name: e.target.value }))}
+                                  className="rounded bg-[#0a1624] border border-[#d4a24c]/40 px-2 py-1 text-xs text-[#f7eed9]"
+                                />
+                                <input
+                                  type="number"
+                                  value={Number(editDraft.bounty ?? 0)}
+                                  onChange={(e) => setEditDraft((d) => ({ ...d, bounty: Number(e.target.value) }))}
+                                  className="rounded bg-[#0a1624] border border-[#d4a24c]/40 px-2 py-1 text-xs text-[#f7eed9]"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void updateCampaignTableRecord('rivals', rc.id, {
+                                      name: String(editDraft.name ?? rc.name),
+                                      bounty: Number(editDraft.bounty ?? rc.bounty),
+                                      goal: String(editDraft.goal ?? rc.goal),
+                                    });
+                                    setEditingRowId(null);
+                                  }}
+                                  className="py-1 rounded text-xs font-bold bg-[#2aa89c] hover:bg-[#35bfb2] text-[#091926] cursor-pointer"
+                                >
+                                  Save Row
+                                </button>
+                                <textarea
+                                  rows={2}
+                                  value={String(editDraft.goal ?? '')}
+                                  onChange={(e) => setEditDraft((d) => ({ ...d, goal: e.target.value }))}
+                                  className="sm:col-span-3 rounded bg-[#0a1624] border border-[#d4a24c]/40 px-2 py-1 text-xs text-[#f7eed9]"
+                                />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                   </div>
                 </div>
+              )}
 
-                <div className="text-[11px] font-mono-num text-[#9ec7d8]">
-                  Story Layer Integrity: {storyValidation.ok ? 'PASS' : 'ERRORS'} · {storyValidation.summary.arcs} Arcs ·{' '}
-                  {storyValidation.summary.phases} Oda Phases · {storyValidation.summary.beats} Beats ·{' '}
-                  {storyValidation.summary.clues} Poneglyph Clues · {storyValidation.summary.routes} Sea Routes
-                </div>
-
-                {importStatus && (
-                  <div className="text-xs font-mono-num text-[#4fd1c5] bg-[#0d1c2b] px-2.5 py-1.5 rounded">
-                    {importStatus}
+              {/* SUB-TAB 3: JSON EXPORT/IMPORT & SCHEMA V4 */}
+              {dataSubTab === 'json' && (
+                <div className="nautical-card rounded-lg p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-display font-bold text-sm text-[#f4c96b]">
+                        Editable JSON Database Export / Import
+                      </h3>
+                      <p className="text-[11px] text-[#b4c8d8]">
+                        Export the active islands, crew, factions, weapons, items, powers, quests & bounties JSON, or paste a custom JSON database to replace seed data live.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setJsonBuffer(exportDatabaseJson());
+                          setImportStatus(
+                            `Loaded active v${db.version} JSON (${storyValidation.summary.arcs} arcs, ${storyValidation.summary.beats} beats, ${storyValidation.errors.length} broken targets).`,
+                          );
+                        }}
+                        className="px-3 py-1.5 rounded text-xs font-bold bg-[#1a344c] hover:bg-[#234666] text-[#f5ebd6] flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Export JSON
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setJsonBuffer(schemaV4Sql);
+                          setImportStatus('Loaded unified Postgres Schema v4 SQL reference into viewer below.');
+                        }}
+                        className="px-3 py-1.5 rounded text-xs font-bold bg-[#173a42] hover:bg-[#1f4d57] text-[#a7f3ea] flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" /> View Schema v4 SQL
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = importDatabaseJson(jsonBuffer);
+                          setImportStatus(res.ok ? 'Database JSON imported successfully!' : `Error: ${res.error}`);
+                        }}
+                        className="px-3 py-1.5 rounded text-xs font-bold bg-[#d4a24c] hover:bg-[#e5b660] text-[#0c1a27] flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5" /> Import JSON
+                      </button>
+                    </div>
                   </div>
-                )}
 
-                <textarea
-                  aria-label="Game Database JSON"
-                  value={jsonBuffer}
-                  onChange={(e) => setJsonBuffer(e.target.value)}
-                  placeholder='Click "Export Current JSON" to inspect or paste an exported GameDatabase JSON payload here...'
-                  rows={9}
-                  className="w-full rounded bg-[#0a1624] border border-[#d4a24c]/35 p-2.5 font-mono-num text-[11px] text-[#e5eef7] focus:outline-none focus:border-[#f4c96b]"
-                />
-              </div>
+                  <div className="text-[11px] font-mono-num text-[#9ec7d8]">
+                    Story Layer Integrity: {storyValidation.ok ? 'PASS' : 'ERRORS'} · {storyValidation.summary.arcs} Arcs ·{' '}
+                    {storyValidation.summary.phases} Oda Phases · {storyValidation.summary.beats} Beats ·{' '}
+                    {storyValidation.summary.clues} Poneglyph Clues · {storyValidation.summary.routes} Sea Routes
+                  </div>
+
+                  {importStatus && (
+                    <div className="text-xs font-mono-num text-[#4fd1c5] bg-[#0d1c2b] px-2.5 py-1.5 rounded">
+                      {importStatus}
+                    </div>
+                  )}
+
+                  <textarea
+                    aria-label="Game Database JSON"
+                    value={jsonBuffer}
+                    onChange={(e) => setJsonBuffer(e.target.value)}
+                    placeholder='Click "Export JSON" to inspect or paste an exported GameDatabase JSON payload here...'
+                    rows={9}
+                    className="w-full rounded bg-[#0a1624] border border-[#d4a24c]/35 p-2.5 font-mono-num text-[11px] text-[#e5eef7] focus:outline-none focus:border-[#f4c96b]"
+                  />
+                </div>
+              )}
             </div>
           )}
 

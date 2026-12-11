@@ -73,6 +73,9 @@ export interface CombatState {
   encounterId: string;
   encounterName: string;
   islandId: string;
+  arenaKind?: 'island' | 'ship-deck';
+  boardingShipName?: string;
+  boardingEnemyShipId?: string;
   arenaCenter: { x: number; y: number; z: number };
   round: number;
   turnIndex: number;
@@ -162,17 +165,23 @@ export function createCombatState(params: {
   arenaCenter: { x: number; y: number; z: number };
   coverPoints: CombatCoverPoint[];
   getGroundHeight: (x: number, z: number) => number;
+  arenaKind?: 'island' | 'ship-deck';
+  boardingShipName?: string;
+  boardingEnemyShipId?: string;
+  partyStrengthBonus?: number;
   rng?: RngFn;
 }): CombatState {
   const rng = params.rng ?? Math.random;
   const combatants: Combatant[] = [];
   const feed: DiceRollEntry[] = [];
+  const isShipDeck = params.arenaKind === 'ship-deck';
+  const partyStrBonus = params.partyStrengthBonus ?? 0;
 
-  // Place party on south side of arena
+  // Place party on south side of arena (or on Dawnbreaker's side of the lashed boarding deck)
   params.party.forEach((member, idx) => {
-    const offsetX = (idx - (params.party.length - 1) / 2) * 3.0;
+    const offsetX = (idx - (params.party.length - 1) / 2) * (isShipDeck ? 2.4 : 3.0);
     const px = params.arenaCenter.x + offsetX;
-    const pz = params.arenaCenter.z + 5.5;
+    const pz = params.arenaCenter.z + (isShipDeck ? 4.2 : 5.5);
     const py = Math.max(0.4, params.getGroundHeight(px, pz));
     const weapon = params.weaponsDb.find((w) => w.id === member.weaponId);
     const initRoll = rollD20(rng);
@@ -189,7 +198,7 @@ export function createCombatState(params: {
       maxHp: member.stats.maxHp,
       stamina: member.stats.stamina,
       maxStamina: member.stats.maxStamina,
-      strength: member.stats.strength,
+      strength: member.stats.strength + partyStrBonus,
       speed: member.stats.speed,
       defense: member.stats.defense,
       willpower: member.stats.willpower,
@@ -223,13 +232,13 @@ export function createCombatState(params: {
     });
   });
 
-  // Place enemies on north side (ranged units get slight high-ground bias)
+  // Place enemies on north side (or across the boarding planks on the enemy warship's deck)
   params.encounter.enemyIds.forEach((enemyId, idx) => {
     const template = params.enemiesDb.find((e) => e.id === enemyId) ?? params.enemiesDb[0];
-    const offsetX = (idx - (params.encounter.enemyIds.length - 1) / 2) * 3.5;
+    const offsetX = (idx - (params.encounter.enemyIds.length - 1) / 2) * (isShipDeck ? 2.6 : 3.5);
     const ex = params.arenaCenter.x + offsetX;
-    const ez = params.arenaCenter.z - (template.archetype === 'ranged' ? 6.5 : 4.2);
-    const ey = Math.max(0.4, params.getGroundHeight(ex, ez) + (template.archetype === 'ranged' ? 1.0 : 0));
+    const ez = params.arenaCenter.z - (isShipDeck ? 4.2 : template.archetype === 'ranged' ? 6.5 : 4.2);
+    const ey = Math.max(0.4, params.getGroundHeight(ex, ez) + (!isShipDeck && template.archetype === 'ranged' ? 1.0 : 0));
     const initRoll = rollD20(rng);
     const initMod = statToModifier(template.stats.speed);
     const initTotal = initRoll + initMod;
@@ -293,6 +302,9 @@ export function createCombatState(params: {
     encounterId: params.encounter.id,
     encounterName: params.encounter.name,
     islandId: params.encounter.islandId,
+    arenaKind: params.arenaKind ?? 'island',
+    boardingShipName: params.boardingShipName,
+    boardingEnemyShipId: params.boardingEnemyShipId,
     arenaCenter: params.arenaCenter,
     round: 1,
     turnIndex: 0,

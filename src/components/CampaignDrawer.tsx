@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useGameStore } from '../game/store';
+import { simWorld } from '../game/simState';
 import {
   ODA_PHASE_LABELS,
   computeRecruitmentReadiness,
@@ -23,6 +24,7 @@ import {
   getForeshadowStatuses,
   getUnlockedOffscreenEvents,
 } from '../game/storyEngine';
+import { getBeatWorldAnchor, getCardinalDirection } from '../game/variations';
 
 type CampaignTab = 'arcs' | 'bonds' | 'world' | 'poneglyphs';
 
@@ -175,12 +177,21 @@ export function CampaignDrawer() {
                 })}
               </div>
 
-              {/* Pinned Next Active Beat Banner for immediate 1-click progression */}
+              {/* Pinned Next Active Beat Waypoint Banner (Physical 3D travel required to trigger) */}
               {(() => {
                 const nextAvailBeat = selectedArcBeats.find(
                   (b) => story.beatStates[b.id]?.status === 'available',
                 );
                 if (!nextAvailBeat) return null;
+                const anchor = getBeatWorldAnchor(db, nextAvailBeat);
+                const dx = anchor ? anchor.x - simWorld.playerPos.x : 0;
+                const dz = anchor ? anchor.z - simWorld.playerPos.z : 0;
+                const distM = Math.round(Math.hypot(dx, dz));
+                const cardinal = getCardinalDirection(dx, dz);
+                const nearAnchor = distM <= 18;
+                const targetIsland = db.islands.find((i) => i.id === nextAvailBeat.locationIslandId);
+                const targetUnlocked = unlockedIslands.includes(nextAvailBeat.locationIslandId);
+
                 return (
                   <div
                     data-testid="campaign-next-beat-banner"
@@ -188,26 +199,52 @@ export function CampaignDrawer() {
                   >
                     <div className="min-w-0">
                       <div className="text-[10px] font-mono-num uppercase tracking-widest text-[#4fd1c5]">
-                        Next Active Beat · {ODA_PHASE_LABELS[nextAvailBeat.phaseKind]}
+                        Next Active Beat · {ODA_PHASE_LABELS[nextAvailBeat.phaseKind]} ·{' '}
+                        {targetIsland?.name ?? nextAvailBeat.locationIslandId} ({distM}m {cardinal})
                       </div>
                       <div className="font-display font-bold text-sm sm:text-base text-[#f7eed9] mt-0.5">
                         {nextAvailBeat.title}
                       </div>
-                      <p className="text-xs text-[#c7d6e3] mt-0.5 line-clamp-1">{nextAvailBeat.narrative}</p>
+                      <p className="text-xs text-[#c7d6e3] mt-0.5 line-clamp-1">
+                        {nearAnchor
+                          ? 'At 3D story beacon — ready to play scene.'
+                          : `Walk or sail to the golden story beacon on ${targetIsland?.name ?? 'this island'} to auto-trigger.`}
+                      </p>
                     </div>
-                    <button
-                      type="button"
-                      data-testid="campaign-play-next-beat-btn"
-                      onClick={() => openStoryBeatModal(nextAvailBeat.id)}
-                      className="px-4 py-2 rounded-md text-xs font-bold uppercase tracking-wider bg-[#c84236] hover:bg-[#dc5144] text-[#fff6e5] border border-[#f4c96b] flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      {nextAvailBeat.encounterId ? (
-                        <Swords className="w-3.5 h-3.5" />
+                    <div className="flex items-center gap-2 shrink-0">
+                      {nearAnchor ? (
+                        <button
+                          type="button"
+                          data-testid="campaign-play-next-beat-btn"
+                          onClick={() => openStoryBeatModal(nextAvailBeat.id)}
+                          className="px-4 py-2 rounded-md text-xs font-bold uppercase tracking-wider bg-[#c84236] hover:bg-[#dc5144] text-[#fff6e5] border border-[#f4c96b] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                        >
+                          {nextAvailBeat.encounterId ? (
+                            <Swords className="w-3.5 h-3.5" />
+                          ) : (
+                            <Play className="w-3.5 h-3.5" />
+                          )}
+                          {nextAvailBeat.encounterId ? 'Open Showdown' : 'Open Scene (Here)'}
+                        </button>
+                      ) : targetUnlocked ? (
+                        <button
+                          type="button"
+                          data-testid="campaign-travel-next-beat-btn"
+                          onClick={() => fastTravelToIsland(nextAvailBeat.locationIslandId)}
+                          className="px-4 py-2 rounded-md text-xs font-bold uppercase tracking-wider bg-[#2aa89c] hover:bg-[#35bfb2] text-[#091926] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                        >
+                          <Compass className="w-3.5 h-3.5" /> Fast Travel to Harbor
+                        </button>
                       ) : (
-                        <Play className="w-3.5 h-3.5" />
+                        <button
+                          type="button"
+                          onClick={() => setActivePanel('map')}
+                          className="px-4 py-2 rounded-md text-xs font-bold uppercase tracking-wider bg-[#1d3f5e] hover:bg-[#27557d] text-[#f5ebd6] border border-[#4fd1c5]/45 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                        >
+                          <Compass className="w-3.5 h-3.5" /> Chart on Map
+                        </button>
                       )}
-                      {nextAvailBeat.encounterId ? 'Play Showdown' : 'Play Beat'}
-                    </button>
+                    </div>
                   </div>
                 );
               })()}
@@ -323,17 +360,39 @@ export function CampaignDrawer() {
                       </div>
 
                       <div className="shrink-0">
-                        {st === 'available' ? (
-                          <button
-                            type="button"
-                            data-testid={`play-beat-${beat.id}`}
-                            onClick={() => openStoryBeatModal(beat.id)}
-                            className="px-3.5 py-2 rounded-md text-xs font-bold uppercase tracking-wider bg-[#c84236] hover:bg-[#dc5144] text-[#fff6e5] border border-[#f4c96b] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                          >
-                            {beat.encounterId ? <Swords className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                            {beat.encounterId ? 'Play Showdown' : 'Play Beat'}
-                          </button>
-                        ) : st === 'completed' ? (
+                        {st === 'available' ? (() => {
+                          const bAnchor = getBeatWorldAnchor(db, beat);
+                          const bDist = bAnchor
+                            ? Math.round(Math.hypot(bAnchor.x - simWorld.playerPos.x, bAnchor.z - simWorld.playerPos.z))
+                            : 999;
+                          const canOpenHere = bDist <= 18;
+                          if (canOpenHere) {
+                            return (
+                              <button
+                                type="button"
+                                data-testid={`play-beat-${beat.id}`}
+                                onClick={() => openStoryBeatModal(beat.id)}
+                                className="px-3.5 py-2 rounded-md text-xs font-bold uppercase tracking-wider bg-[#c84236] hover:bg-[#dc5144] text-[#fff6e5] border border-[#f4c96b] flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                              >
+                                {beat.encounterId ? <Swords className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                                {beat.encounterId ? 'Open Showdown' : 'Open Scene'}
+                              </button>
+                            );
+                          }
+                          return (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                unlockedIslands.includes(beat.locationIslandId)
+                                  ? fastTravelToIsland(beat.locationIslandId)
+                                  : setActivePanel('map')
+                              }
+                              className="px-3 py-1.5 rounded-md text-xs font-semibold bg-[#18344d] hover:bg-[#234a6e] text-[#9ef7ea] border border-[#4fd1c5]/40 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                            >
+                              <Compass className="w-3.5 h-3.5" /> {bDist}m · Travel
+                            </button>
+                          );
+                        })() : st === 'completed' ? (
                           <button
                             type="button"
                             onClick={() => openStoryBeatModal(beat.id)}

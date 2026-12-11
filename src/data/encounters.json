@@ -47,5 +47,23 @@
     "enemyIds": ["enemy-navy-ensign", "enemy-navy-marksman"],
     "victoryReputationGain": 15,
     "bountyReward": 900000
+  },
+  {
+    "id": "enc-escape-marine-squad",
+    "name": "Marine Pursuit Squad",
+    "islandId": "windward-cay",
+    "description": "Low-level Marine troopers have cornered your fleeing crew in a harbor alley — clear them fast before the escape clock runs dry!",
+    "enemyIds": ["enemy-marine-grunt", "enemy-marine-grunt", "enemy-navy-marksman"],
+    "victoryReputationGain": 10,
+    "bountyReward": 550000
+  },
+  {
+    "id": "enc-escape-vice-admiral",
+    "name": "Vice Admiral Garrick's Blockade",
+    "islandId": "windward-cay",
+    "description": "Too many wrong turns drew a Grand Navy Buster Vanguard! Vice Admiral Garrick blocks the escape pier with his elite escort.",
+    "enemyIds": ["enemy-vice-admiral", "enemy-marine-grunt", "enemy-navy-marksman"],
+    "victoryReputationGain": 35,
+    "bountyReward": 2600000
   }
 ]

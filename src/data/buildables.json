@@ -106,6 +106,39 @@
         { "itemId": "iron-ore", "qty": 3 },
         { "itemId": "flame-stone", "qty": 1 }
       ]
+    },
+    {
+      "id": "upg-grappling-ram",
+      "name": "Ironclad Grappling Ram",
+      "slot": "boarding",
+      "bonusValue": 12,
+      "description": "Reinforced prow hooks (+12m Ship Boarding Grapple Range & +3 Boarding Deck Attack Bonus).",
+      "cost": [
+        { "itemId": "iron-ore", "qty": 3 },
+        { "itemId": "driftwood", "qty": 3 }
+      ]
+    },
+    {
+      "id": "upg-seastone-keel",
+      "name": "Seastone Armored Keel",
+      "slot": "hull",
+      "bonusValue": 85,
+      "description": "Heavy marine-grade hull plating built to survive multi-ship Navy Buster Flotillas (+85 Max Hull HP).",
+      "cost": [
+        { "itemId": "iron-ore", "qty": 4 },
+        { "itemId": "driftwood", "qty": 4 }
+      ]
+    },
+    {
+      "id": "upg-heavy-mortar",
+      "name": "Sunburst Deck Mortar",
+      "slot": "cannons",
+      "bonusValue": 16,
+      "description": "Long-barrel naval mortar (+16 Broadside Power and faster cannon reload against enemy squadrons).",
+      "cost": [
+        { "itemId": "iron-ore", "qty": 4 },
+        { "itemId": "flame-stone", "qty": 2 }
+      ]
     }
   ]
 }

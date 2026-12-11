@@ -3,6 +3,8 @@ import { OceanWorld } from './scene/OceanWorld';
 import { TitleOverlay } from './components/TitleOverlay';
 import { GameHud } from './components/GameHud';
 import { CombatHud } from './components/CombatHud';
+import { NavalBattleHud } from './components/NavalBattleHud';
+import { EscapeHud } from './components/EscapeHud';
 import { ManagementDrawers } from './components/ManagementDrawers';
 import { CampaignDrawer } from './components/CampaignDrawer';
 import { StoryBeatModal } from './components/StoryBeatModal';
@@ -14,9 +16,11 @@ export default function App() {
   const phase = useGameStore((s) => s.phase);
   const startGame = useGameStore((s) => s.startGame);
 
-  // Attach unified input listeners + handle ?autostart=1 query param + global Esc/M/B/C/Tab shortcuts
+  // Attach unified input listeners + hydrate cloud saves & campaign overrides + handle ?autostart=1
   useEffect(() => {
     inputController.attach();
+    void useGameStore.getState().hydrateCampaignOverrides();
+    void useGameStore.getState().refreshCloudSlots();
 
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
@@ -65,7 +69,8 @@ export default function App() {
 
   // Mirror game phase onto document.body.dataset.state for crisp shell hygiene
   useEffect(() => {
-    document.body.dataset.state = phase === 'combat' ? 'playing' : phase;
+    document.body.dataset.state =
+      phase === 'combat' || phase === 'naval' || phase === 'escape' ? 'playing' : phase;
   }, [phase]);
 
   return (
@@ -73,10 +78,12 @@ export default function App() {
       {/* Isolated full-bleed 3D WebGL Ocean World */}
       <OceanWorld />
 
-      {/* Title Screen -> Playing HUD -> Tactical Combat HUD -> Campaign & Management Drawers -> Story Scene -> Pause */}
+      {/* Title Screen -> Playing HUD -> Naval Battle HUD -> Tactical Combat HUD -> Escape Mode -> Drawers -> Story -> Pause */}
       <TitleOverlay />
       <GameHud />
+      <NavalBattleHud />
       <CombatHud />
+      <EscapeHud />
       <ManagementDrawers />
       <CampaignDrawer />
       <StoryBeatModal />
