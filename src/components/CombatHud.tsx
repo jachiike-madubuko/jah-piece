@@ -1,6 +1,5 @@
 import React, { useEffect } from 'react';
 import {
-  Dices,
   Footprints,
   Mountain,
   Shield,
@@ -12,9 +11,12 @@ import {
   Skull,
   Clock,
   Wind,
+  Flame,
+  Anchor,
 } from 'lucide-react';
 import { useGameStore } from '../game/store';
 import { getActiveCombatant, getEffectiveDefense, getHeightAdvantage } from '../game/combatEngine';
+import { CompactFoldableLog } from './CompactFoldableLog';
 
 function formatEscapeClock(totalSeconds: number): string {
   const clamped = Math.max(0, Math.ceil(totalSeconds));
@@ -34,6 +36,10 @@ export function CombatHud() {
   const combatAttackTarget = useGameStore((s) => s.combatAttackTarget);
   const combatDash = useGameStore((s) => s.combatDash);
   const combatUseFood = useGameStore((s) => s.combatUseFood);
+  const combatTriggerDeckHazard = useGameStore((s) => s.combatTriggerDeckHazard);
+  const combatFirePreBoardingSwivel = useGameStore((s) => s.combatFirePreBoardingSwivel);
+  const combatCutEnemyMastFlag = useGameStore((s) => s.combatCutEnemyMastFlag);
+  const retreatFromBoarding = useGameStore((s) => s.retreatFromBoarding);
   const combatEndTurn = useGameStore((s) => s.combatEndTurn);
   const combatStepEnemy = useGameStore((s) => s.combatStepEnemy);
   const combatCloseAndApplyResult = useGameStore((s) => s.combatCloseAndApplyResult);
@@ -105,16 +111,70 @@ export function CombatHud() {
         {combat.arenaKind === 'ship-deck' && (
           <div
             data-testid="combat-boarding-banner"
-            className="pointer-events-auto nautical-panel rounded-lg px-4 py-2 flex flex-wrap items-center justify-center gap-3 border-[#4fd1c5] max-w-[96vw]"
+            className="pointer-events-auto nautical-panel rounded-lg px-3.5 py-1.5 flex flex-wrap items-center justify-center gap-2.5 border-[#4fd1c5] max-w-[96vw]"
           >
-            <div className="flex items-center gap-2 font-display font-bold text-xs uppercase tracking-wider text-[#4fd1c5]">
-              <Swords className="w-4 h-4 text-[#f4c96b]" />
-              <span>SHIP BOARDING DECK BATTLE: {combat.boardingShipName ?? combat.encounterName}</span>
+            <div className="flex items-center gap-1.5">
+              <Swords className="w-3.5 h-3.5 text-[#f4c96b] shrink-0" />
+              <span className="font-display font-bold text-xs uppercase tracking-wider text-[#4fd1c5]">
+                Enemy Deck Skirmish · {combat.boardingShipName ?? combat.encounterName}
+              </span>
             </div>
+            {combat.boardingMeta && combat.boardingMeta.enemyHpPenaltyPct > 0 && (
+              <>
+                <span aria-hidden="true" className="text-[#5e7488]">·</span>
+                <span className="font-mono-num text-[11px] font-semibold text-[#f4c96b]">
+                  Barrage Softened (-{combat.boardingMeta.enemyHpPenaltyPct}% Enemy HP · +{combat.boardingMeta.partyInitiativeBonus} Init)
+                </span>
+              </>
+            )}
             <span aria-hidden="true" className="text-[#5e7488]">·</span>
-            <span className="text-xs text-[#f7eed9]">
-              Defeat the deck garrison to capture this warship &amp; claim bonus plunder
+            <span className="font-mono-num text-[11px] text-[#f7eed9]">
+              Defenders {combat.combatants.filter((c) => c.team === 'enemy' && c.hp > 0).length}/
+              {combat.combatants.filter((c) => c.team === 'enemy').length}
             </span>
+            {typeof combat.boardingMeta?.enemyMorale === 'number' && (
+              <>
+                <span aria-hidden="true" className="text-[#5e7488]">·</span>
+                <span className="font-mono-num text-[11px] text-[#ffbe3b]">
+                  Morale {combat.boardingMeta.enemyMorale}%
+                </span>
+              </>
+            )}
+            {combat.outcome === 'ongoing' && (combat.boardingMeta?.preBoardingSwivelShots ?? 0) > 0 && (
+              <button
+                type="button"
+                data-testid="boarding-pre-swivel-btn"
+                onClick={() => combatFirePreBoardingSwivel()}
+                className="px-2.5 py-0.5 rounded text-[11px] font-bold bg-[#8c4314] hover:bg-[#ad5419] text-[#fff6e5] border border-[#ffbe3b]/70 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <Flame className="w-3 h-3" />
+                <span>Swivel Shot ({combat.boardingMeta?.preBoardingSwivelShots})</span>
+              </button>
+            )}
+            {combat.outcome === 'ongoing' &&
+              combat.boardingMeta?.flagCutRequired &&
+              !combat.boardingMeta?.flagCutDone && (
+                <button
+                  type="button"
+                  data-testid="boarding-cut-flag-btn"
+                  onClick={() => combatCutEnemyMastFlag()}
+                  className="px-2.5 py-0.5 rounded text-[11px] font-bold bg-[#d4a24c] hover:bg-[#e5b660] text-[#0c1a27] border border-[#fff1c2] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <Swords className="w-3 h-3" />
+                  <span>Cut Enemy Flag</span>
+                </button>
+              )}
+            {combat.outcome === 'ongoing' && (
+              <button
+                type="button"
+                data-testid="boarding-retreat-btn"
+                onClick={() => retreatFromBoarding()}
+                className="px-2.5 py-0.5 rounded text-[11px] font-semibold bg-[#2a1920] hover:bg-[#3f222e] text-[#ffd4ce] border border-[#e05246]/60 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <Anchor className="w-3 h-3" />
+                <span>Cut Lines &amp; Retreat</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -181,40 +241,25 @@ export function CombatHud() {
         </div>
       </div>
 
-      {/* MIDDLE-RIGHT: Live D&D Dice Roll Feed */}
-      <div className="self-end w-[290px] sm:w-[330px] max-h-[38vh] pointer-events-auto nautical-panel rounded-lg p-2.5 flex flex-col">
-        <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-[#d4a24c]/25">
-          <div className="flex items-center gap-1.5 text-xs font-display font-bold text-[#f4c96b] uppercase tracking-wider">
-            <Dices className="w-4 h-4" /> Dice Roll Feed
-          </div>
-          <span className="text-[10px] font-mono-num text-[#9ec7d8]">d20 Tactical Rules</span>
-        </div>
-        <div className="overflow-y-auto space-y-1.5 pr-1 nautical-scroll text-[11px]">
-          {[...combat.diceFeed].reverse().map((entry) => (
-            <div
-              key={entry.id}
-              className="rounded px-2 py-1.5 bg-[#0f1f30] border border-[#d4a24c]/18"
-            >
-              <div className="flex items-center justify-between gap-1 font-semibold">
-                <span className="text-[#f5ebd6]">{entry.actorName}</span>
-                <span
-                  className={`font-mono-num text-[10px] ${
-                    entry.isCrit
-                      ? 'text-[#f4c96b]'
-                      : entry.isMiss
-                        ? 'text-[#9eb4c7]'
-                        : entry.damage
-                          ? 'text-[#f2786d]'
-                          : 'text-[#4fd1c5]'
-                  }`}
-                >
-                  {entry.label}
-                </span>
-              </div>
-              <div className="text-[#c9d7e3] font-mono-num text-[10px] mt-0.5">{entry.detail}</div>
-            </div>
-          ))}
-        </div>
+      {/* MIDDLE-RIGHT: Foldable Tactical Dice Log (keeps 3D combat / ship-deck arena open) */}
+      <div className="self-end">
+        <CompactFoldableLog
+          title="Tactical Dice Log"
+          testId="combat-dice-log"
+          maxWidthClass="w-[290px] sm:w-[340px]"
+          items={[...combat.diceFeed].reverse().map((entry) => ({
+            id: entry.id,
+            tag: `${entry.actorName.split(' ')[0]} · ${entry.label}`,
+            text: entry.detail,
+            tone: entry.isCrit
+              ? 'gold'
+              : entry.isMiss
+                ? 'muted'
+                : entry.damage
+                  ? 'crimson'
+                  : 'teal',
+          }))}
+        />
       </div>
 
       {/* BOTTOM-CENTER: BG3 Tactical Action Bar */}
@@ -342,6 +387,31 @@ export function CombatHud() {
                 Dash
               </button>
 
+              {/* Interactive Ship-Deck Boarding Hazards (Powder Kegs & Rail Swivel Grapeshot) */}
+              {combat.arenaKind === 'ship-deck' &&
+                (combat.boardingMeta?.deckHazards ?? [])
+                  .filter((h) => !h.used)
+                  .map((hz) => (
+                    <button
+                      key={hz.id}
+                      type="button"
+                      data-testid={`deck-hazard-${hz.id}`}
+                      disabled={!active.bonusAvailable && !active.actionAvailable}
+                      onClick={() => combatTriggerDeckHazard(hz.id)}
+                      title={`${hz.label} (${hz.damageDice} AoE damage on enemy deck)`}
+                      className={`px-2.5 py-2 rounded-md text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40 border whitespace-nowrap ${
+                        hz.kind === 'powder-keg'
+                          ? 'bg-[#6e241b] hover:bg-[#8a2e22] border-[#ff7a45]/75 text-[#fff0e5]'
+                          : 'bg-[#1a495c] hover:bg-[#236078] border-[#4fd1c5]/70 text-[#e0fbff]'
+                      }`}
+                    >
+                      <Flame className="w-3.5 h-3.5 text-[#f4c96b]" />
+                      <span>
+                        {hz.kind === 'powder-keg' ? 'Powder Keg' : 'Swivel Shot'} ({hz.damageDice})
+                      </span>
+                    </button>
+                  ))}
+
               {/* Eat Cooked Meal (Bonus Action) */}
               {foodItems[0] && (
                 <button
@@ -390,10 +460,12 @@ export function CombatHud() {
               <>
                 <Trophy className="w-11 h-11 text-[#f2cf72] mx-auto mb-2" />
                 <h2 className="font-display font-extrabold text-2xl text-[#f7eed9] tracking-wide">
-                  VICTORY AT SEA
+                  {combat.arenaKind === 'ship-deck' ? 'ENEMY SHIP CAPTURED!' : 'VICTORY AT SEA'}
                 </h2>
                 <p className="text-xs text-[#b8cde0] mt-1 mb-4">
-                  You defeated {combat.encounterName} in {combat.round} rounds.
+                  {combat.arenaKind === 'ship-deck'
+                    ? `You cleared the deck of ${combat.boardingShipName ?? combat.encounterName} in ${combat.round} round${combat.round === 1 ? '' : 's'} and seized its plunder.`
+                    : `You defeated ${combat.encounterName} in ${combat.round} rounds.`}
                 </p>
                 {combat.victorySummary && (
                   <div className="grid grid-cols-3 gap-2 mb-5 font-mono-num">
@@ -422,10 +494,12 @@ export function CombatHud() {
               <>
                 <Skull className="w-11 h-11 text-[#e05246] mx-auto mb-2" />
                 <h2 className="font-display font-extrabold text-2xl text-[#f7eed9] tracking-wide">
-                  CREW DEFEATED
+                  {combat.arenaKind === 'ship-deck' ? 'BOARDING REPELLED' : 'CREW DEFEATED'}
                 </h2>
                 <p className="text-xs text-[#b8cde0] mt-1 mb-5">
-                  Your crew retreats to Windward Cay harbor to patch wounds and regroup.
+                  {combat.arenaKind === 'ship-deck'
+                    ? 'Enemy deck defenders forced your boarding party back across the gangplanks to Dawnbreaker.'
+                    : 'Your crew retreats to Windward Cay harbor to patch wounds and regroup.'}
                 </p>
               </>
             )}
@@ -440,9 +514,15 @@ export function CombatHud() {
                 ? combat.outcome === 'victory'
                   ? 'Resume Island Escape'
                   : 'Return to Escape Summary'
-                : combat.outcome === 'victory'
-                  ? 'Claim Loot & Continue'
-                  : 'Return to Windward Cay'}
+                : combat.arenaKind === 'ship-deck'
+                  ? combat.outcome === 'victory'
+                    ? (combat.boardingMeta?.remainingFleetShips ?? 1) <= 1
+                      ? 'Claim Ship & Fleet Victory'
+                      : 'Return to Naval Helm'
+                    : 'Fall Back to Dawnbreaker'
+                  : combat.outcome === 'victory'
+                    ? 'Claim Loot & Continue'
+                    : 'Return to Windward Cay'}
             </button>
           </div>
         </div>

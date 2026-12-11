@@ -132,6 +132,88 @@ export interface AutonomousMissionEvent {
   xpEarned: number;
   loyaltyDelta: number;
   resolvedBackstory: boolean;
+  orderType?: CrewOrderType;
+  zoneName?: string | null;
+}
+
+export type CrewAiFeedCategory =
+  | 'loot-theft'
+  | 'personal-quest'
+  | 'ai-breakoff'
+  | 'quest-complete'
+  | 'rejoined'
+  | 'ai-scan'
+  | 'captain-order';
+
+export type CrewAiFeedFilter =
+  | 'all'
+  | 'breakoffs'
+  | 'loot-theft'
+  | 'personal-quest'
+  | 'ai-scan';
+
+export interface CrewAiFeedEntry {
+  id: string;
+  timestamp: string;
+  crewId: string;
+  crewName: string;
+  category: CrewAiFeedCategory;
+  source: 'gemini-ai' | 'autonomy' | 'captain';
+  headline: string;
+  detail: string;
+  zoneName?: string;
+  islandName?: string;
+  goldDelta?: number;
+  stealthDelta?: number;
+  triggerCategory?: CrewSplitTriggerCategory;
+}
+
+export const CREW_AI_FEED_LABELS: Record<CrewAiFeedCategory, string> = {
+  'loot-theft': 'Stole Loot',
+  'personal-quest': 'Personal Quest',
+  'ai-breakoff': 'AI Break-Off',
+  'quest-complete': 'Quest Done',
+  rejoined: 'Rejoined',
+  'ai-scan': 'AI Scan',
+  'captain-order': 'Field Order',
+};
+
+let crewFeedSeq = 1;
+
+export function createCrewAiFeedEntry(
+  input: Omit<CrewAiFeedEntry, 'id' | 'timestamp'> & { id?: string; timestamp?: string },
+): CrewAiFeedEntry {
+  return {
+    id: input.id ?? `crew-feed-${Date.now()}-${crewFeedSeq++}`,
+    timestamp: input.timestamp ?? new Date().toISOString(),
+    crewId: input.crewId,
+    crewName: input.crewName,
+    category: input.category,
+    source: input.source,
+    headline: input.headline,
+    detail: input.detail,
+    zoneName: input.zoneName,
+    islandName: input.islandName,
+    goldDelta: input.goldDelta,
+    stealthDelta: input.stealthDelta,
+    triggerCategory: input.triggerCategory,
+  };
+}
+
+export function filterCrewAiFeed(
+  entries: CrewAiFeedEntry[],
+  filter: CrewAiFeedFilter,
+): CrewAiFeedEntry[] {
+  if (filter === 'all') return entries;
+  if (filter === 'breakoffs') {
+    return entries.filter(
+      (e) =>
+        e.category === 'loot-theft' ||
+        e.category === 'personal-quest' ||
+        e.category === 'ai-breakoff',
+    );
+  }
+  return entries.filter((e) => e.category === filter);
 }
 
 export const CREW_ORDER_LABELS: Record<CrewOrderType, string> = {
@@ -672,6 +754,8 @@ export function stepAutonomousCrewMissions(params: {
         xpEarned: earnedXp,
         loyaltyDelta: loyDelta,
         resolvedBackstory,
+        orderType: state.orderType,
+        zoneName: state.targetZoneName,
       });
     } else if (state.assignment === 'returning') {
       const compPos = companionPositions?.[member.id];
@@ -702,6 +786,8 @@ export function stepAutonomousCrewMissions(params: {
           xpEarned: 0,
           loyaltyDelta: 0,
           resolvedBackstory: false,
+          orderType: state.orderType,
+          zoneName: state.targetZoneName,
         });
       }
     }

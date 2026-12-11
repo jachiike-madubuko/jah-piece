@@ -1,20 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Anchor,
-  Backpack,
   BookOpen,
   Bug,
   ChevronDown,
   ChevronUp,
-  Compass,
   Crosshair,
   Database,
   Dices,
-  Flame,
-  Flag,
   FlaskConical,
   Hammer,
   Map as MapIcon,
+  MoreHorizontal,
   Pause,
   RefreshCw,
   ScrollText,
@@ -25,7 +22,6 @@ import {
   Volume2,
   VolumeX,
   Wind,
-  Wrench,
   X,
 } from 'lucide-react';
 import { ActivePanel, getActiveCrewMember, getCurrentBountyTier, useGameStore } from '../game/store';
@@ -48,6 +44,7 @@ import {
 } from '../game/variations';
 import { evaluateEscapeTrigger } from '../game/escapeEngine';
 import { SEASON_PALETTES } from '../game/worldMath';
+import { CompactFoldableLog } from './CompactFoldableLog';
 
 function formatTimeOfDay(hour: number): string {
   const h = Math.floor(hour) % 24;
@@ -220,6 +217,8 @@ export function GameHud() {
   const timeOfDay = useGameStore((s) => s.timeOfDay);
   const weather = useGameStore((s) => s.weather);
   const toasts = useGameStore((s) => s.toasts);
+  const unreadCrewAiCount = useGameStore((s) => s.unreadCrewAiCount);
+  const activityLogCount = useGameStore((s) => s.activityLog.length);
 
   const boardOrDisembarkShip = useGameStore((s) => s.boardOrDisembarkShip);
   const dockAtNearestIsland = useGameStore((s) => s.dockAtNearestIsland);
@@ -250,8 +249,9 @@ export function GameHud() {
   const spawnBossVariationTest = useGameStore((s) => s.spawnBossVariationTest);
   const teleportToSaga2Preview = useGameStore((s) => s.teleportToSaga2Preview);
   const startIslandEscape = useGameStore((s) => s.startIslandEscape);
-  const startNavalBattle = useGameStore((s) => s.startNavalBattle);
+  const spawnNearbyOpenSeaSquadron = useGameStore((s) => s.spawnNearbyOpenSeaSquadron);
 
+  const [moreToolsOpen, setMoreToolsOpen] = useState(false);
   const [waypointTick, setWaypointTick] = useState(0);
   useEffect(() => {
     const id = window.setInterval(() => setWaypointTick((t) => (t + 1) % 1000), 250);
@@ -298,18 +298,38 @@ export function GameHud() {
 
   if (phase !== 'playing') return null;
 
-  const dockTabs: Array<{ id: Exclude<ActivePanel, null>; label: string; icon: React.ReactNode }> = [
+  const dockTabs: Array<{
+    id: Exclude<ActivePanel, null>;
+    label: string;
+    icon: React.ReactNode;
+    groupPanels?: Array<Exclude<ActivePanel, null>>;
+    badge?: number;
+  }> = [
     { id: 'story', label: 'Campaign', icon: <BookOpen className="w-3.5 h-3.5" /> },
-    { id: 'crew', label: `Crew (${recruitedCount})`, icon: <Users className="w-3.5 h-3.5" /> },
-    { id: 'inventory', label: 'Bag', icon: <Backpack className="w-3.5 h-3.5" /> },
-    { id: 'craft', label: 'Craft/Fuse', icon: <Hammer className="w-3.5 h-3.5" /> },
-    { id: 'cook', label: 'Cook', icon: <Flame className="w-3.5 h-3.5" /> },
-    { id: 'build', label: 'Build', icon: <Wrench className="w-3.5 h-3.5" /> },
-    { id: 'map', label: 'Map', icon: <MapIcon className="w-3.5 h-3.5" /> },
-    { id: 'quests', label: 'Quests', icon: <ScrollText className="w-3.5 h-3.5" /> },
-    { id: 'islands', label: 'Control', icon: <Flag className="w-3.5 h-3.5" /> },
-    { id: 'data', label: 'Save/JSON', icon: <Database className="w-3.5 h-3.5" /> },
-    { id: 'debug', label: 'Debug', icon: <Bug className="w-3.5 h-3.5" /> },
+    {
+      id: 'crew',
+      label: `Crew (${recruitedCount})`,
+      icon: <Users className="w-3.5 h-3.5" />,
+      badge: unreadCrewAiCount,
+    },
+    {
+      id: 'craft',
+      label: 'Ship & Gear',
+      icon: <Hammer className="w-3.5 h-3.5" />,
+      groupPanels: ['craft', 'inventory', 'cook', 'build'],
+    },
+    {
+      id: 'map',
+      label: 'World',
+      icon: <MapIcon className="w-3.5 h-3.5" />,
+      groupPanels: ['map', 'quests', 'islands'],
+    },
+    {
+      id: 'log',
+      label: activityLogCount > 0 ? `Log (${activityLogCount})` : 'Log',
+      icon: <ScrollText className="w-3.5 h-3.5" />,
+      badge: unreadCrewAiCount,
+    },
   ];
 
   const controlColor =
@@ -514,22 +534,24 @@ export function GameHud() {
               data-testid="hud-island-badge"
               className="nautical-panel rounded-lg px-3 py-1.5 text-right pointer-events-auto"
             >
-              <div className="font-display font-bold text-xs text-[#f7eed9] tracking-wide">
-                {currentIsland.name}
-              </div>
-              <div className="text-[10px] font-mono-num text-[#d8e6f0] mt-0.5">
-                {currentZoneName} ·{' '}
-                <span style={{ color: SEASON_PALETTES[currentSeason].accent }}>
-                  {SEASON_PALETTES[currentSeason].label}
+              <div className="flex items-baseline justify-end gap-1.5">
+                <span className="font-display font-bold text-xs text-[#f7eed9] tracking-wide">
+                  {currentIsland.name}
                 </span>
-                {currentIsland.seasonProfile?.mode === 'split' && (
-                  <span className="text-[#9ec7d8]"> (Split)</span>
-                )}
+                <span aria-hidden="true" className="text-[#5e7488] text-[10px]">·</span>
+                <span className="text-[10.5px] text-[#c7d8e6] truncate max-w-[165px]">
+                  {currentZoneName}
+                </span>
               </div>
-              <div className="flex items-center justify-end gap-2 text-[10px] font-mono-num mt-0.5">
+              <div className="flex items-center justify-end gap-1.5 text-[10px] font-mono-num mt-0.5">
+                <span style={{ color: SEASON_PALETTES[currentSeason].accent }}>
+                  {SEASON_PALETTES[currentSeason].label.split(' ')[0]}
+                </span>
+                <span aria-hidden="true" className="text-[#5e7488]">·</span>
                 <span className={`uppercase font-semibold ${controlColor}`}>
                   {currentIsland.factionControl}
                 </span>
+                <span aria-hidden="true" className="text-[#5e7488]">·</span>
                 <span
                   data-testid="hud-stealth-status"
                   className={`font-semibold ${
@@ -542,18 +564,14 @@ export function GameHud() {
                 >
                   Stealth {islandStealthCover}%
                 </span>
+                <span aria-hidden="true" className="text-[#5e7488]">·</span>
                 <span className="text-[#9eb4c7]">
-                  {formatTimeOfDay(timeOfDay)} · {weather}
+                  {formatTimeOfDay(timeOfDay)} {weather !== 'clear' ? `· ${weather}` : ''}
                 </span>
               </div>
-              {!isSailing && escapePreview.shouldTrigger && (
-                <div className="text-[10px] font-mono-num text-[#ff8a80] font-semibold mt-0.5">
-                  Departure Risk: Navy Escape
-                </div>
-              )}
-              {lockedTargetLabel && (
-                <div className="text-[10px] text-[#f2786d] font-semibold mt-0.5">
-                  Locked: {lockedTargetLabel}
+              {(lockedTargetLabel || (!isSailing && escapePreview.shouldTrigger)) && (
+                <div className="text-[10px] font-mono-num font-semibold text-[#ff8a80] mt-0.5">
+                  {lockedTargetLabel ? `Locked: ${lockedTargetLabel}` : 'Departure Risk: Navy Escape'}
                 </div>
               )}
             </div>
@@ -741,35 +759,25 @@ export function GameHud() {
             </div>
           </div>
 
-          {/* Right-side compact Open-World Dice Feed */}
-          <div className="hidden md:flex fixed right-4 top-44 z-20 w-[268px] nautical-panel rounded-lg p-2.5 flex-col gap-1 pointer-events-auto">
-            <div className="flex items-center justify-between text-[10px] font-display font-bold uppercase tracking-wider text-[#f4c96b] border-b border-[#d4a24c]/25 pb-1">
-              <span className="flex items-center gap-1.5">
-                <Dices className="w-3.5 h-3.5" /> Free-Roam Dice Feed
-              </span>
-              <span className="text-[#9ec7d8] font-mono-num">d20 + DMG</span>
-            </div>
-            <div className="space-y-1 max-h-44 overflow-y-auto nautical-scroll text-[10px]">
-              {[...openWorldFight.diceFeed].reverse().slice(0, 5).map((entry) => (
-                <div
-                  key={entry.id}
-                  className={`rounded px-2 py-1 border ${
-                    entry.isCrit
-                      ? 'bg-[#3b2912] border-[#f4c96b] text-[#fff1c9]'
-                      : entry.label === 'PERFECT DODGE'
-                        ? 'bg-[#10383a] border-[#3be3cf] text-[#c4fff7]'
-                        : entry.isMiss
-                          ? 'bg-[#132233] border-[#3d546b] text-[#a7bdcf]'
-                          : 'bg-[#162739] border-[#d4a24c]/30 text-[#f2e8d2]'
-                  }`}
-                >
-                  <div className="font-semibold">
-                    {entry.actorName} · {entry.label}
-                  </div>
-                  <div className="font-mono-num text-[9.5px] opacity-90">{entry.detail}</div>
-                </div>
-              ))}
-            </div>
+          {/* Right-side Foldable Open-World Dice Log (folded to 1 line by default) */}
+          <div className="hidden md:block fixed right-4 top-40 z-20">
+            <CompactFoldableLog
+              title="Free-Roam Dice Log"
+              testId="ow-dice-log"
+              maxWidthClass="w-[275px]"
+              items={[...openWorldFight.diceFeed].reverse().map((entry) => ({
+                id: entry.id,
+                tag: entry.actorName.split(' ')[0],
+                text: `${entry.label} · ${entry.detail}`,
+                tone: entry.isCrit
+                  ? 'gold'
+                  : entry.label === 'PERFECT DODGE'
+                    ? 'teal'
+                    : entry.isMiss
+                      ? 'muted'
+                      : 'crimson',
+              }))}
+            />
           </div>
         </>
       )}
@@ -1255,7 +1263,84 @@ export function GameHud() {
           </div>
         )}
 
-        {/* Unified Collapsible Bottom Control Dock */}
+        {/* Folded Secondary Tools Tray (Escape Drill, Lab, Save/JSON, Debug) */}
+        {moreToolsOpen && !dockCollapsed && !activePanel && (
+          <div
+            data-testid="hud-more-tools-tray"
+            className="pointer-events-auto nautical-panel rounded-lg px-2 py-1.5 flex flex-wrap items-center justify-center gap-1.5 max-w-[96vw]"
+          >
+            {(isSailing || !escapePreview.shouldTrigger) && (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="launch-escape-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setMoreToolsOpen(false);
+                  startIslandEscape({
+                    islandId: currentIsland.id,
+                    reason: escapePreview.reason ?? 'manual-drill',
+                    headline: escapePreview.shouldTrigger
+                      ? escapePreview.headline
+                      : `Navy Buster Call Drill on ${currentIsland.name}! Break out to the pier before time runs out!`,
+                  });
+                }}
+                className="px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer bg-[#2a1d26] hover:bg-[#3d2836] text-[#ffd4ce] border border-[#e05246]/55 whitespace-nowrap"
+              >
+                <Dices className="w-3.5 h-3.5 text-[#f4c96b]" />
+                <span>Escape Drill</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="lab-toggle-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                toggleVariationsBar();
+              }}
+              className={`px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer border whitespace-nowrap ${
+                variationsBarOpen
+                  ? 'bg-[#2a4966] text-[#fff6e5] border-[#4fd1c5]'
+                  : 'bg-[#13283d] text-[#f4c96b] border-[#d4a24c]/40 hover:bg-[#1b3854]'
+              }`}
+            >
+              <FlaskConical className="w-3.5 h-3.5" />
+              <span>Lab</span>
+            </button>
+
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setMoreToolsOpen(false);
+                setActivePanel('data');
+              }}
+              className="px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer text-[#e5d8bc] hover:bg-[#1a3147] whitespace-nowrap"
+            >
+              <Database className="w-3.5 h-3.5 text-[#9ec7d8]" />
+              <span>Save / JSON</span>
+            </button>
+
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setMoreToolsOpen(false);
+                setActivePanel('debug');
+              }}
+              className="px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer text-[#e5d8bc] hover:bg-[#1a3147] whitespace-nowrap"
+            >
+              <Bug className="w-3.5 h-3.5 text-[#9ec7d8]" />
+              <span>Debug</span>
+            </button>
+          </div>
+        )}
+
+        {/* Unified Streamlined Collapsible Bottom Control Dock */}
         <div className="flex flex-col items-center max-w-[96vw] pointer-events-auto">
           <button
             type="button"
@@ -1279,8 +1364,11 @@ export function GameHud() {
           </button>
 
           {!dockCollapsed && (
-            <div className="nautical-panel rounded-lg px-2 py-1.5 flex items-center gap-1 overflow-x-auto max-w-[96vw] nautical-scroll">
-              {/* Quick Ship Board / Escape Island / Dock button */}
+            <div
+              data-testid="hud-bottom-dock"
+              className="nautical-panel rounded-lg px-2 py-1.5 flex items-center gap-1 overflow-x-auto max-w-[96vw] nautical-scroll"
+            >
+              {/* Primary Sea Action: Board / Dock / Escape Island */}
               <button
                 type="button"
                 tabIndex={-1}
@@ -1306,80 +1394,40 @@ export function GameHud() {
                 </span>
               </button>
 
-              {/* Quick Escape Drill Launcher (shown when primary ship button isn't already Escape Island) */}
-              {(isSailing || !escapePreview.shouldTrigger) && (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  data-testid="launch-escape-btn"
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    startIslandEscape({
-                      islandId: currentIsland.id,
-                      reason: escapePreview.reason ?? 'manual-drill',
-                      headline: escapePreview.shouldTrigger
-                        ? escapePreview.headline
-                        : `Navy Buster Call Drill on ${currentIsland.name}! Break out to the pier before time runs out!`,
-                    });
-                  }}
-                  className="px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer bg-[#2a1d26] hover:bg-[#3d2836] text-[#ffd4ce] border border-[#e05246]/55 transition-colors whitespace-nowrap"
-                >
-                  <Dices className="w-3.5 h-3.5 text-[#f4c96b]" />
-                  <span>Escape Drill</span>
-                </button>
-              )}
-
-              {/* Quick Ship-to-Ship Naval Battle Launcher */}
+              {/* Quick Seamless Open-Sea Squadron Launcher */}
               <button
                 type="button"
                 tabIndex={-1}
                 data-testid="launch-naval-btn"
                 onClick={(e) => {
                   e.currentTarget.blur();
-                  startNavalBattle({
-                    islandId: currentIsland.id,
-                    encounterKind: currentIsland.dangerLevel >= 3 ? 'navy-flotilla' : 'navy-patrol',
+                  spawnNearbyOpenSeaSquadron({
+                    kind: currentIsland.dangerLevel >= 3 ? 'convoy' : 'patrol',
                   });
                 }}
                 className="px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer bg-[#14304b] hover:bg-[#1e466b] text-[#d6f0ff] border border-[#38bdf8]/55 transition-colors whitespace-nowrap"
               >
                 <Ship className="w-3.5 h-3.5 text-[#38bdf8]" />
-                <span>Naval Battle</span>
-              </button>
-
-              {/* Quick Live Variations Lab Switcher Toggle */}
-              <button
-                type="button"
-                tabIndex={-1}
-                data-testid="lab-toggle-btn"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  toggleVariationsBar();
-                }}
-                className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer border transition-colors ${
-                  variationsBarOpen
-                    ? 'bg-[#2a4966] text-[#fff6e5] border-[#4fd1c5]'
-                    : 'bg-[#13283d] text-[#f4c96b] border-[#d4a24c]/45 hover:bg-[#1b3854]'
-                }`}
-              >
-                <FlaskConical className="w-3.5 h-3.5" />
-                <span>Lab</span>
+                <span>Open-Sea Fleet</span>
               </button>
 
               <div className="w-px h-5 bg-[#d4a24c]/30 mx-0.5 shrink-0" />
 
+              {/* Core Consolidated Drawer Buttons */}
               {dockTabs.map((tab) => {
-                const isActive = activePanel === tab.id;
+                const isActive =
+                  activePanel === tab.id || Boolean(activePanel && tab.groupPanels?.includes(activePanel));
                 return (
                   <button
                     key={tab.id}
                     type="button"
                     tabIndex={-1}
+                    data-testid={`dock-tab-${tab.id}`}
                     onClick={(e) => {
                       e.currentTarget.blur();
                       setActivePanel(tab.id);
                     }}
-                    className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                    className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap ${
                       isActive
                         ? 'bg-[#c84236] text-[#fff6e5] border border-[#f2cf72]'
                         : 'text-[#e5d8bc] hover:bg-[#1a3147] border border-transparent'
@@ -1387,15 +1435,34 @@ export function GameHud() {
                   >
                     {tab.icon}
                     <span>{tab.label}</span>
+                    {tab.badge && tab.badge > 0 ? (
+                      <span className="font-mono-num text-[10px] font-bold text-[#f4c96b]">
+                        +{tab.badge}
+                      </span>
+                    ) : null}
                   </button>
                 );
               })}
 
-              {/* Quick compass indicator */}
-              <div className="hidden 2xl:flex items-center gap-1 pl-2 ml-1 border-l border-[#d4a24c]/25 text-[11px] text-[#9ec7d8] shrink-0">
-                <Compass className="w-3.5 h-3.5 text-[#d4a24c]" />
-                <span>{db.seaRegionName}</span>
-              </div>
+              {/* Foldable Secondary Tools Toggle */}
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="hud-more-tools-btn"
+                aria-expanded={moreToolsOpen}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setMoreToolsOpen((v) => !v);
+                }}
+                className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer transition-colors whitespace-nowrap ${
+                  moreToolsOpen || activePanel === 'data' || activePanel === 'debug'
+                    ? 'bg-[#213a54] text-[#f4c96b]'
+                    : 'text-[#b4c8d8] hover:bg-[#1a3147]'
+                }`}
+              >
+                <MoreHorizontal className="w-3.5 h-3.5" />
+                <span>More</span>
+              </button>
             </div>
           )}
         </div>

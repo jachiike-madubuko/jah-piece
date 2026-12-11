@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   Brain,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Compass,
   Eye,
   EyeOff,
@@ -17,6 +19,7 @@ import {
 import { useGameStore } from '../game/store';
 import { CREW_ORDER_LABELS, CrewOrderType } from '../game/crewAutonomy';
 import { SEASON_PALETTES } from '../game/worldMath';
+import { CrewAiFeedPanel } from './CrewAiFeedPanel';
 
 export function CrewAutonomySection() {
   const db = useGameStore((s) => s.db);
@@ -41,6 +44,7 @@ export function CrewAutonomySection() {
   const [selectedZones, setSelectedZones] = useState<Record<string, string>>({});
   const [selectedOrders, setSelectedOrders] = useState<Record<string, CrewOrderType>>({});
   const [chatDraft, setChatDraft] = useState('');
+  const [zonesExpanded, setZonesExpanded] = useState(false);
 
   const island = db.islands.find((i) => i.id === currentIslandId) ?? db.islands[0];
   const zones = island?.zones ?? [];
@@ -119,25 +123,41 @@ export function CrewAutonomySection() {
         </div>
 
         {zones.length > 0 && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-            {zones.map((z) => (
-              <div
-                key={z.id}
-                className="rounded bg-[#0d1c2b] border border-[#d4a24c]/20 px-2.5 py-1.5 text-[11px]"
-              >
-                <div className="font-semibold text-[#f7eed9] truncate flex items-center gap-1">
-                  <MapPin className="w-3 h-3 text-[#4fd1c5] shrink-0" />
-                  <span className="truncate">{z.name}</span>
-                </div>
-                <div className="text-[10px] text-[#9ec7d8] flex items-center justify-between mt-0.5">
-                  <span>{SEASON_PALETTES[z.season].label.split(' ')[0]}</span>
-                  <span className="uppercase font-mono-num text-[#f4c96b]">Risk: {z.stealthRisk}</span>
-                </div>
-                <div className="text-[10px] text-[#b4c8d8] truncate mt-0.5">
-                  Lures: {z.temptationTags.join(', ')}
-                </div>
+          <div className="pt-0.5">
+            <button
+              type="button"
+              onClick={() => setZonesExpanded((v) => !v)}
+              aria-expanded={zonesExpanded}
+              className="text-[11px] font-mono-num text-[#9ec7d8] hover:text-[#f7eed9] inline-flex items-center gap-1 cursor-pointer"
+            >
+              <MapPin className="w-3 h-3 text-[#4fd1c5]" />
+              <span>
+                {zonesExpanded ? 'Hide' : 'Show'} {zones.length} Island Districts &amp; Lures
+              </span>
+              {zonesExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+            {zonesExpanded && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2">
+                {zones.map((z) => (
+                  <div
+                    key={z.id}
+                    className="rounded bg-[#0d1c2b] border border-[#d4a24c]/20 px-2.5 py-1.5 text-[11px]"
+                  >
+                    <div className="font-semibold text-[#f7eed9] truncate flex items-center gap-1">
+                      <MapPin className="w-3 h-3 text-[#4fd1c5] shrink-0" />
+                      <span className="truncate">{z.name}</span>
+                    </div>
+                    <div className="text-[10px] text-[#9ec7d8] flex items-center justify-between mt-0.5">
+                      <span>{SEASON_PALETTES[z.season].label.split(' ')[0]}</span>
+                      <span className="uppercase font-mono-num text-[#f4c96b]">Risk: {z.stealthRisk}</span>
+                    </div>
+                    <div className="text-[10px] text-[#b4c8d8] truncate mt-0.5">
+                      Lures: {z.temptationTags.join(', ')}
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
           </div>
         )}
 
@@ -148,6 +168,9 @@ export function CrewAutonomySection() {
           </div>
         )}
       </div>
+
+      {/* Dedicated Live Crew AI Updates Feed (Break-offs, Loot Heists, Personal Quests, AI Scans) */}
+      <CrewAiFeedPanel />
 
       {/* Autonomous Companion Command Cards */}
       {recruitedCompanions.length === 0 ? (

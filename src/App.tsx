@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { OceanWorld } from './scene/OceanWorld';
 import { TitleOverlay } from './components/TitleOverlay';
 import { GameHud } from './components/GameHud';
+import { OpenSeaNavalHud } from './components/OpenSeaNavalHud';
 import { CombatHud } from './components/CombatHud';
 import { NavalBattleHud } from './components/NavalBattleHud';
 import { EscapeHud } from './components/EscapeHud';
@@ -54,6 +55,8 @@ export default function App() {
         st.setActivePanel('build');
       } else if (e.code === 'KeyC' && st.phase === 'playing' && !st.openWorldFight) {
         st.setActivePanel('story');
+      } else if (e.code === 'KeyL' && st.phase === 'playing' && !st.openWorldFight) {
+        st.setActivePanel('log');
       } else if (e.code === 'Tab' && st.phase === 'playing') {
         e.preventDefault();
         st.toggleTargetLock();
@@ -81,6 +84,7 @@ export default function App() {
       {/* Title Screen -> Playing HUD -> Naval Battle HUD -> Tactical Combat HUD -> Escape Mode -> Drawers -> Story -> Pause */}
       <TitleOverlay />
       <GameHud />
+      <OpenSeaNavalHud />
       <NavalBattleHud />
       <CombatHud />
       <EscapeHud />

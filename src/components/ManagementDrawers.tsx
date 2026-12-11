@@ -9,6 +9,7 @@ import {
   Hammer,
   Lock,
   Save,
+  ScrollText,
   Shield,
   Sparkles,
   Sun,
@@ -20,7 +21,13 @@ import {
   X,
 } from 'lucide-react';
 import { IslandControlState, WeatherState } from '../data/schema';
-import { computeCrewShipBonuses, getCurrentBountyTier, useGameStore } from '../game/store';
+import {
+  ActivePanel,
+  ActivityLogEntry,
+  computeCrewShipBonuses,
+  getCurrentBountyTier,
+  useGameStore,
+} from '../game/store';
 import { simWorld } from '../game/simState';
 import { computeDodgeProfile } from '../game/openWorldCombat';
 import { evaluateRouteGate, validateStoryReferences } from '../game/storyEngine';
@@ -39,6 +46,8 @@ import {
 } from '../game/cloudSync';
 import schemaV4Sql from '../data/schema-v4.sql?raw';
 import { CrewAutonomySection } from './CrewAutonomySection';
+import { CrewAiFeedPanel } from './CrewAiFeedPanel';
+import { HarbourmasterShipyardPanel } from './HarbourmasterShipyardPanel';
 
 export function ManagementDrawers() {
   const phase = useGameStore((s) => s.phase);
@@ -70,8 +79,6 @@ export function ManagementDrawers() {
   const craftWeapon = useGameStore((s) => s.craftWeapon);
   const fuseItemToWeapon = useGameStore((s) => s.fuseItemToWeapon);
   const cookMeal = useGameStore((s) => s.cookMeal);
-  const repairShipHull = useGameStore((s) => s.repairShipHull);
-  const installShipUpgrade = useGameStore((s) => s.installShipUpgrade);
   const selectBuildBlueprint = useGameStore((s) => s.selectBuildBlueprint);
   const placeBuildObject = useGameStore((s) => s.placeBuildObject);
   const clearBuiltObjects = useGameStore((s) => s.clearBuiltObjects);
@@ -102,8 +109,12 @@ export function ManagementDrawers() {
   const deleteCloudSlot = useGameStore((s) => s.deleteCloudSlot);
   const updateCampaignTableRecord = useGameStore((s) => s.updateCampaignTableRecord);
   const resetCampaignTableOverrides = useGameStore((s) => s.resetCampaignTableOverrides);
+  const activityLog = useGameStore((s) => s.activityLog);
+  const crewAiFeed = useGameStore((s) => s.crewAiFeed);
+  const clearActivityLog = useGameStore((s) => s.clearActivityLog);
 
   const [selectedWeaponForFuse, setSelectedWeaponForFuse] = useState('wpn-sea-cutlass');
+  const [logCategoryFilter, setLogCategoryFilter] = useState<'all' | ActivityLogEntry['category']>('all');
   const [jsonBuffer, setJsonBuffer] = useState('');
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [dataSubTab, setDataSubTab] = useState<'saves' | 'tables' | 'json'>('saves');
@@ -152,6 +163,7 @@ export function ManagementDrawers() {
 
   const panelTitles: Record<Exclude<typeof activePanel, null | 'story'>, string> = {
     crew: 'Crew Roster & Ship Bonuses',
+    log: 'Ship’s Logbook & Live Crew AI Feed',
     inventory: 'Sea Chest & Editable Powers',
     craft: 'Harbor Crafting, Weapon Fusing & Ship Refit',
     cook: 'Galley Cooking Pot',
@@ -163,15 +175,34 @@ export function ManagementDrawers() {
     debug: 'Developer & World Debug Panel',
   };
 
+  const drawerTabs: Array<{ id: Exclude<ActivePanel, null | 'story'>; label: string }> = [
+    { id: 'crew', label: 'Crew' },
+    { id: 'log', label: `AI Feed & Log (${crewAiFeed.length})` },
+    { id: 'inventory', label: 'Bag' },
+    { id: 'craft', label: 'Craft & Ship' },
+    { id: 'cook', label: 'Cook' },
+    { id: 'build', label: 'Build' },
+    { id: 'map', label: 'Map' },
+    { id: 'quests', label: 'Quests' },
+    { id: 'islands', label: 'Control' },
+    { id: 'data', label: 'Save' },
+    { id: 'debug', label: 'Debug' },
+  ];
+
+  const filteredActivityLog =
+    logCategoryFilter === 'all'
+      ? activityLog
+      : activityLog.filter((item) => item.category === logCategoryFilter);
+
   return (
     <div className="fixed inset-0 z-30 bg-[#06101a]/65 flex items-center justify-center p-3 sm:p-5">
       <div
         role="dialog"
         aria-label={panelTitles[activePanel]}
-        className="nautical-panel rounded-xl w-full max-w-4xl max-h-[82vh] flex flex-col overflow-hidden"
+        className="nautical-panel rounded-xl w-full max-w-4xl max-h-[84vh] flex flex-col overflow-hidden"
       >
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-[#d4a24c]/35 bg-[#0e1c2b]">
+        <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#d4a24c]/25 bg-[#0e1c2b]">
           <div>
             <h2 className="font-display font-bold text-base sm:text-lg text-[#f7eed9] tracking-wide">
               {panelTitles[activePanel]}
@@ -191,8 +222,136 @@ export function ManagementDrawers() {
           </button>
         </div>
 
+        {/* Unified Quick-Switch Management Tab Strip (keeps the 3D HUD dock uncluttered) */}
+        <div
+          data-testid="drawer-tab-strip"
+          className="px-3 py-1.5 bg-[#0a1623] border-b border-[#d4a24c]/25 flex items-center gap-1 overflow-x-auto nautical-scroll shrink-0"
+        >
+          {drawerTabs.map((tab) => {
+            const isCurrent = activePanel === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                data-testid={`drawer-tab-${tab.id}`}
+                onClick={() => {
+                  if (!isCurrent) setActivePanel(tab.id);
+                }}
+                className={`px-2.5 py-1 rounded text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  isCurrent
+                    ? 'bg-[#c84236] text-[#fff6e5]'
+                    : 'text-[#b4c8d8] hover:text-[#f7eed9] hover:bg-[#15293e]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
         {/* Scrollable Content */}
         <div className="p-4 overflow-y-auto nautical-scroll space-y-4 text-xs sm:text-sm">
+          {/* ===================== CENTRALIZED LOGBOOK & LIVE CREW AI FEED ===================== */}
+          {activePanel === 'log' && (
+            <div className="space-y-4" data-testid="centralized-logbook-panel">
+              <CrewAiFeedPanel collapsible={false} maxHeightClass="max-h-64" />
+
+              <section className="nautical-card rounded-lg overflow-hidden">
+                <div className="px-3.5 py-2.5 bg-[#0f1f30] border-b border-[#d4a24c]/20 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ScrollText className="w-4 h-4 text-[#f4c96b]" />
+                    <h3 className="font-display font-bold text-sm text-[#f7eed9]">
+                      Voyage &amp; Combat Activity Log
+                    </h3>
+                    <span className="text-[11px] font-mono-num text-[#9ec7d8]">
+                      · {filteredActivityLog.length} entries
+                    </span>
+                  </div>
+                  {activityLog.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => clearActivityLog()}
+                      className="px-2.5 py-1 rounded text-[11px] font-semibold bg-[#241a24] hover:bg-[#382330] text-[#ffb8b0] cursor-pointer whitespace-nowrap"
+                    >
+                      Clear Log
+                    </button>
+                  )}
+                </div>
+
+                <div className="p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-1 bg-[#0b1724] p-1 rounded-md border border-[#d4a24c]/18">
+                    {(
+                      [
+                        ['all', 'All'],
+                        ['crew-ai', 'Crew AI'],
+                        ['combat', 'Combat'],
+                        ['naval', 'Naval'],
+                        ['escape', 'Escape'],
+                        ['voyage', 'Voyage'],
+                      ] as const
+                    ).map(([cat, label]) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        data-testid={`activity-filter-${cat}`}
+                        onClick={() => setLogCategoryFilter(cat)}
+                        className={`px-2.5 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          logCategoryFilter === cat
+                            ? 'bg-[#213a54] text-[#f7eed9]'
+                            : 'text-[#9eb4c7] hover:text-[#e6dcc6]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div
+                    data-testid="centralized-activity-log-list"
+                    className="max-h-60 overflow-y-auto nautical-scroll divide-y divide-[#d4a24c]/12 text-xs"
+                  >
+                    {filteredActivityLog.length === 0 ? (
+                      <div className="py-4 text-center text-[#8fa8be]">
+                        No activity logged in this category yet.
+                      </div>
+                    ) : (
+                      filteredActivityLog.map((item) => {
+                        const toneCls =
+                          item.tone === 'crimson'
+                            ? 'text-[#ff8a80]'
+                            : item.tone === 'teal'
+                              ? 'text-[#4fd1c5]'
+                              : item.tone === 'navy'
+                                ? 'text-[#7cc7ff]'
+                                : 'text-[#f4c96b]';
+                        return (
+                          <div
+                            key={item.id}
+                            className="py-1.5 flex items-baseline justify-between gap-3 leading-snug"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <span className={`font-mono-num text-[10.5px] font-bold uppercase mr-2 ${toneCls}`}>
+                                {item.category}
+                              </span>
+                              <span className="text-[#e9dfc8]">{item.text}</span>
+                            </div>
+                            <span className="font-mono-num text-[10px] text-[#7f9bb2] shrink-0">
+                              {new Date(item.timestamp).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                second: '2-digit',
+                              })}
+                            </span>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              </section>
+            </div>
+          )}
+
           {/* ===================== CREW PANEL ===================== */}
           {activePanel === 'crew' && (
             <>
@@ -390,9 +549,12 @@ export function ManagementDrawers() {
             </div>
           )}
 
-          {/* ===================== CRAFTING, FUSING & SHIP REFIT ===================== */}
+          {/* ===================== CRAFTING, FUSING & HARBOURMASTER SHIPYARD ===================== */}
           {activePanel === 'craft' && (
             <div className="space-y-4">
+              {/* Black Flag Tiered Harbourmaster Shipyard, Munitions, Diving Bell & Naval Fleet */}
+              <HarbourmasterShipyardPanel />
+
               {/* Weapon Fusing (Zelda TotK style!) */}
               <div className="nautical-card rounded-lg p-3.5">
                 <h3 className="font-display font-bold text-sm text-[#f4c96b] flex items-center gap-1.5 mb-2">
@@ -471,60 +633,6 @@ export function ManagementDrawers() {
                         </button>
                       </div>
                     ))}
-                </div>
-              </div>
-
-              {/* Ship Repair & Upgrades */}
-              <div className="nautical-card rounded-lg p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                  <div>
-                    <h3 className="font-display font-bold text-sm text-[#f4c96b] flex items-center gap-1.5">
-                      <Anchor className="w-4 h-4" /> {ship.name} Shipwright Refit (Hull {ship.hull}/{ship.maxHull})
-                    </h3>
-                    <div className="text-[11px] font-mono-num text-[#9ec7d8] mt-0.5">
-                      Cannons {ship.cannonPower} · Speed {ship.baseSpeed} kn · Upgrades {ship.upgradesInstalled.length}/{db.shipUpgrades.length} · Upgrade hull, mortars &amp; grapple hooks to survive multi-ship Navy Flotillas
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => repairShipHull()}
-                    className="px-3 py-1.5 rounded text-xs font-bold bg-[#20544a] hover:bg-[#2a6c5f] text-[#d6fff5] cursor-pointer whitespace-nowrap"
-                  >
-                    Repair Hull (+45 HP · 2 Driftwood)
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {db.shipUpgrades.map((upg) => {
-                    const installed = ship.upgradesInstalled.includes(upg.id);
-                    return (
-                      <div key={upg.id} className="bg-[#0f1f30] border border-[#d4a24c]/25 rounded-md p-2.5 flex flex-col justify-between gap-2">
-                        <div>
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="font-semibold text-xs text-[#f7eed9]">{upg.name}</span>
-                            <span className="font-mono-num text-[9.5px] uppercase text-[#4fd1c5]">
-                              {upg.slot}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-[#b4c8d8] mt-0.5">{upg.description}</div>
-                          <div className="text-[10px] font-mono-num text-[#d4a24c] mt-1">
-                            {upg.cost.map((c) => `${c.qty}x ${c.itemId} (${inventory[c.itemId] ?? 0})`).join(' · ')}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={installed}
-                          onClick={() => installShipUpgrade(upg.id)}
-                          className={`w-full py-1.5 rounded text-xs font-bold cursor-pointer ${
-                            installed
-                              ? 'bg-[#1c3d35] text-[#8ef2df]'
-                              : 'bg-[#d4a24c] hover:bg-[#e5b660] text-[#0c1a27]'
-                          }`}
-                        >
-                          {installed ? 'Installed' : 'Install Upgrade'}
-                        </button>
-                      </div>
-                    );
-                  })}
                 </div>
               </div>
             </div>

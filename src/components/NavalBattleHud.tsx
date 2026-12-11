@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useGameStore } from '../game/store';
 import { canBoardEnemyShip, getDistanceToEnemyShip } from '../game/navalEngine';
+import { CompactFoldableLog } from './CompactFoldableLog';
 
 export function NavalBattleHud() {
   const phase = useGameStore((s) => s.phase);
@@ -46,7 +47,7 @@ export function NavalBattleHud() {
       {/* TOP ROW: Player Warship Telemetry (Left) + Battle Banner (Center) + Enemy Fleet Roster (Right) */}
       <div className="flex items-start justify-between gap-3">
         {/* TOP-LEFT: Dawnbreaker Status & Ship Power */}
-        <div className="pointer-events-auto nautical-panel rounded-lg px-3.5 py-2.5 w-72 space-y-2">
+        <div className="pointer-events-auto nautical-panel rounded-lg px-3 py-2 w-64 space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <div className="font-display font-bold text-sm text-[#f7eed9] flex items-center gap-1.5">
               <Ship className="w-4 h-4 text-[#f4c96b]" />
@@ -60,7 +61,7 @@ export function NavalBattleHud() {
           {/* Hull Integrity Bar */}
           <div>
             <div className="flex items-center justify-between text-[11px] font-mono-num">
-              <span className="text-[#9ec7d8] uppercase">Hull Integrity</span>
+              <span className="text-[#9ec7d8] uppercase">Hull</span>
               <span className={hullPct <= 35 ? 'text-[#ff7b72] font-bold' : 'text-[#f7eed9] font-bold'}>
                 {p.hull}/{p.maxHull} ({hullPct}%)
               </span>
@@ -75,19 +76,19 @@ export function NavalBattleHud() {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5 text-[10.5px] font-mono-num text-[#c7d8e6] pt-0.5">
-            <div>
-              <span className="text-[#8ba6bd]">Cannons</span>{' '}
+          <div className="flex items-center justify-between text-[10.5px] font-mono-num text-[#c7d8e6] pt-0.5">
+            <span>
+              <span className="text-[#8ba6bd]">Gun</span>{' '}
               <span className="text-[#f4c96b] font-bold">{p.cannonPower}</span>
-            </div>
-            <div>
-              <span className="text-[#8ba6bd]">Grapple</span>{' '}
+            </span>
+            <span>
+              <span className="text-[#8ba6bd]">Hook</span>{' '}
               <span className="text-[#4fd1c5] font-bold">{p.grappleRange}m</span>
-            </div>
-            <div>
-              <span className="text-[#8ba6bd]">Upgr</span>{' '}
+            </span>
+            <span>
+              <span className="text-[#8ba6bd]">Refit</span>{' '}
               <span className="text-[#f7eed9] font-bold">{ship.upgradesInstalled.length}/6</span>
-            </div>
+            </span>
           </div>
 
           {p.braceTimer > 0 && (
@@ -99,13 +100,12 @@ export function NavalBattleHud() {
         </div>
 
         {/* TOP-CENTER: Naval Engagement Header */}
-        <div className="pointer-events-auto nautical-panel rounded-lg px-4 py-2 text-center hidden md:block">
-          <div className="font-display font-bold text-sm text-[#f4c96b] tracking-wide">
+        <div className="pointer-events-auto nautical-panel rounded-lg px-3.5 py-1.5 text-center hidden md:block">
+          <div className="font-display font-bold text-xs sm:text-sm text-[#f4c96b] tracking-wide">
             {naval.title}
           </div>
-          <div className="text-[11px] font-mono-num text-[#9ec7d8] mt-0.5">
-            {activeEnemiesCount} Enemy {activeEnemiesCount === 1 ? 'Warship' : 'Warships'} Active ·
-            Fleet Threat{' '}
+          <div className="text-[10.5px] font-mono-num text-[#9ec7d8] mt-0.5">
+            {activeEnemiesCount} Active · Threat{' '}
             <span className={outgunned ? 'text-[#ff8a80] font-bold' : 'text-[#4fd1c5] font-bold'}>
               {naval.enemyFleetRating}
             </span>{' '}
@@ -114,7 +114,7 @@ export function NavalBattleHud() {
         </div>
 
         {/* TOP-RIGHT: Enemy Fleet Roster (1-3 Warships) */}
-        <div className="pointer-events-auto nautical-panel rounded-lg p-2.5 w-80 space-y-1.5">
+        <div className="pointer-events-auto nautical-panel rounded-lg p-2 w-72 space-y-1.5">
           <div className="flex items-center justify-between text-[10px] font-mono-num uppercase tracking-wider text-[#9eb4c7] px-1">
             <span>Hostile Fleet ({naval.enemyShips.length})</span>
             <span>Click to Target</span>
@@ -173,6 +173,17 @@ export function NavalBattleHud() {
                       </div>
                       <span className="text-[#9ec7d8] w-8 text-right">{esSailPct}%</span>
                     </div>
+                    <div
+                      className={`text-[10px] font-mono-num pt-0.5 ${
+                        es.barrageHits >= 1 || esHullPct < 85 || esSailPct < 85
+                          ? 'text-[#f4c96b] font-semibold'
+                          : 'text-[#7f97ac]'
+                      }`}
+                    >
+                      {es.barrageHits >= 1 || esHullPct < 85 || esSailPct < 85
+                        ? `Barrage Breached (${Math.max(1, es.barrageHits)} hit${es.barrageHits === 1 ? '' : 's'}) · Board Ready`
+                        : 'Intact · Land Cannon Barrage to Board'}
+                    </div>
                   </div>
                 )}
               </button>
@@ -181,27 +192,34 @@ export function NavalBattleHud() {
         </div>
       </div>
 
-      {/* BOTTOM ACTION DECK + COMPACT LOG */}
+      {/* BOTTOM ACTION DECK + FOLDABLE NAVAL BATTLE LOG */}
       <div className="flex flex-col items-center gap-2">
-        {/* Last 2 Naval Battle Log Lines */}
-        <div className="pointer-events-auto nautical-panel rounded-md px-3 py-1.5 max-w-2xl w-full text-[11px] space-y-0.5">
-          {naval.log.slice(-2).map((entry) => (
-            <div
-              key={entry.id}
-              className={
-                entry.tone === 'boarding'
-                  ? 'text-[#4fd1c5] font-semibold'
-                  : entry.tone === 'victory'
-                    ? 'text-[#f4c96b] font-semibold'
-                    : entry.tone === 'warning'
-                      ? 'text-[#ff9c8a]'
-                      : 'text-[#d9e5f0]'
-              }
-            >
-              {entry.text}
-            </div>
-          ))}
-        </div>
+        <CompactFoldableLog
+          title="Naval Battle Log"
+          testId="naval-battle-log"
+          maxWidthClass="max-w-2xl w-full"
+          anchorDirection="up"
+          items={[...naval.log].reverse().map((entry) => ({
+            id: entry.id,
+            tag:
+              entry.tone === 'boarding'
+                ? 'BOARD'
+                : entry.tone === 'victory'
+                  ? 'SUNK'
+                  : entry.tone === 'warning'
+                    ? 'ALERT'
+                    : 'SEA',
+            text: entry.text,
+            tone:
+              entry.tone === 'boarding'
+                ? 'teal'
+                : entry.tone === 'victory'
+                  ? 'gold'
+                  : entry.tone === 'warning'
+                    ? 'crimson'
+                    : 'navy',
+          }))}
+        />
 
         {/* Tactical Naval Weapons & Ship Boarding Bar */}
         <div className="pointer-events-auto nautical-panel rounded-lg px-2.5 py-2 flex flex-wrap items-center justify-center gap-2 max-w-[96vw]">
@@ -259,8 +277,10 @@ export function NavalBattleHud() {
             <Swords className="w-4 h-4" />
             <span>
               {boardCheck.allowed
-                ? `[E] Grapple & Board ${selectedShip?.name.split(' ')[1] ?? 'Ship'}`
-                : `Board (${boardCheck.distance}m / ${p.grappleRange}m)`}
+                ? `[E] Board ${selectedShip?.name.split(' ')[1] ?? 'Enemy'} Deck`
+                : !boardCheck.barrageReady
+                  ? 'Board (Land Barrage First)'
+                  : `Close to Board (${boardCheck.distance}m)`}
             </span>
           </button>
 

@@ -101,5 +101,61 @@
       { "itemId": "sea-bass", "qty": 2 },
       { "itemId": "sea-herb", "qty": 2 }
     ]
+  },
+  {
+    "id": "rum",
+    "name": "Spiced Maritime Rum",
+    "category": "treasure",
+    "description": "High-value naval trade casks plundered from convoys and capital warships.",
+    "value": 55
+  },
+  {
+    "id": "sugar",
+    "name": "Refined Suncrest Sugar",
+    "category": "treasure",
+    "description": "Prized colonial trade cargo sought by Harbourmasters across the Grand Sea.",
+    "value": 48
+  },
+  {
+    "id": "plan-armored-hull-iv",
+    "name": "Ultimate Plan: Elite Armored Hull",
+    "category": "ship-part",
+    "description": "Recovered shipwreck blueprint unlocking Armored Hull IV plating at the Harbourmaster.",
+    "value": 250
+  },
+  {
+    "id": "plan-broadside-vi",
+    "name": "Ultimate Plan: Elite Broadside Cannons",
+    "category": "ship-part",
+    "description": "Recovered shipwreck blueprint unlocking Broadside Cannons VI at the Harbourmaster.",
+    "value": 280
+  },
+  {
+    "id": "plan-mortar-iii",
+    "name": "Ultimate Plan: Elite Siege Mortar",
+    "category": "ship-part",
+    "description": "Recovered shipwreck blueprint unlocking Mortar III artillery at the Harbourmaster.",
+    "value": 260
+  },
+  {
+    "id": "plan-heavy-shot-ii",
+    "name": "Ultimate Plan: Elite Heavy Shot",
+    "category": "ship-part",
+    "description": "Recovered shipwreck blueprint unlocking Heavy Shot II broadsides at the Harbourmaster.",
+    "value": 240
+  },
+  {
+    "id": "plan-ram-iii",
+    "name": "Ultimate Plan: Elite Naval Ram",
+    "category": "ship-part",
+    "description": "Recovered shipwreck blueprint unlocking Ironclad Ram III at the Harbourmaster.",
+    "value": 230
+  },
+  {
+    "id": "plan-swivel-iii",
+    "name": "Ultimate Plan: Elite Swivel Guns",
+    "category": "ship-part",
+    "description": "Recovered shipwreck blueprint unlocking Swivel Guns III at the Harbourmaster.",
+    "value": 220
   }
 ]

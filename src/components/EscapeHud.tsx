@@ -25,6 +25,7 @@ import {
   getSquadStatModifier,
   projectChoiceOnChart,
 } from '../game/escapeEngine';
+import { CompactFoldableLog } from './CompactFoldableLog';
 
 function formatClock(totalSeconds: number): string {
   const clamped = Math.max(0, Math.ceil(totalSeconds));
@@ -805,10 +806,10 @@ export function EscapeHud() {
         />
       </div>
 
-      {/* MIDDLE WORKSPACE: CREW BRANCH FORMATION · TACTICAL D20 CHOICES · PURSUIT LOG */}
+      {/* MIDDLE WORKSPACE: CREW BRANCH FORMATION (5 cols) · TACTICAL D20 CHOICES (7 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch gap-3 max-w-[1260px] w-full mx-auto my-3 flex-1 min-h-0">
-        {/* LEFT COLUMN (4 cols): Crew Squads, Multi-Member Branch Planner & Role Stances */}
-        <section className="lg:col-span-4 nautical-panel rounded-xl p-3.5 flex flex-col gap-3 h-full">
+        {/* LEFT COLUMN (5 cols): Crew Squads, Multi-Member Branch Planner & Role Stances */}
+        <section className="lg:col-span-5 nautical-panel rounded-xl p-3.5 flex flex-col gap-3 h-full">
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#d4a24c]/25">
             <div className="flex items-center gap-2 font-display font-bold text-sm text-[#f7eed9]">
               <Users className="w-4 h-4 text-[#f4c96b]" />
@@ -1084,8 +1085,8 @@ export function EscapeHud() {
           </div>
         </section>
 
-        {/* CENTER COLUMN (5 cols): Active Turn D&D Path Choices + Latest d20 Roll Banner */}
-        <section className="lg:col-span-5 nautical-panel rounded-xl p-3.5 flex flex-col gap-3 h-full">
+        {/* RIGHT COLUMN (7 cols): Active Turn D&D Path Choices + Latest d20 Roll Banner */}
+        <section className="lg:col-span-7 nautical-panel rounded-xl p-3.5 flex flex-col gap-3 h-full">
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#d4a24c]/25">
             <div className="flex items-center gap-2 font-display font-bold text-sm text-[#f7eed9] min-w-0">
               <Dices className="w-4 h-4 text-[#f4c96b] shrink-0" />
@@ -1213,39 +1214,29 @@ export function EscapeHud() {
             })}
           </div>
         </section>
+      </div>
 
-        {/* RIGHT COLUMN (3 cols): Escape Chronicle Roll Feed */}
-        <section className="lg:col-span-3 nautical-panel rounded-xl p-3.5 flex flex-col min-h-[220px] h-full overflow-hidden">
-          <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-[#d4a24c]/25">
-            <span className="font-display font-bold text-sm text-[#f7eed9]">Pursuit Log</span>
-            <span className="text-[11px] font-mono-num text-[#9ec7d8]">
-              {escapeState.arenasFought} Arenas
-            </span>
-          </div>
-          <div className="overflow-y-auto space-y-2 pr-1 nautical-scroll flex-1">
-            {[...escapeState.log].reverse().map((entry) => (
-              <div
-                key={entry.id}
-                className="rounded-md px-2.5 py-2 bg-[#0d1c2b] border border-[#d4a24c]/18 text-xs"
-              >
-                <div
-                  className={`font-semibold text-[11px] font-mono-num ${
-                    entry.tone === 'crimson'
-                      ? 'text-[#ff8a80]'
-                      : entry.tone === 'teal'
-                        ? 'text-[#4fd1c5]'
-                        : entry.tone === 'gold'
-                          ? 'text-[#f4c96b]'
-                          : 'text-[#9ec7d8]'
-                  }`}
-                >
-                  T{entry.turn} · {entry.headline}
-                </div>
-                <p className="text-[11px] text-[#c9d7e3] mt-0.5 leading-snug">{entry.detail}</p>
-              </div>
-            ))}
-          </div>
-        </section>
+      {/* FOLDABLE PURSUIT LOG BAR (concise latest line; expands on demand without stealing column width) */}
+      <div className="max-w-[1260px] w-full mx-auto">
+        <CompactFoldableLog
+          title={`Pursuit Log · ${escapeState.arenasFought} Arenas`}
+          testId="escape-pursuit-log"
+          maxWidthClass="w-full"
+          anchorDirection="up"
+          items={[...escapeState.log].reverse().map((entry) => ({
+            id: entry.id,
+            tag: `T${entry.turn} · ${entry.headline}`,
+            text: entry.detail,
+            tone:
+              entry.tone === 'crimson'
+                ? 'crimson'
+                : entry.tone === 'teal'
+                  ? 'teal'
+                  : entry.tone === 'gold'
+                    ? 'gold'
+                    : 'navy',
+          }))}
+        />
       </div>
 
       {/* PENDING 3D ARENA AMBUSH MODAL (Marine Squad or Vice Admiral Mini-Boss) */}

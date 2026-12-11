@@ -21,6 +21,14 @@ export interface InputSnapshot {
   orbitDeltaX: number;
   orbitDeltaY: number;
   zoomDelta: number;
+  // Black Flag Seamless Open-Sea Naval Controls
+  sailUpJustPressed: boolean;
+  sailDownJustPressed: boolean;
+  navalAimHeld: boolean;
+  navalFireJustPressed: boolean;
+  mortarToggleJustPressed: boolean;
+  swivelJustPressed: boolean;
+  spyglassToggleJustPressed: boolean;
 }
 
 class InputController {
@@ -29,6 +37,9 @@ class InputController {
   private virtualMoveX = 0;
   private virtualMoveZ = 0;
   private pointerDragging = false;
+  private pointerMovedDist = 0;
+  private rightMouseHeld = false;
+  private canvasPrimaryClickPending = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
   private orbitDeltaX = 0;
@@ -48,6 +59,7 @@ class InputController {
     window.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('contextmenu', this.onContextMenu);
   }
 
   public detach() {
@@ -61,6 +73,7 @@ class InputController {
     window.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
+    window.removeEventListener('contextmenu', this.onContextMenu);
   }
 
   public clearHeld() {
@@ -69,6 +82,8 @@ class InputController {
     this.virtualMoveX = 0;
     this.virtualMoveZ = 0;
     this.pointerDragging = false;
+    this.rightMouseHeld = false;
+    this.canvasPrimaryClickPending = false;
   }
 
   public setVirtualMove(x: number, z: number) {
@@ -86,6 +101,8 @@ class InputController {
       | 'KeyL'
       | 'KeyI'
       | 'KeyU'
+      | 'KeyQ'
+      | 'KeyT'
       | 'Digit1'
       | 'Digit2'
       | 'Digit3'
@@ -120,6 +137,12 @@ class InputController {
     if (document.hidden) this.clearHeld();
   };
 
+  private onContextMenu = (e: MouseEvent) => {
+    if (e.target instanceof HTMLCanvasElement) {
+      e.preventDefault();
+    }
+  };
+
   private onWheel = (e: WheelEvent) => {
     // Only zoom when scrolling over canvas
     if (e.target instanceof HTMLCanvasElement) {
@@ -129,7 +152,11 @@ class InputController {
 
   private onPointerDown = (e: PointerEvent) => {
     if (e.target instanceof HTMLCanvasElement) {
+      if (e.button === 2) {
+        this.rightMouseHeld = true;
+      }
       this.pointerDragging = true;
+      this.pointerMovedDist = 0;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
     }
@@ -141,11 +168,17 @@ class InputController {
     const dy = e.clientY - this.lastPointerY;
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
+    this.pointerMovedDist += Math.hypot(dx, dy);
     this.orbitDeltaX += dx * 0.0065;
     this.orbitDeltaY += dy * 0.0045;
   };
 
-  private onPointerUp = () => {
+  private onPointerUp = (e: PointerEvent) => {
+    if (e.button === 2) {
+      this.rightMouseHeld = false;
+    } else if (e.button === 0 && this.pointerDragging && this.pointerMovedDist < 6) {
+      this.canvasPrimaryClickPending = true;
+    }
     this.pointerDragging = false;
   };
 
@@ -159,9 +192,9 @@ class InputController {
     if (this.held.has('KeyW') || this.held.has('ArrowUp')) mz -= 1;
     if (this.held.has('KeyS') || this.held.has('ArrowDown')) mz += 1;
 
-    // Keyboard camera orbit fallback (Q/R or bracket keys)
-    if (this.held.has('KeyQ')) this.orbitDeltaX -= 1.8 * dt;
-    if (this.held.has('KeyC')) this.orbitDeltaX += 1.8 * dt;
+    // Keyboard camera orbit fallback (bracket keys)
+    if (this.held.has('BracketLeft')) this.orbitDeltaX -= 1.8 * dt;
+    if (this.held.has('BracketRight')) this.orbitDeltaX += 1.8 * dt;
 
     let gpSprint = false;
     let gpJump = false;
@@ -216,9 +249,18 @@ class InputController {
       orbitDeltaX: this.orbitDeltaX,
       orbitDeltaY: this.orbitDeltaY,
       zoomDelta: this.zoomDelta,
+      sailUpJustPressed: this.justPressed.has('KeyW') || this.justPressed.has('ArrowUp'),
+      sailDownJustPressed: this.justPressed.has('KeyS') || this.justPressed.has('ArrowDown'),
+      navalAimHeld: this.rightMouseHeld || this.held.has('KeyR'),
+      navalFireJustPressed: this.canvasPrimaryClickPending || this.justPressed.has('KeyJ') || gpAttack,
+      mortarToggleJustPressed: this.justPressed.has('KeyQ'),
+      swivelJustPressed:
+        this.justPressed.has('ShiftLeft') || this.justPressed.has('ShiftRight') || this.justPressed.has('KeyK'),
+      spyglassToggleJustPressed: this.justPressed.has('KeyT'),
     };
 
     this.justPressed.clear();
+    this.canvasPrimaryClickPending = false;
     this.orbitDeltaX = 0;
     this.orbitDeltaY = 0;
     this.zoomDelta = 0;

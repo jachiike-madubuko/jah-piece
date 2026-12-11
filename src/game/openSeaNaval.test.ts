@@ -1,0 +1,478 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  BLACK_FLAG_VESSEL_BLUEPRINTS,
+  applyDamageToOpenSeaVessel,
+  applyWantedHeatForAction,
+  buildPostBoardingSettlement,
+  classifyWaveRegime,
+  computeBracedPlayerDamage,
+  computeWaveEncounterFrequency,
+  createInitialHydrodynamicsBody,
+  createInitialOpenSeaNavalState,
+  createOpenSeaEnemyVessel,
+  firePlayerDirectionalWeapon,
+  getHarbourmasterBribeCost,
+  resolveCameraWeaponSector,
+  spawnPirateHuntersForWantedTier,
+  stepHydrodynamics6DOF,
+  stepSailGear,
+  validateGrappleBoarding,
+} from './openSeaNavalEngine';
+import {
+  HARBOURMASTER_TECH_TREE,
+  SHIPWRECK_DIVE_SITES,
+  canPurchaseHarbourmasterUpgrade,
+  computeShipyardNavalProfile,
+} from './harbourmasterTechTree';
+import {
+  createCombatState,
+  cutEnemyMastFlag,
+  firePreBoardingSwivel,
+} from './combatEngine';
+import { createSeedDatabase } from '../data/database';
+import { useGameStore } from './store';
+
+// ============================================================================
+// MODULE 1: 6DOF HYDRODYNAMICS, WAVE ENCOUNTER FREQUENCY & SAIL STATES
+// ============================================================================
+
+test('Module 1: Wave encounter frequency ω_e increases in head seas and decreases in following seas', () => {
+  const omega = 1.2;
+  const speed = 10;
+  const headSea = computeWaveEncounterFrequency(omega, speed, Math.PI);
+  const beamSea = computeWaveEncounterFrequency(omega, speed, Math.PI / 2);
+  const followingSea = computeWaveEncounterFrequency(omega, speed, 0);
+
+  assert.ok(headSea > beamSea, 'Head sea ω_e should exceed beam sea ω_e');
+  assert.ok(beamSea > followingSea, 'Beam sea ω_e should exceed following sea ω_e');
+  assert.equal(classifyWaveRegime(Math.PI), 'head');
+  assert.equal(classifyWaveRegime(Math.PI * 0.72), 'bow');
+  assert.equal(classifyWaveRegime(Math.PI / 2), 'beam');
+  assert.equal(classifyWaveRegime(Math.PI / 4), 'quartering');
+  assert.equal(classifyWaveRegime(0.1), 'following');
+});
+
+test('Module 1: Sail state machine locks Travel Speed during combat/storms and restores buoyancy on heave/roll/pitch', () => {
+  assert.equal(stepSailGear('full', 1, false), 'travel');
+  assert.equal(stepSailGear('full', 1, true), 'full', 'Travel speed must be locked out in combat/storm');
+  assert.equal(stepSailGear('half', -1, false), 'stopped');
+
+  // Verify hydrostatic restoring stiffness returns displaced heave/roll/pitch toward equilibrium
+  const displaced = {
+    ...createInitialHydrodynamicsBody(0, 0, 0),
+    heave: 0.9,
+    roll: 0.22,
+    pitch: 0.14,
+  };
+  let body = displaced;
+  for (let i = 0; i < 40; i++) {
+    body = stepHydrodynamics6DOF(
+      body,
+      { rudder: 0, sailGear: 'stopped', maxCombatSpeed: 16, inCombatOrStorm: false },
+      { elapsedSec: i * 0.04, waveFreqRad: 1.0, waveAmplitude: 0, waveDirectionRad: 0 },
+      0.04,
+    );
+  }
+  assert.ok(Math.abs(body.heave) < 0.25, `Heave should restore toward 0, got ${body.heave}`);
+  assert.ok(Math.abs(body.roll) < 0.08, `Roll should restore toward 0, got ${body.roll}`);
+  assert.ok(Math.abs(body.pitch) < 0.06, `Pitch should restore toward 0, got ${body.pitch}`);
+
+  // Verify Tactical Pivot U-Turn yields faster yaw authority at Half-Sail than Full-Sail
+  const halfTurn = stepHydrodynamics6DOF(
+    createInitialHydrodynamicsBody(0, 0, 0),
+    { rudder: 1, sailGear: 'half', maxCombatSpeed: 16, inCombatOrStorm: true },
+    { elapsedSec: 1, waveFreqRad: 1.1, waveAmplitude: 0.3, waveDirectionRad: 0 },
+    0.05,
+  );
+  const fullTurn = stepHydrodynamics6DOF(
+    createInitialHydrodynamicsBody(0, 0, 0),
+    { rudder: 1, sailGear: 'full', maxCombatSpeed: 16, inCombatOrStorm: true },
+    { elapsedSec: 1, waveFreqRad: 1.1, waveAmplitude: 0.3, waveDirectionRad: 0 },
+    0.05,
+  );
+  assert.equal(halfTurn.isPivoting, true);
+  assert.equal(fullTurn.isPivoting, false);
+  assert.ok(
+    Math.abs(halfTurn.yawRate) > Math.abs(fullTurn.yawRate),
+    'Half-sail Tactical Pivot must turn faster than Full-sail',
+  );
+});
+
+// ============================================================================
+// MODULE 2: VESSEL TAXONOMY, 1% RED DISABLED STATE, OVERKILL & BRACE
+// ============================================================================
+
+test('Module 2: 5 Black Flag vessel archetypes exist and enforce 1% Red Disabled clamping vs. Overkill Sinking (-50% plunder)', () => {
+  const classes = Object.keys(BLACK_FLAG_VESSEL_BLUEPRINTS);
+  assert.deepEqual(classes, ['schooner', 'brig', 'frigate', 'man-o-war', 'legendary']);
+
+  const brig = createOpenSeaEnemyVessel({ shipClass: 'brig', x: 50, z: 0 });
+  // Massive lethal strike should clamp to 1% Red Disabled state rather than instantly sinking
+  const firstHit = applyDamageToOpenSeaVessel(brig, brig.maxHull * 2);
+  assert.equal(firstHit.becameDisabled, true);
+  assert.equal(firstHit.becameOverkillSunk, false);
+  assert.equal(firstHit.vessel.status, 'disabled');
+  assert.equal(firstHit.vessel.hull, Math.max(1, Math.round(brig.maxHull * 0.01)));
+  assert.equal(firstHit.salvageCrate, null);
+
+  // Shooting an ALREADY disabled ship triggers Overkill Sinking with -50% plunder penalty
+  const overkill = applyDamageToOpenSeaVessel(firstHit.vessel, 15);
+  assert.equal(overkill.becameOverkillSunk, true);
+  assert.equal(overkill.vessel.status, 'sunk');
+  assert.ok(overkill.salvageCrate !== null);
+  assert.equal(overkill.salvageCrate.overkillPenaltyApplied, true);
+  assert.equal(overkill.salvageCrate.gold, Math.round(brig.cargo.gold * 0.5));
+});
+
+test('Module 2: Brace mitigates 62% base damage and 75% on enemy orange deck-glow timing cue', () => {
+  const unbraced = computeBracedPlayerDamage(100, false, false);
+  const bracedBase = computeBracedPlayerDamage(100, true, false);
+  const bracedTimed = computeBracedPlayerDamage(100, true, true);
+
+  assert.equal(unbraced.finalDamage, 100);
+  assert.equal(bracedBase.finalDamage, 38);
+  assert.equal(bracedBase.mitigatedPct, 62);
+  assert.equal(bracedTimed.finalDamage, 25);
+  assert.equal(bracedTimed.mitigatedPct, 75);
+});
+
+// ============================================================================
+// MODULE 3: CAMERA-AIMED DIRECTIONAL WEAPONRY & WEAK SPOTS
+// ============================================================================
+
+test('Module 3: Camera orientation dynamically selects Bow, Port, Starboard, and Stern batteries', () => {
+  assert.equal(resolveCameraWeaponSector(0, 0), 'bow');
+  assert.equal(resolveCameraWeaponSector(Math.PI / 2, 0), 'port');
+  assert.equal(resolveCameraWeaponSector(-Math.PI / 2, 0), 'starboard');
+  assert.equal(resolveCameraWeaponSector(Math.PI, 0), 'stern');
+});
+
+test('Module 3: Directional weapons fire Heavy Shot, Chain-Shot, Fire Barrels, Mortar, and Swivel Weak-Spot/Barrel Intercept', () => {
+  const profile = computeShipyardNavalProfile({
+    installedUpgrades: ['hm-barrels-2', 'hm-bow-2'],
+    crewBonuses: {},
+  });
+  const playerBody = createInitialHydrodynamicsBody(0, 0, 0);
+  let state = createInitialOpenSeaNavalState();
+
+  // Un-aimed starboard fires Heavy Shot and spends heavyAmmo
+  state = { ...state, activeSector: 'starboard', isAiming: false };
+  const heavyRes = firePlayerDirectionalWeapon({ state, playerBody, profile });
+  assert.equal(heavyRes.firedKind, 'heavy-shot');
+  assert.equal(heavyRes.state.heavyAmmo, state.heavyAmmo - 1);
+
+  // Aimed port fires Round Shot without spending heavyAmmo
+  const aimedState = { ...heavyRes.state, activeSector: 'port' as const, isAiming: true };
+  const roundRes = firePlayerDirectionalWeapon({ state: aimedState, playerBody, profile });
+  assert.equal(roundRes.firedKind, 'round-shot');
+  assert.equal(roundRes.state.heavyAmmo, aimedState.heavyAmmo);
+
+  // Bow with Double Shot enabled fires double-shot
+  const bowState = { ...roundRes.state, activeSector: 'bow' as const, useDoubleShotBow: true };
+  const bowRes = firePlayerDirectionalWeapon({ state: bowState, playerBody, profile });
+  assert.equal(bowRes.firedKind, 'double-shot');
+
+  // Stern with Cluster Barrels drops 3 proximity mines
+  const sternState = { ...bowRes.state, activeSector: 'stern' as const };
+  const sternRes = firePlayerDirectionalWeapon({ state: sternState, playerBody, profile });
+  assert.equal(sternRes.firedKind, 'fire-barrels');
+  assert.equal(sternRes.state.fireBarrels.length, 3);
+
+  // Swivel Gun prioritizes intercepting nearby enemy Fire Barrels in water
+  const barrelState = {
+    ...sternRes.state,
+    fireBarrels: [
+      ...sternRes.state.fireBarrels,
+      { id: 'enemy-b1', fromTeam: 'enemy' as const, x: 10, z: 10, damage: 25, radius: 4, ttl: 15 },
+    ],
+  };
+  const interceptRes = firePlayerDirectionalWeapon({
+    state: barrelState,
+    playerBody,
+    profile,
+    explicitWeapon: 'swivel',
+  });
+  assert.equal(interceptRes.firedKind, 'swivel');
+  assert.equal(
+    interceptRes.state.fireBarrels.some((b) => b.id === 'enemy-b1'),
+    false,
+    'Enemy fire barrel must be destroyed by Swivel Gun',
+  );
+
+  // Swivel Gun detonates exposed Weak Spot when no enemy barrel is in water
+  const targetShip = createOpenSeaEnemyVessel({ shipClass: 'frigate', x: 24, z: 0 });
+  const damagedWithSpot = applyDamageToOpenSeaVessel(targetShip, 25, { createsWeakSpot: true }).vessel;
+  assert.equal(damagedWithSpot.weakSpots.length, 1);
+  const weakSpotState = {
+    ...createInitialOpenSeaNavalState(),
+    vessels: [damagedWithSpot],
+  };
+  const swivelHit = firePlayerDirectionalWeapon({
+    state: weakSpotState,
+    playerBody,
+    profile,
+    explicitWeapon: 'swivel',
+  });
+  assert.equal(swivelHit.firedKind, 'swivel');
+  assert.ok(swivelHit.state.vessels[0].hull < damagedWithSpot.hull);
+  assert.equal(swivelHit.state.vessels[0].weakSpots.length, 0);
+});
+
+// ============================================================================
+// MODULE 4: GRAPPLE VALIDATION, BOARDING SWIVEL/FLAG & POST-CAPTURE SETTLEMENT
+// ============================================================================
+
+test('Module 4: Grapple validation enforces 1% disabled status, range, low sail gear, and clear reef water', () => {
+  const db = createSeedDatabase();
+  const activeShip = createOpenSeaEnemyVessel({ shipClass: 'frigate', x: 92, z: 30 });
+  const disabledShip = applyDamageToOpenSeaVessel(activeShip, activeShip.maxHull * 2).vessel;
+
+  // Rejects active ship
+  assert.equal(
+    validateGrappleBoarding({
+      playerPos: { x: 80, z: 30 },
+      playerSailGear: 'half',
+      grappleRange: 28,
+      vessel: activeShip,
+      islands: db.islands,
+    }).allowed,
+    false,
+  );
+
+  // Rejects full sail
+  assert.equal(
+    validateGrappleBoarding({
+      playerPos: { x: 80, z: 30 },
+      playerSailGear: 'full',
+      grappleRange: 28,
+      vessel: disabledShip,
+      islands: db.islands,
+    }).allowed,
+    false,
+  );
+
+  // Rejects obstructed reef/island landmass
+  const reefShip = applyDamageToOpenSeaVessel(
+    createOpenSeaEnemyVessel({ shipClass: 'frigate', x: 10, z: 0 }),
+    999,
+  ).vessel;
+  assert.equal(
+    validateGrappleBoarding({
+      playerPos: { x: 0, z: 0 },
+      playerSailGear: 'half',
+      grappleRange: 28,
+      vessel: reefShip,
+      islands: db.islands,
+    }).allowed,
+    false,
+  );
+
+  // Approves disabled ship within range at half sail in clear open water
+  assert.equal(
+    validateGrappleBoarding({
+      playerPos: { x: 80, z: 30 },
+      playerSailGear: 'half',
+      grappleRange: 28,
+      vessel: disabledShip,
+      islands: db.islands,
+    }).allowed,
+    true,
+  );
+});
+
+test('Module 4: Boarding deck supports Pre-Boarding Swivel shots, Cut Enemy Flag objective, and Capital Lockbox +10% bonus', () => {
+  const db = createSeedDatabase();
+  const frigate = createOpenSeaEnemyVessel({ shipClass: 'frigate', x: 18, z: 0 });
+  const settlement = buildPostBoardingSettlement(frigate);
+  assert.equal(settlement.hasCaptainsLockbox, true);
+  assert.equal(settlement.lockboxBonusGold, Math.round(frigate.cargo.gold * 0.1));
+
+  const schooner = createOpenSeaEnemyVessel({ shipClass: 'schooner', x: 18, z: 0 });
+  const smallSettlement = buildPostBoardingSettlement(schooner);
+  assert.equal(smallSettlement.hasCaptainsLockbox, false);
+  assert.equal(smallSettlement.lockboxBonusGold, 0);
+
+  const combat = createCombatState({
+    encounter: {
+      ...db.encounters[0],
+      id: 'enc-test-board',
+      name: 'Board Frigate',
+      islandId: 'open-sea',
+      enemyIds: ['navy-ensign', 'navy-captain'],
+      bountyReward: 500000,
+    },
+    party: db.crew.filter((c) => c.recruited),
+    enemiesDb: db.enemies,
+    weaponsDb: db.weapons,
+    arenaCenter: { x: 0, y: 0, z: 0 },
+    coverPoints: [],
+    getGroundHeight: () => 0,
+    arenaKind: 'ship-deck',
+    boardingShipName: frigate.name,
+    boardingMeta: {
+      enemyShipName: frigate.name,
+      enemyShipClass: 'frigate',
+      enemyFaction: 'navy',
+      barrageHits: 5,
+      barrageDamageRatio: 0.99,
+      enemyHpPenaltyPct: 24,
+      partyInitiativeBonus: 3,
+      inflictOpeningBurn: false,
+      remainingFleetShips: 0,
+      preBoardingSwivelShots: 5,
+      enemyMorale: 100,
+      maxEnemyMorale: 100,
+      flagCutRequired: true,
+      flagCutDone: false,
+    },
+  });
+
+  const afterSwivel = firePreBoardingSwivel(combat, null, () => 0.5);
+  assert.equal(afterSwivel.boardingMeta?.preBoardingSwivelShots, 4);
+  assert.equal(afterSwivel.boardingMeta?.enemyMorale, 82);
+
+  const afterFlag = cutEnemyMastFlag(afterSwivel);
+  assert.equal(afterFlag.boardingMeta?.flagCutDone, true);
+  assert.equal(afterFlag.boardingMeta?.enemyMorale, 37);
+});
+
+// ============================================================================
+// MODULE 5: HARBOURMASTER TECH TREE & SHIPWRECK ULTIMATE PLANS
+// ============================================================================
+
+test('Module 5: Harbourmaster Tech Tree enforces tier prerequisites, Ultimate Plan gating, and legacy upgrade compatibility', () => {
+  assert.equal(SHIPWRECK_DIVE_SITES.length, 6);
+  assert.ok(HARBOURMASTER_TECH_TREE.length >= 25);
+
+  // Elite Hull IV blocked without prerequisite tier III and without Ultimate Plan
+  const blockedByPrereq = canPurchaseHarbourmasterUpgrade({
+    upgradeId: 'hm-hull-4',
+    installedIds: ['hm-hull-1'],
+    gold: 5000,
+    inventory: { driftwood: 50, 'iron-ore': 50, 'plan-armored-hull-iv': 1 },
+  });
+  assert.equal(blockedByPrereq.ok, false);
+
+  const blockedByPlan = canPurchaseHarbourmasterUpgrade({
+    upgradeId: 'hm-hull-4',
+    installedIds: ['hm-hull-1', 'hm-hull-2', 'hm-hull-3'],
+    gold: 5000,
+    inventory: { driftwood: 50, 'iron-ore': 50 },
+  });
+  assert.equal(blockedByPlan.ok, false);
+
+  const allowedElite = canPurchaseHarbourmasterUpgrade({
+    upgradeId: 'hm-hull-4',
+    installedIds: ['hm-hull-1', 'hm-hull-2', 'hm-hull-3'],
+    gold: 5000,
+    inventory: { driftwood: 50, 'iron-ore': 50, 'plan-armored-hull-iv': 1 },
+  });
+  assert.equal(allowedElite.ok, true);
+
+  // Legacy upgrade ID 'upg-reinforced-hull' counts as 'hm-hull-1'
+  const profileLegacy = computeShipyardNavalProfile({
+    installedUpgrades: ['upg-reinforced-hull', 'hm-diving-bell'],
+    crewBonuses: {},
+  });
+  assert.equal(profileLegacy.maxHull, 220);
+  assert.equal(profileLegacy.hasDivingBell, true);
+});
+
+// ============================================================================
+// MODULE 6: 4-TIER WANTED LEVEL & PIRATE HUNTER ESCALATION
+// ============================================================================
+
+test('Module 6: Wanted Level escalates T0->T4, spawns Frigates/Convoys, and Pirate Hunters NEVER lower Wanted Level', () => {
+  let wanted = { tier: 0 as 0 | 1 | 2 | 3 | 4, heatProgress: 0, hunterSpawnTimer: 0 };
+
+  // Capturing a non-hunter Frigate raises heat to Tier 1
+  wanted = applyWantedHeatForAction(wanted, {
+    kind: 'sink-or-board-vessel',
+    shipClass: 'frigate',
+    isPirateHunter: false,
+  });
+  assert.equal(wanted.tier, 1);
+
+  // Tier 1 spawns a single Pirate Hunter Frigate
+  const t1Hunters = spawnPirateHuntersForWantedTier(1, { x: 0, z: 0 }, []);
+  assert.equal(t1Hunters.length, 1);
+  assert.equal(t1Hunters[0].shipClass, 'frigate');
+  assert.equal(t1Hunters[0].isPirateHunter, true);
+
+  // Escalate to Tier 3 -> spawns Pirate Hunter Convoy (Man-o'-War + Frigate)
+  wanted = applyWantedHeatForAction(wanted, {
+    kind: 'sink-or-board-vessel',
+    shipClass: 'man-o-war',
+    isPirateHunter: false,
+  });
+  wanted = applyWantedHeatForAction(wanted, {
+    kind: 'sink-or-board-vessel',
+    shipClass: 'frigate',
+    isPirateHunter: false,
+  });
+  assert.ok(wanted.tier >= 3);
+
+  const t3Convoy = spawnPirateHuntersForWantedTier(wanted.tier, { x: 0, z: 0 }, []);
+  assert.equal(t3Convoy.length, 2);
+  assert.equal(t3Convoy[0].shipClass, 'man-o-war');
+  assert.equal(t3Convoy[1].shipClass, 'frigate');
+
+  // STRICT BLACK FLAG RULE: defeating or settling a Pirate Hunter NEVER lowers Wanted Level
+  const afterHunterSink = applyWantedHeatForAction(wanted, {
+    kind: 'sink-or-board-vessel',
+    shipClass: 'man-o-war',
+    isPirateHunter: true,
+  });
+  assert.equal(afterHunterSink.tier, wanted.tier);
+
+  const afterHunterSettlement = applyWantedHeatForAction(wanted, {
+    kind: 'settlement-lower-wanted',
+    targetWasPirateHunter: true,
+  });
+  assert.equal(afterHunterSettlement.tier, wanted.tier);
+
+  // Non-hunter Post-Boarding Lower Wanted choice DOES drop tier by 1
+  const afterStandardSettlement = applyWantedHeatForAction(wanted, {
+    kind: 'settlement-lower-wanted',
+    targetWasPirateHunter: false,
+  });
+  assert.equal(afterStandardSettlement.tier, wanted.tier - 1);
+
+  // Harbourmaster Bribe clears Wanted Level to 0
+  assert.ok(getHarbourmasterBribeCost(afterStandardSettlement.tier) > 0);
+  const afterBribe = applyWantedHeatForAction(afterStandardSettlement, {
+    kind: 'harbourmaster-bribe',
+  });
+  assert.equal(afterBribe.tier, 0);
+  assert.equal(afterBribe.heatProgress, 0);
+});
+
+test('Store Integration: Post-Boarding Settlement resolves fleet capture, repair, and Harbourmaster bribe cleanly', () => {
+  useGameStore.getState().resetNewVoyage();
+  const s0 = useGameStore.getState();
+  const frigate = createOpenSeaEnemyVessel({ shipClass: 'frigate', x: 25, z: 0 });
+  const settlement = buildPostBoardingSettlement(frigate);
+
+  useGameStore.setState({
+    gold: 1000,
+    openSeaNaval: {
+      ...s0.openSeaNaval,
+      wanted: { tier: 2, heatProgress: 220, hunterSpawnTimer: 10 },
+      pendingSettlement: settlement,
+    },
+  });
+
+  // Send captured Frigate to Fleet
+  useGameStore.getState().resolvePostBoardingSettlement('fleet');
+  const s1 = useGameStore.getState();
+  assert.equal(s1.openSeaNaval.pendingSettlement, null);
+  assert.equal(s1.openSeaNaval.fleet.length, 1);
+  assert.equal(s1.openSeaNaval.fleet[0].shipClass, 'frigate');
+  assert.ok(s1.gold > 1000, 'Gold should include frigate plunder + Captain Lockbox bonus');
+
+  // Pay Harbourmaster Bribe to wipe Wanted Tier 2 -> 0
+  const bribeResult = useGameStore.getState().bribeHarbourmasterToClearWanted();
+  assert.equal(bribeResult, true);
+  assert.equal(useGameStore.getState().openSeaNaval.wanted.tier, 0);
+});

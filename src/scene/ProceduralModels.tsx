@@ -391,8 +391,10 @@ export function StylizedShipMesh({
  */
 export function ShipDeckBoardingArenaMesh({
   enemyFaction = 'navy',
+  barrageDamageRatio = 0.25,
 }: {
   enemyFaction?: 'navy' | 'rival';
+  barrageDamageRatio?: number;
 }) {
   const woodBump = useMemo(() => getWoodBumpTexture(), []);
   const pirateSail = useMemo(() => getPirateSailTexture(), []);
@@ -402,6 +404,7 @@ export function ShipDeckBoardingArenaMesh({
   );
   const enemyHull = enemyFaction === 'rival' ? '#59211e' : '#cfd9e5';
   const enemyTrim = enemyFaction === 'rival' ? '#c84236' : '#1e4f8a';
+  const scorchCount = barrageDamageRatio >= 0.4 ? 3 : barrageDamageRatio >= 0.12 ? 2 : 0;
 
   return (
     <group>
@@ -417,14 +420,14 @@ export function ShipDeckBoardingArenaMesh({
           <boxGeometry args={[12.4, 0.16, 4.9]} />
           <meshStandardMaterial color="#b3824d" bumpMap={woodBump} bumpScale={0.05} roughness={0.84} />
         </mesh>
-        {/* Tapered Prow & Stern extensions */}
+        {/* Tapered Prow & Walkable Raised Stern (top at y = 2.25) */}
         <mesh position={[7.2, 0.66, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
           <boxGeometry args={[3.2, 1.32, 3.2]} />
           <meshStandardMaterial color="#613a1f" bumpMap={woodBump} bumpScale={0.05} roughness={0.8} />
         </mesh>
-        <mesh position={[-6.8, 1.65, 0]} castShadow receiveShadow>
-          <boxGeometry args={[2.2, 1.8, 4.9]} />
-          <meshStandardMaterial color="#523018" roughness={0.78} />
+        <mesh position={[-6.0, 1.85, 0]} castShadow receiveShadow>
+          <boxGeometry args={[2.2, 0.8, 4.9]} />
+          <meshStandardMaterial color="#8f6338" bumpMap={woodBump} bumpScale={0.04} roughness={0.82} />
         </mesh>
         {/* Outer gunwale rail + brass trim */}
         <mesh position={[0, 1.82, 2.45]} castShadow>
@@ -446,10 +449,16 @@ export function ShipDeckBoardingArenaMesh({
         </mesh>
         {/* Broadside cannons along rail */}
         {[-3.2, 0, 3.2].map((cx) => (
-          <mesh key={cx} position={[cx, 1.78, -2.0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-            <cylinderGeometry args={[0.18, 0.22, 1.15, 10]} />
-            <meshStandardMaterial color="#c79238" roughness={0.28} metalness={0.85} />
-          </mesh>
+          <group key={cx} position={[cx, 1.62, -2.0]}>
+            <mesh position={[0, 0, 0]} castShadow>
+              <boxGeometry args={[0.72, 0.34, 0.86]} />
+              <meshStandardMaterial color="#5c3920" roughness={0.82} />
+            </mesh>
+            <mesh position={[0, 0.22, -0.14]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <cylinderGeometry args={[0.16, 0.21, 1.15, 10]} />
+              <meshStandardMaterial color="#c79238" roughness={0.28} metalness={0.85} />
+            </mesh>
+          </group>
         ))}
       </group>
 
@@ -457,48 +466,128 @@ export function ShipDeckBoardingArenaMesh({
       <group position={[0, 0, -4.4]}>
         {/* Lower warship hull */}
         <mesh position={[0, 0.55, 0]} castShadow receiveShadow>
-          <boxGeometry args={[14.2, 1.72, 5.8]} />
+          <boxGeometry args={[14.6, 1.72, 5.8]} />
           <meshStandardMaterial color={enemyHull} bumpMap={woodBump} bumpScale={0.05} roughness={0.76} />
         </mesh>
         {/* Walkable main deck (top at y = 1.45) */}
         <mesh position={[0, 1.38, 0]} receiveShadow>
-          <boxGeometry args={[13.8, 0.16, 5.4]} />
+          <boxGeometry args={[14.0, 0.16, 5.4]} />
           <meshStandardMaterial color="#9c754d" bumpMap={woodBump} bumpScale={0.05} roughness={0.84} />
         </mesh>
-        {/* Warship prow & raised quarterdeck */}
+        {/* Warship prow */}
         <mesh position={[-7.8, 0.68, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
           <boxGeometry args={[3.5, 1.38, 3.5]} />
           <meshStandardMaterial color={enemyHull} roughness={0.78} />
         </mesh>
-        <mesh position={[7.4, 1.78, 0]} castShadow receiveShadow>
-          <boxGeometry args={[2.6, 2.0, 5.4]} />
+
+        {/* Walkable Raised Enemy Quarterdeck (x in [+4.9, +7.8], top flush at y = 2.45 for High Ground +2!) */}
+        <mesh position={[6.35, 1.95, 0]} castShadow receiveShadow>
+          <boxGeometry args={[2.9, 1.0, 5.4]} />
           <meshStandardMaterial color={enemyTrim} roughness={0.72} />
         </mesh>
+        <mesh position={[6.35, 2.43, 0]} receiveShadow>
+          <boxGeometry args={[2.82, 0.08, 5.26]} />
+          <meshStandardMaterial color="#a88054" bumpMap={woodBump} bumpScale={0.04} roughness={0.84} />
+        </mesh>
+        {/* Quarterdeck Wooden Ascent Steps */}
+        <mesh position={[4.68, 1.65, 0]} castShadow receiveShadow>
+          <boxGeometry args={[0.55, 0.34, 2.2]} />
+          <meshStandardMaterial color="#8c643c" roughness={0.85} />
+        </mesh>
+        <mesh position={[4.95, 1.98, 0]} castShadow receiveShadow>
+          <boxGeometry args={[0.45, 0.34, 2.2]} />
+          <meshStandardMaterial color="#8c643c" roughness={0.85} />
+        </mesh>
+        {/* Ornate Enemy Ship Helm Wheel on Quarterdeck */}
+        <group position={[7.0, 3.05, 0]}>
+          <mesh position={[0, -0.32, 0]} castShadow>
+            <boxGeometry args={[0.32, 0.64, 0.36]} />
+            <meshStandardMaterial color="#4e3018" roughness={0.8} />
+          </mesh>
+          <mesh position={[-0.22, 0.12, 0]} rotation={[0, Math.PI / 2, 0]} castShadow>
+            <torusGeometry args={[0.44, 0.06, 8, 16]} />
+            <meshStandardMaterial color="#d4a24c" roughness={0.35} metalness={0.72} />
+          </mesh>
+        </group>
+        {/* Stern Brass Lantern & Faction Banner */}
+        <group position={[7.5, 2.45, -2.1]}>
+          <mesh position={[0, 1.15, 0]} castShadow>
+            <cylinderGeometry args={[0.05, 0.07, 2.3, 8]} />
+            <meshStandardMaterial color="#3c4654" roughness={0.4} metalness={0.8} />
+          </mesh>
+          <mesh position={[0, 2.32, 0]}>
+            <boxGeometry args={[0.28, 0.36, 0.28]} />
+            <meshStandardMaterial
+              color="#ffd670"
+              emissive="#ff9f2e"
+              emissiveIntensity={1.1}
+              roughness={0.25}
+            />
+          </mesh>
+        </group>
+
         {/* Outer armored gunwale rail */}
         <mesh position={[0, 1.88, -2.75]} castShadow>
-          <boxGeometry args={[14.0, 0.82, 0.32]} />
+          <boxGeometry args={[14.4, 0.82, 0.32]} />
           <meshStandardMaterial color={enemyHull} roughness={0.7} />
         </mesh>
         <mesh position={[0, 2.32, -2.75]}>
-          <boxGeometry args={[14.1, 0.14, 0.36]} />
+          <boxGeometry args={[14.5, 0.14, 0.36]} />
           <meshStandardMaterial color={enemyTrim} roughness={0.35} metalness={0.62} />
         </mesh>
         {/* Warship Main Mast & Emblem Sail */}
-        <mesh position={[4.8, 5.8, -2.1]} castShadow>
+        <mesh position={[4.5, 5.8, -2.1]} castShadow>
           <cylinderGeometry args={[0.2, 0.3, 9.0, 10]} />
           <meshStandardMaterial color="#4e3119" roughness={0.82} />
         </mesh>
-        <mesh position={[4.8, 6.7, -1.7]} castShadow>
+        <mesh position={[4.5, 6.7, -1.7]} castShadow>
           <boxGeometry args={[5.0, 3.6, 0.16]} />
           <meshStandardMaterial map={enemySail} roughness={0.84} />
         </mesh>
         {/* Enemy Deck Cannons */}
-        {[-3.6, 0, 3.6].map((cx) => (
-          <mesh key={cx} position={[cx, 1.78, 2.2]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-            <cylinderGeometry args={[0.2, 0.24, 1.25, 10]} />
-            <meshStandardMaterial color="#2a3038" roughness={0.32} metalness={0.86} />
-          </mesh>
+        {[-3.6, 0, 3.2].map((cx) => (
+          <group key={cx} position={[cx, 1.62, 2.2]}>
+            <mesh castShadow>
+              <boxGeometry args={[0.74, 0.34, 0.86]} />
+              <meshStandardMaterial color="#3b434d" roughness={0.78} />
+            </mesh>
+            <mesh position={[0, 0.22, 0.14]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <cylinderGeometry args={[0.18, 0.23, 1.25, 10]} />
+              <meshStandardMaterial color="#2a3038" roughness={0.32} metalness={0.86} />
+            </mesh>
+          </group>
         ))}
+
+        {/* Cannon Barrage Battle Scars (charred impact craters & smoldering embers on enemy deck) */}
+        {[
+          { x: -4.2, z: -0.4, r: 0.95 },
+          { x: 0.6, z: -1.1, r: 1.1 },
+          { x: -1.4, z: 1.1, r: 0.85 },
+        ]
+          .slice(0, scorchCount)
+          .map((scar, idx) => (
+            <group key={idx} position={[scar.x, 1.48, scar.z]}>
+              <mesh rotation={[-Math.PI / 2, 0, 0]}>
+                <circleGeometry args={[scar.r, 14]} />
+                <meshStandardMaterial
+                  color="#261c17"
+                  roughness={0.95}
+                  polygonOffset
+                  polygonOffsetFactor={-1}
+                  polygonOffsetUnits={-1}
+                />
+              </mesh>
+              <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]}>
+                <circleGeometry args={[scar.r * 0.42, 12]} />
+                <meshStandardMaterial
+                  color="#ff7a33"
+                  emissive="#ff5514"
+                  emissiveIntensity={1.25}
+                  roughness={0.6}
+                />
+              </mesh>
+            </group>
+          ))}
       </group>
 
       {/* ===== TWIN TIMBER BOARDING GANGPLANKS & GRAPPLING CHAINS (z = 0) ===== */}
@@ -508,6 +597,13 @@ export function ShipDeckBoardingArenaMesh({
             <boxGeometry args={[2.2, 0.18, 4.4]} />
             <meshStandardMaterial color="#8f5f32" bumpMap={woodBump} bumpScale={0.05} roughness={0.86} />
           </mesh>
+          {/* Side rope railings */}
+          {[-1.02, 1.02].map((rx) => (
+            <mesh key={rx} position={[rx, 0.24, 0]}>
+              <boxGeometry args={[0.08, 0.08, 4.35]} />
+              <meshStandardMaterial color="#c8a870" roughness={0.9} />
+            </mesh>
+          ))}
           {/* Iron grapple cleats at both ends */}
           <mesh position={[-0.9, 0.16, -1.8]}>
             <boxGeometry args={[0.26, 0.18, 0.42]} />
@@ -516,6 +612,20 @@ export function ShipDeckBoardingArenaMesh({
           <mesh position={[0.9, 0.16, 1.8]}>
             <boxGeometry args={[0.26, 0.18, 0.42]} />
             <meshStandardMaterial color="#3b444f" roughness={0.35} metalness={0.85} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* ===== TAUT GRAPPLING LINES & HOOKS LASHING BOTH HULLS TOGETHER ===== */}
+      {[-5.2, 0, 5.2].map((gx) => (
+        <group key={gx} position={[gx, 1.92, 0]}>
+          <mesh rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.045, 0.045, 4.5, 6]} />
+            <meshStandardMaterial color="#c2a36b" roughness={0.88} />
+          </mesh>
+          <mesh position={[0, 0.02, -2.15]}>
+            <boxGeometry args={[0.32, 0.14, 0.28]} />
+            <meshStandardMaterial color="#424d5c" roughness={0.3} metalness={0.88} />
           </mesh>
         </group>
       ))}

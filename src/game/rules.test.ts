@@ -12,8 +12,10 @@ import {
 import {
   applyGeminiAgentUpdate,
   computeBreakoffDesire,
+  createCrewAiFeedEntry,
   createInitialCrewAutonomyMap,
   evaluateAutonomousBreakoff,
+  filterCrewAiFeed,
   issueCaptainOrder,
   stepAutonomousCrewMissions,
 } from './crewAutonomy';
@@ -21,6 +23,7 @@ import {
   applyBoardingDefeatToNaval,
   applyBoardingVictoryToNaval,
   canBoardEnemyShip,
+  computeBoardingCarryover,
   computePlayerNavalStats,
   createNavalBattleState,
   firePlayerBroadside,
@@ -29,6 +32,7 @@ import {
 } from './navalEngine';
 import {
   advanceCombatTurn,
+  clampPointToShipDeck,
   createCombatState,
   executeCombatAction,
   getActiveCombatant,
@@ -36,6 +40,7 @@ import {
   moveCombatant,
   rollDiceExpression,
   runEnemyTurnAI,
+  triggerShipDeckHazard,
 } from './combatEngine';
 import { useGameStore } from './store';
 import { simWorld } from './simState';
@@ -1403,6 +1408,203 @@ test('Gemini Crew Agent greed, loyalty tension, and personal side-quest scores p
   assert.equal(applied.nextAutonomy.lastAiEvaluation?.splitTriggerCategory, 'greed');
   assert.ok(applied.nextAutonomy.lastAiEvaluation?.reasoning.includes('gold temptation'));
 });
+
+test('Live Crew AI Feed records break-offs, loot heists, filters cleanly, and manages unread badges', () => {
+  const heistEntry = createCrewAiFeedEntry({
+    crewId: 'kaelen-voss',
+    crewName: 'Kaelen Voss',
+    category: 'loot-theft',
+    source: 'gemini-ai',
+    headline: 'Kaelen slipped away for a heist',
+    detail: 'Skimmed the Customs Vault lockbox.',
+    zoneName: 'Autumn Customs',
+    stealthDelta: -18,
+    goldDelta: 65,
+    timestamp: '10:01 AM',
+  });
+  const questEntry = createCrewAiFeedEntry({
+    crewId: 'mira-solis',
+    crewName: 'Mira Solis',
+    category: 'personal-quest',
+    source: 'autonomy',
+    headline: 'Mira broke off on a personal quest',
+    detail: 'Pursued the Stolen Chart Ledger lead.',
+    zoneName: 'Spring Harbor',
+    stealthDelta: -8,
+    timestamp: '10:02 AM',
+  });
+  const scanEntry = createCrewAiFeedEntry({
+    crewId: 'mira-solis',
+    crewName: 'Mira Solis',
+    category: 'ai-scan',
+    source: 'gemini-ai',
+    headline: 'AI Scan: Mira holds formation',
+    detail: 'Loyalty steady for now.',
+    timestamp: '10:03 AM',
+  });
+
+  const sampleFeed = [scanEntry, questEntry, heistEntry];
+  assert.equal(filterCrewAiFeed(sampleFeed, 'all').length, 3);
+  assert.equal(filterCrewAiFeed(sampleFeed, 'breakoffs').length, 2);
+  assert.equal(filterCrewAiFeed(sampleFeed, 'loot-theft').length, 1);
+  assert.equal(filterCrewAiFeed(sampleFeed, 'personal-quest').length, 1);
+  assert.equal(filterCrewAiFeed(sampleFeed, 'ai-scan').length, 1);
+
+  // Store-level live feed + unread badge lifecycle
+  useGameStore.getState().resetNewVoyage();
+  useGameStore.getState().setActivePanel(null);
+  useGameStore.getState().pushCrewAiFeedEntry({
+    crewId: 'kaelen-voss',
+    crewName: 'Kaelen Voss',
+    category: 'loot-theft',
+    source: 'autonomy',
+    headline: 'Kaelen lifted Navy payroll chest',
+    detail: 'Stealth cover took a hit during the grab.',
+    zoneName: 'Autumn Customs',
+    stealthDelta: -14,
+    goldDelta: 45,
+  });
+  useGameStore.getState().pushCrewAiFeedEntry({
+    crewId: 'mira-solis',
+    crewName: 'Mira Solis',
+    category: 'personal-quest',
+    source: 'captain',
+    headline: 'Mira dispatched on personal lead',
+    detail: 'Investigating lighthouse ruins.',
+    zoneName: 'Spring Harbor',
+  });
+
+  let st = useGameStore.getState();
+  assert.equal(st.crewAiFeed.length, 2);
+  assert.equal(st.unreadCrewAiCount, 2, 'Unread AI counter increments when crew/log drawer is closed');
+  assert.equal(st.crewAiFeed[0].category, 'personal-quest');
+  assert.equal(st.crewAiFeed[1].stealthDelta, -14);
+
+  // Opening centralized logbook clears unread badge
+  st.setActivePanel('log');
+  st = useGameStore.getState();
+  assert.equal(st.unreadCrewAiCount, 0, 'Opening logbook clears unread AI counter');
+});
+
+test('Centralized pushToast caps floating HUD toasts to 2 while preserving categorized activityLog history', () => {
+  useGameStore.getState().resetNewVoyage();
+  useGameStore.getState().clearActivityLog();
+  const st = useGameStore.getState();
+  st.pushToast('First naval broadside hit enemy flagship!', 'teal');
+  st.pushToast('Crew AI: Kaelen slipped away for loot', 'gold');
+  st.pushToast('Escape pursuit countdown accelerated!', 'crimson');
+  st.pushToast('Docked safely at Windward Cay.', 'navy');
+
+  let updated = useGameStore.getState();
+  assert.equal(updated.toasts.length, 2, 'Floating HUD toasts must be capped at 2 to prevent screen clutter');
+  assert.equal(updated.activityLog.length, 4, 'Centralized activityLog must retain all notifications');
+  assert.equal(updated.activityLog[0].category, 'voyage');
+  assert.equal(updated.activityLog[1].category, 'escape');
+  assert.equal(updated.activityLog[2].category, 'crew-ai');
+  assert.equal(updated.activityLog[3].category, 'naval');
+
+  updated.clearActivityLog();
+  updated = useGameStore.getState();
+  assert.equal(updated.activityLog.length, 0);
+});
+
+test('Cannon barrage gates boarding, carries softened enemy HP/initiative/burn onto enemy deck, and clamps quarterdeck elevation', () => {
+  const db = createSeedDatabase();
+  const windward = db.islands.find((i) => i.id === 'windward-cay')!;
+  let naval = createNavalBattleState({
+    island: windward,
+    bounty: 2_000_000,
+    ship: { hull: 130, maxHull: 130, speed: 17, cannonPower: 20, upgrades: ['upg-grappling-ram'] },
+    crewBonuses: { speedBonus: 1, hullBonus: 15, cannonBonus: 3, healBonus: 8, yieldBonus: 0, moraleBonus: 0 },
+    seaOrigin: { x: -110, z: 70 },
+    forcedFleetSize: 2,
+  });
+
+  const targetId = naval.selectedEnemyShipId!;
+  // Before any cannon barrage, boarding is blocked
+  const preBarrage = canBoardEnemyShip(naval, targetId);
+  assert.equal(preBarrage.allowed, false, 'Must land a cannon barrage before boarding an intact warship');
+  assert.equal(preBarrage.barrageReady, false);
+
+  // Land a broadside + chain-shot barrage
+  naval = firePlayerBroadside(naval, 'cannonball', () => 0.5);
+  naval = firePlayerBroadside(naval, 'chain-shot', () => 0.5);
+  const softenedShip = naval.enemyShips.find((s) => s.id === targetId)!;
+  assert.equal(softenedShip.barrageHits, 2);
+
+  const postBarrage = canBoardEnemyShip(naval, targetId);
+  assert.equal(postBarrage.barrageReady, true);
+  assert.equal(postBarrage.allowed, true);
+
+  const carryover = computeBoardingCarryover(softenedShip, naval.playerShip.boardingStrengthBonus);
+  assert.ok(carryover.enemyHpPenaltyPct >= 10, 'Successful cannon barrage softens enemy deck defenders');
+  assert.ok(carryover.partyInitiativeBonus >= 2, 'Cannon barrage grants boarding surprise initiative');
+  assert.equal(carryover.inflictOpeningBurn, true, '2+ barrage hits ignite opening deck fire');
+
+  // Verify deck bounds & quarterdeck High Ground elevation
+  const center = { x: -110, y: 1.45, z: 70 };
+  const mainDeck = clampPointToShipDeck(center.x, center.z - 4.2, center);
+  assert.equal(mainDeck.y, 1.45);
+  assert.equal(mainDeck.zone, 'enemy-main-deck');
+
+  const quarterdeck = clampPointToShipDeck(center.x + 6.2, center.z - 4.4, center);
+  assert.equal(quarterdeck.y, 2.45, 'Enemy raised quarterdeck elevates combatants by +1.0m for High Ground +2');
+  assert.equal(quarterdeck.zone, 'enemy-quarterdeck');
+
+  const gangplank = clampPointToShipDeck(center.x - 15, center.z + 0.2, center);
+  assert.equal(gangplank.zone, 'gangplank');
+  assert.ok(Math.abs(gangplank.x - (center.x - 2.8)) <= 1.0, 'Gangplank clamping keeps fighters on wooden planks');
+});
+
+test('Ship-Deck Boarding skirmish detonates Powder Keg / Swivel Shot hazards and supports tactical Retreat to Dawnbreaker', () => {
+  useGameStore.getState().resetNewVoyage();
+  useGameStore.getState().startNavalBattle({ islandId: 'windward-cay', forcedFleetSize: 2 });
+
+  // Land a cannon barrage then board the enemy ship
+  useGameStore.getState().fireNavalBroadside('cannonball');
+  useGameStore.getState().boardEnemyShip();
+
+  let st = useGameStore.getState();
+  assert.equal(st.phase, 'combat');
+  assert.equal(st.combat?.arenaKind, 'ship-deck');
+  assert.ok((st.combat?.boardingMeta?.enemyHpPenaltyPct ?? 0) > 0, 'Store wires cannon barrage HP softening');
+  assert.equal(st.combat?.boardingMeta?.deckHazards.length, 2);
+
+  // Verify at least one enemy starts softened below maxHp
+  const enemiesBefore = st.combat!.combatants.filter((c) => c.team === 'enemy');
+  assert.ok(enemiesBefore.some((e) => e.hp < e.maxHp), 'Enemy defenders start softened from prior cannon barrage');
+
+  // Ensure it is a party turn and detonate the Powder Keg hazard
+  const partyIdx = st.combat!.combatants.findIndex((c) => c.team === 'party');
+  useGameStore.setState((prev) => ({
+    combat: prev.combat ? { ...prev.combat, turnIndex: partyIdx } : null,
+  }));
+  const enemyTotalHpBefore = useGameStore
+    .getState()
+    .combat!.combatants.filter((c) => c.team === 'enemy')
+    .reduce((sum, e) => sum + e.hp, 0);
+
+  useGameStore.getState().combatTriggerDeckHazard('hazard-powder-keg');
+  st = useGameStore.getState();
+  const enemyTotalHpAfter = st.combat!.combatants
+    .filter((c) => c.team === 'enemy')
+    .reduce((sum, e) => sum + e.hp, 0);
+  assert.ok(enemyTotalHpAfter < enemyTotalHpBefore, 'Detonating Enemy Powder Keg damages enemy defenders');
+  assert.equal(
+    st.combat!.boardingMeta!.deckHazards.find((h) => h.id === 'hazard-powder-keg')?.used,
+    true,
+  );
+
+  // Verify tactical retreat cleanly returns to Naval Battle with hull scrape
+  const hullBeforeRetreat = st.navalBattle!.playerShip.hull;
+  useGameStore.getState().retreatFromBoarding();
+  st = useGameStore.getState();
+  assert.equal(st.phase, 'naval');
+  assert.equal(st.combat, null);
+  assert.equal(st.navalBattle!.playerShip.hull, Math.max(0, hullBeforeRetreat - 22));
+});
+
+
 
 
 

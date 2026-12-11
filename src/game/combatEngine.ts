@@ -69,6 +69,40 @@ export interface DiceRollEntry {
   detail: string;
 }
 
+export interface ShipDeckHazard {
+  id: string;
+  kind: 'powder-keg' | 'swivel-gun';
+  label: string;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  damageDice: string;
+  statusEffect?: StatusEffectId;
+  used: boolean;
+}
+
+export interface BoardingDeckMeta {
+  enemyShipName: string;
+  enemyShipClass: string;
+  enemyFaction: 'navy' | 'rival' | 'hunter' | 'legendary';
+  barrageHits: number;
+  barrageDamageRatio: number;
+  enemyHpPenaltyPct: number;
+  partyInitiativeBonus: number;
+  inflictOpeningBurn: boolean;
+  deckHazards: ShipDeckHazard[];
+  remainingFleetShips: number;
+  // Black Flag Boarding Routine enhancements
+  openSeaVesselId?: string;
+  isPirateHunter?: boolean;
+  preBoardingSwivelShots?: number;
+  enemyMorale?: number;
+  maxEnemyMorale?: number;
+  flagCutRequired?: boolean;
+  flagCutDone?: boolean;
+}
+
 export interface CombatState {
   encounterId: string;
   encounterName: string;
@@ -76,6 +110,7 @@ export interface CombatState {
   arenaKind?: 'island' | 'ship-deck';
   boardingShipName?: string;
   boardingEnemyShipId?: string;
+  boardingMeta?: BoardingDeckMeta;
   arenaCenter: { x: number; y: number; z: number };
   round: number;
   turnIndex: number;
@@ -157,6 +192,64 @@ export function getHeightAdvantage(attacker: Combatant, defender: Combatant): {
   return { attackBonus: 0, damageBonus: 0, hasAdvantage: false };
 }
 
+export type ShipDeckZone =
+  | 'dawnbreaker'
+  | 'gangplank'
+  | 'enemy-main-deck'
+  | 'enemy-quarterdeck';
+
+/**
+ * Clamps any world (x, z) point onto the valid walkable planks of the twin grappled warships
+ * (Dawnbreaker south deck, twin timber gangplanks, enemy warship north main deck, or raised
+ * enemy quarterdeck at y = 2.45 for genuine High Ground +2 tactical advantage).
+ */
+export function clampPointToShipDeck(
+  wx: number,
+  wz: number,
+  center: { x: number; y: number; z: number },
+): { x: number; y: number; z: number; zone: ShipDeckZone } {
+  const lx = wx - center.x;
+  const lz = wz - center.z;
+  const mainDeckY = center.y;
+
+  // North ship: Enemy Warship deck (z in [-6.8, -2.0], x in [-6.5, +7.6])
+  if (lz <= -1.9) {
+    const cx = Math.max(-6.4, Math.min(7.5, lx));
+    const cz = Math.max(-6.7, Math.min(-2.1, lz));
+    const onQuarterdeck = cx >= 4.9;
+    return {
+      x: center.x + cx,
+      y: onQuarterdeck ? mainDeckY + 1.0 : mainDeckY,
+      z: center.z + cz,
+      zone: onQuarterdeck ? 'enemy-quarterdeck' : 'enemy-main-deck',
+    };
+  }
+
+  // South ship: Dawnbreaker deck (z in [+2.0, +6.6], x in [-6.2, +5.8])
+  if (lz >= 1.9) {
+    const cx = Math.max(-6.1, Math.min(5.7, lx));
+    const cz = Math.max(2.1, Math.min(6.4, lz));
+    const onStern = cx <= -5.2;
+    return {
+      x: center.x + cx,
+      y: onStern ? mainDeckY + 0.8 : mainDeckY,
+      z: center.z + cz,
+      zone: 'dawnbreaker',
+    };
+  }
+
+  // Middle gap: Twin timber boarding gangplanks centered at x = -2.8 and x = +2.8 (width 2.2)
+  const plankCenterX = lx < 0 ? -2.8 : 2.8;
+  const cx = Math.max(plankCenterX - 0.95, Math.min(plankCenterX + 0.95, lx));
+  const cz = Math.max(-2.1, Math.min(2.1, lz));
+  return {
+    x: center.x + cx,
+    y: mainDeckY,
+    z: center.z + cz,
+    zone: 'gangplank',
+  };
+}
+
 export function createCombatState(params: {
   encounter: EncounterData;
   party: CrewMemberData[];
@@ -169,6 +262,7 @@ export function createCombatState(params: {
   boardingShipName?: string;
   boardingEnemyShipId?: string;
   partyStrengthBonus?: number;
+  boardingMeta?: Omit<BoardingDeckMeta, 'deckHazards'>;
   rng?: RngFn;
 }): CombatState {
   const rng = params.rng ?? Math.random;
@@ -176,16 +270,62 @@ export function createCombatState(params: {
   const feed: DiceRollEntry[] = [];
   const isShipDeck = params.arenaKind === 'ship-deck';
   const partyStrBonus = params.partyStrengthBonus ?? 0;
+  const partyInitBonus = isShipDeck ? (params.boardingMeta?.partyInitiativeBonus ?? 0) : 0;
+  const enemyHpPenaltyPct = isShipDeck ? (params.boardingMeta?.enemyHpPenaltyPct ?? 0) : 0;
+  const inflictOpeningBurn = isShipDeck ? Boolean(params.boardingMeta?.inflictOpeningBurn) : false;
+
+  const deckHazards: ShipDeckHazard[] = isShipDeck
+    ? [
+        {
+          id: 'hazard-powder-keg',
+          kind: 'powder-keg',
+          label: 'Ignite Enemy Powder Keg',
+          x: params.arenaCenter.x - 2.4,
+          y: params.arenaCenter.y,
+          z: params.arenaCenter.z - 4.2,
+          radius: 4.9,
+          damageDice: '2d8+4',
+          statusEffect: 'burning',
+          used: false,
+        },
+        {
+          id: 'hazard-swivel-gun',
+          kind: 'swivel-gun',
+          label: 'Fire Rail Swivel Grapeshot',
+          x: params.arenaCenter.x + 2.8,
+          y: params.arenaCenter.y,
+          z: params.arenaCenter.z + 2.2,
+          radius: 9.2,
+          damageDice: '2d6+3',
+          statusEffect: 'bleeding',
+          used: false,
+        },
+      ]
+    : [];
+
+  if (isShipDeck && params.boardingMeta && enemyHpPenaltyPct > 0) {
+    feed.push({
+      id: `roll-${rollSeq++}`,
+      timestamp: Date.now(),
+      actorName: 'Dawnbreaker',
+      label: 'Cannon Barrage Breach',
+      total: enemyHpPenaltyPct,
+      detail: `${params.boardingMeta.barrageHits} cannon barrage hit${params.boardingMeta.barrageHits === 1 ? '' : 's'} softened ${params.boardingMeta.enemyShipName}'s crew (-${enemyHpPenaltyPct}% HP, +${partyInitBonus} Party Init${inflictOpeningBurn ? ', deck ablaze!' : ''}).`,
+    });
+  }
 
   // Place party on south side of arena (or on Dawnbreaker's side of the lashed boarding deck)
   params.party.forEach((member, idx) => {
     const offsetX = (idx - (params.party.length - 1) / 2) * (isShipDeck ? 2.4 : 3.0);
-    const px = params.arenaCenter.x + offsetX;
-    const pz = params.arenaCenter.z + (isShipDeck ? 4.2 : 5.5);
-    const py = Math.max(0.4, params.getGroundHeight(px, pz));
+    const rawPx = params.arenaCenter.x + offsetX;
+    const rawPz = params.arenaCenter.z + (isShipDeck ? 3.8 : 5.5);
+    const deckPos = isShipDeck ? clampPointToShipDeck(rawPx, rawPz, params.arenaCenter) : null;
+    const px = deckPos ? deckPos.x : rawPx;
+    const pz = deckPos ? deckPos.z : rawPz;
+    const py = deckPos ? deckPos.y : Math.max(0.4, params.getGroundHeight(px, pz));
     const weapon = params.weaponsDb.find((w) => w.id === member.weaponId);
     const initRoll = rollD20(rng);
-    const initMod = statToModifier(member.stats.speed);
+    const initMod = statToModifier(member.stats.speed) + partyInitBonus;
     const initTotal = initRoll + initMod;
 
     const c: Combatant = {
@@ -228,20 +368,42 @@ export function createCombatState(params: {
       d20: initRoll,
       modifier: initMod,
       total: initTotal,
-      detail: `Rolled ${initRoll} ${initMod >= 0 ? '+' : ''}${initMod} = ${initTotal}`,
+      detail: `Rolled ${initRoll} ${initMod >= 0 ? '+' : ''}${initMod} = ${initTotal}${partyInitBonus > 0 ? ` (incl. +${partyInitBonus} Barrage Surprise)` : ''}`,
     });
   });
 
   // Place enemies on north side (or across the boarding planks on the enemy warship's deck)
+  let quarterdeckClaimed = false;
   params.encounter.enemyIds.forEach((enemyId, idx) => {
     const template = params.enemiesDb.find((e) => e.id === enemyId) ?? params.enemiesDb[0];
-    const offsetX = (idx - (params.encounter.enemyIds.length - 1) / 2) * (isShipDeck ? 2.6 : 3.5);
-    const ex = params.arenaCenter.x + offsetX;
-    const ez = params.arenaCenter.z - (isShipDeck ? 4.2 : template.archetype === 'ranged' ? 6.5 : 4.2);
-    const ey = Math.max(0.4, params.getGroundHeight(ex, ez) + (!isShipDeck && template.archetype === 'ranged' ? 1.0 : 0));
+    const placeOnQuarterdeck =
+      isShipDeck &&
+      !quarterdeckClaimed &&
+      (template.archetype === 'ranged' || template.archetype === 'commander') &&
+      params.encounter.enemyIds.length >= 2;
+    if (placeOnQuarterdeck) quarterdeckClaimed = true;
+
+    const offsetX = placeOnQuarterdeck
+      ? 5.7
+      : (idx - (params.encounter.enemyIds.length - 1) / 2) * (isShipDeck ? 2.5 : 3.5);
+    const rawEx = params.arenaCenter.x + offsetX;
+    const rawEz = params.arenaCenter.z - (isShipDeck ? (placeOnQuarterdeck ? 4.4 : 4.1) : template.archetype === 'ranged' ? 6.5 : 4.2);
+    const deckPos = isShipDeck ? clampPointToShipDeck(rawEx, rawEz, params.arenaCenter) : null;
+    const ex = deckPos ? deckPos.x : rawEx;
+    const ez = deckPos ? deckPos.z : rawEz;
+    const ey = deckPos
+      ? deckPos.y
+      : Math.max(0.4, params.getGroundHeight(ex, ez) + (template.archetype === 'ranged' ? 1.0 : 0));
+
     const initRoll = rollD20(rng);
     const initMod = statToModifier(template.stats.speed);
     const initTotal = initRoll + initMod;
+    const startHp =
+      enemyHpPenaltyPct > 0
+        ? Math.max(6, Math.round(template.stats.maxHp * (1 - enemyHpPenaltyPct / 100)))
+        : template.stats.maxHp;
+    const openingStatuses: Array<{ id: StatusEffectId; turnsLeft: number }> =
+      inflictOpeningBurn && idx === 0 ? [{ id: 'burning', turnsLeft: 2 }] : [];
 
     const e: Combatant = {
       id: `enemy-${template.id}-${idx}`,
@@ -249,7 +411,7 @@ export function createCombatState(params: {
       name: params.encounter.enemyIds.length > 2 ? `${template.name} #${idx + 1}` : template.name,
       team: 'enemy',
       archetype: template.archetype,
-      hp: template.stats.maxHp,
+      hp: startHp,
       maxHp: template.stats.maxHp,
       stamina: template.stats.maxStamina,
       maxStamina: template.stats.maxStamina,
@@ -268,7 +430,7 @@ export function createCombatState(params: {
       attackDice: template.attackDice,
       attackRange: template.attackRange,
       skills: [],
-      statuses: [],
+      statuses: openingStatuses,
       coatColor: template.coatColor,
       accentColor: template.accentColor,
       inCover: isPositionInCover({ x: ex, z: ez }, params.coverPoints),
@@ -286,7 +448,7 @@ export function createCombatState(params: {
       d20: initRoll,
       modifier: initMod,
       total: initTotal,
-      detail: `Rolled ${initRoll} ${initMod >= 0 ? '+' : ''}${initMod} = ${initTotal}`,
+      detail: `Rolled ${initRoll} ${initMod >= 0 ? '+' : ''}${initMod} = ${initTotal}${placeOnQuarterdeck ? ' (Enemy Quarterdeck)' : ''}`,
     });
   });
 
@@ -305,6 +467,23 @@ export function createCombatState(params: {
     arenaKind: params.arenaKind ?? 'island',
     boardingShipName: params.boardingShipName,
     boardingEnemyShipId: params.boardingEnemyShipId,
+    boardingMeta:
+      isShipDeck && params.boardingMeta
+        ? { ...params.boardingMeta, deckHazards }
+        : isShipDeck
+          ? {
+              enemyShipName: params.boardingShipName ?? params.encounter.name,
+              enemyShipClass: 'warship',
+              enemyFaction: 'navy',
+              barrageHits: 0,
+              barrageDamageRatio: 0,
+              enemyHpPenaltyPct: 0,
+              partyInitiativeBonus: 0,
+              inflictOpeningBurn: false,
+              deckHazards,
+              remainingFleetShips: 1,
+            }
+          : undefined,
     arenaCenter: params.arenaCenter,
     round: 1,
     turnIndex: 0,
@@ -374,9 +553,15 @@ export function moveCombatant(
   if (dist < 0.25) return state;
 
   const step = Math.min(dist, active.movementLeft);
-  const nx = active.position.x + (dx / dist) * step;
-  const nz = active.position.z + (dz / dist) * step;
-  const ny = Math.max(0.4, getGroundHeight(nx, nz));
+  const rawNx = active.position.x + (dx / dist) * step;
+  const rawNz = active.position.z + (dz / dist) * step;
+  const clampedDeck =
+    state.arenaKind === 'ship-deck'
+      ? clampPointToShipDeck(rawNx, rawNz, state.arenaCenter)
+      : null;
+  const nx = clampedDeck ? clampedDeck.x : rawNx;
+  const nz = clampedDeck ? clampedDeck.z : rawNz;
+  const ny = clampedDeck ? clampedDeck.y : Math.max(0.4, getGroundHeight(nx, nz));
 
   const newFeed = [...state.diceFeed];
   let updatedCombatants = state.combatants.map((c) => ({ ...c, statuses: [...c.statuses] }));
@@ -497,11 +682,19 @@ export function executeCombatAction(params: {
     const needed = dist - (range - 0.3);
     if (needed <= actor.movementLeft) {
       const ratio = needed / dist;
-      actor.position = {
-        ...actor.position,
-        x: actor.position.x + (target.position.x - actor.position.x) * ratio,
-        z: actor.position.z + (target.position.z - actor.position.z) * ratio,
-      };
+      const stepX = actor.position.x + (target.position.x - actor.position.x) * ratio;
+      const stepZ = actor.position.z + (target.position.z - actor.position.z) * ratio;
+      const deckPos =
+        state.arenaKind === 'ship-deck'
+          ? clampPointToShipDeck(stepX, stepZ, state.arenaCenter)
+          : null;
+      actor.position = deckPos
+        ? { x: deckPos.x, y: deckPos.y, z: deckPos.z }
+        : {
+            ...actor.position,
+            x: stepX,
+            z: stepZ,
+          };
       actor.movementLeft = Math.max(0, Number((actor.movementLeft - needed).toFixed(1)));
       actor.inCover = isPositionInCover(actor.position, state.coverPoints);
     } else {
@@ -651,6 +844,107 @@ export function executeCombatDash(state: CombatState): CombatState {
       },
     ].slice(-16),
   };
+}
+
+/**
+ * Ship-Deck Boarding Tactical Action:
+ * Detonates an enemy deck Powder Keg or sweeps the enemy warship with Rail Swivel Grapeshot.
+ * Consumes Bonus Action (or Action if Bonus was already spent) and blasts enemies in the hazard zone.
+ */
+export function triggerShipDeckHazard(params: {
+  state: CombatState;
+  encounter: EncounterData;
+  hazardId: string;
+  rng?: RngFn;
+}): CombatState {
+  const { state, encounter, hazardId } = params;
+  const rng = params.rng ?? Math.random;
+  if (state.outcome !== 'ongoing' || state.arenaKind !== 'ship-deck' || !state.boardingMeta) {
+    return state;
+  }
+
+  const hazard = state.boardingMeta.deckHazards.find((h) => h.id === hazardId && !h.used);
+  if (!hazard) return state;
+
+  const combatants = state.combatants.map((c) => ({ ...c, statuses: [...c.statuses] }));
+  const actor = combatants[state.turnIndex];
+  if (!actor || actor.team !== 'party' || actor.hp <= 0) return state;
+  if (!actor.bonusAvailable && !actor.actionAvailable) return state;
+
+  if (actor.bonusAvailable) actor.bonusAvailable = false;
+  else actor.actionAvailable = false;
+
+  const affected = combatants.filter(
+    (c) =>
+      c.team === 'enemy' &&
+      c.hp > 0 &&
+      Math.hypot(c.position.x - hazard.x, c.position.z - hazard.z) <= hazard.radius,
+  );
+  // If enemies stepped just outside radius, still catch the nearest living enemy on the deck so it never fizzles emptily
+  const targets =
+    affected.length > 0
+      ? affected
+      : combatants
+          .filter((c) => c.team === 'enemy' && c.hp > 0)
+          .sort(
+            (a, b) =>
+              Math.hypot(a.position.x - hazard.x, a.position.z - hazard.z) -
+              Math.hypot(b.position.x - hazard.x, b.position.z - hazard.z),
+          )
+          .slice(0, 1);
+
+  let totalDmg = 0;
+  const hitNames: string[] = [];
+  for (const t of targets) {
+    const roll = rollDiceExpression(hazard.damageDice, rng);
+    t.hp = Math.max(0, t.hp - roll.total);
+    totalDmg += roll.total;
+    hitNames.push(`${t.name} (-${roll.total})`);
+    if (hazard.statusEffect && t.hp > 0) {
+      t.statuses = t.statuses.filter((s) => s.id !== hazard.statusEffect);
+      t.statuses.push({ id: hazard.statusEffect, turnsLeft: 2 });
+    }
+  }
+
+  const nextHazards = state.boardingMeta.deckHazards.map((h) =>
+    h.id === hazardId ? { ...h, used: true } : h,
+  );
+
+  const feed = [
+    ...state.diceFeed,
+    {
+      id: `roll-${rollSeq++}`,
+      timestamp: Date.now(),
+      actorName: actor.name,
+      label: hazard.label,
+      total: totalDmg,
+      damage: totalDmg,
+      detail:
+        hitNames.length > 0
+          ? `Blasted ${hitNames.join(', ')}${hazard.statusEffect ? ` [+${hazard.statusEffect.toUpperCase()}]` : ''}!`
+          : 'Cleared enemy deck debris!',
+    },
+  ].slice(-16);
+
+  const nextSelectedTarget =
+    state.selectedTargetId &&
+    combatants.some((c) => c.id === state.selectedTargetId && c.hp > 0)
+      ? state.selectedTargetId
+      : combatants.find((c) => c.team === 'enemy' && c.hp > 0)?.id ?? null;
+
+  return evaluateOutcome(
+    {
+      ...state,
+      combatants,
+      selectedTargetId: nextSelectedTarget,
+      boardingMeta: {
+        ...state.boardingMeta,
+        deckHazards: nextHazards,
+      },
+      diceFeed: feed,
+    },
+    encounter,
+  );
 }
 
 /** Advance to the next living combatant, ticking status effects (burning/bleeding/stunned) */
@@ -840,4 +1134,111 @@ export function runEnemyTurnAI(params: {
     s = advanceCombatTurn(s, encounter);
   }
   return s;
+}
+
+/**
+ * Fires a Black Flag Pre-Boarding Swivel Gun shot before swinging across the gangplank.
+ * Softens a deck defender (or wounds the nearest defender) and reduces enemy crew morale.
+ */
+export function firePreBoardingSwivel(
+  state: CombatState,
+  targetId?: string | null,
+  rng: RngFn = Math.random,
+): CombatState {
+  if (state.outcome !== 'ongoing' || state.arenaKind !== 'ship-deck' || !state.boardingMeta) {
+    return state;
+  }
+  const shotsLeft = state.boardingMeta.preBoardingSwivelShots ?? 0;
+  if (shotsLeft <= 0) return state;
+
+  const enemies = state.combatants.filter((c) => c.team === 'enemy' && c.hp > 0);
+  if (enemies.length === 0) return state;
+
+  const target =
+    enemies.find((e) => e.id === (targetId ?? state.selectedTargetId)) ?? enemies[0];
+  const dmg = rollDiceExpression('1d8+5', rng).total;
+
+  const nextCombatants = state.combatants.map((c) =>
+    c.id === target.id ? { ...c, hp: Math.max(0, c.hp - dmg) } : c,
+  );
+  const nextMorale = Math.max(0, (state.boardingMeta.enemyMorale ?? 100) - 18);
+  const remainingEnemies = nextCombatants.filter((c) => c.team === 'enemy' && c.hp > 0);
+
+  const nextMeta: BoardingDeckMeta = {
+    ...state.boardingMeta,
+    preBoardingSwivelShots: shotsLeft - 1,
+    enemyMorale: nextMorale,
+  };
+
+  const flagReady = !nextMeta.flagCutRequired || Boolean(nextMeta.flagCutDone);
+  const won = remainingEnemies.length === 0 && flagReady;
+
+  return {
+    ...state,
+    combatants: nextCombatants,
+    boardingMeta: nextMeta,
+    outcome: won ? 'victory' : state.outcome,
+    diceFeed: [
+      ...state.diceFeed,
+      {
+        id: `roll-${rollSeq++}`,
+        timestamp: Date.now(),
+        actorName: 'Rail Swivel',
+        label: 'Pre-Boarding Swivel',
+        total: dmg,
+        damage: dmg,
+        detail: `Pre-boarding swivel struck ${target.name} for ${dmg} dmg! (${shotsLeft - 1} shots left · Morale ${nextMorale}%)`,
+      },
+    ].slice(-16),
+  };
+}
+
+/**
+ * Cuts down the enemy warship's masthead flag (capital ship boarding objective on Frigates,
+ * Man-o'-Wars, and Legendary Vessels), shattering enemy crew morale.
+ */
+export function cutEnemyMastFlag(state: CombatState): CombatState {
+  if (state.outcome !== 'ongoing' || state.arenaKind !== 'ship-deck' || !state.boardingMeta) {
+    return state;
+  }
+  if (!state.boardingMeta.flagCutRequired || state.boardingMeta.flagCutDone) {
+    return state;
+  }
+
+  const nextMorale = Math.max(0, (state.boardingMeta.enemyMorale ?? 100) - 45);
+  const nextMeta: BoardingDeckMeta = {
+    ...state.boardingMeta,
+    flagCutDone: true,
+    enemyMorale: nextMorale,
+  };
+
+  // Cutting the masthead flag shakes remaining defenders (removes guarded & deals morale shock)
+  const nextCombatants = state.combatants.map((c) =>
+    c.team === 'enemy' && c.hp > 0
+      ? {
+          ...c,
+          hp: Math.max(1, c.hp - 6),
+          statuses: c.statuses.filter((st) => st.id !== 'guarded'),
+        }
+      : c,
+  );
+  const remainingEnemies = nextCombatants.filter((c) => c.team === 'enemy' && c.hp > 0);
+
+  return {
+    ...state,
+    combatants: nextCombatants,
+    boardingMeta: nextMeta,
+    outcome: remainingEnemies.length === 0 ? 'victory' : state.outcome,
+    diceFeed: [
+      ...state.diceFeed,
+      {
+        id: `roll-${rollSeq++}`,
+        timestamp: Date.now(),
+        actorName: 'Boarding Party',
+        label: 'Cut Enemy Flag',
+        total: 45,
+        detail: `Severed ${state.boardingMeta.enemyShipName}'s masthead colors! Enemy morale plunged to ${nextMorale}%!`,
+      },
+    ].slice(-16),
+  };
 }

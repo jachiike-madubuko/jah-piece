@@ -3,6 +3,11 @@
  * Decoupled from React/Zustand so 60Hz kinematics never trigger React reconciliation.
  */
 
+import {
+  HydrodynamicsBody,
+  createInitialHydrodynamicsBody,
+} from './openSeaNavalEngine';
+
 export type MovementMode = 'walk' | 'run' | 'jump' | 'climb' | 'glide' | 'swim' | 'sail';
 
 export type CompanionBehavior = 'roam' | 'gather' | 'combat' | 'deck' | 'ko' | 'split_mission' | 'returning';
@@ -40,6 +45,7 @@ export interface SimWorldState {
   shipPitch: number;
   shipRoll: number;
   sailOpen: boolean;
+  shipHydro: HydrodynamicsBody;
 
   patrolPos: { x: number; y: number; z: number };
   patrolYaw: number;
@@ -95,6 +101,7 @@ export function createInitialSimState(): SimWorldState {
     shipPitch: 0,
     shipRoll: 0,
     sailOpen: false,
+    shipHydro: createInitialHydrodynamicsBody(8.2, 56.5, -0.35),
 
     // Navy Patrol Cutter cruising east-northeast sea lane between Windward Cay and Saltspire Outpost
     patrolPos: { x: 96, y: 0.25, z: -48 },

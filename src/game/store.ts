@@ -16,12 +16,16 @@ import {
   CombatCoverPoint,
   CombatState,
   advanceCombatTurn,
+  clampPointToShipDeck,
   createCombatState,
+  cutEnemyMastFlag,
   executeCombatAction,
   executeCombatDash,
+  firePreBoardingSwivel,
   getActiveCombatant,
   moveCombatant,
   runEnemyTurnAI,
+  triggerShipDeckHazard,
   useCombatFood,
 } from './combatEngine';
 import {
@@ -92,6 +96,8 @@ import {
 } from './escapeEngine';
 import {
   CREW_ORDER_LABELS,
+  CrewAiFeedCategory,
+  CrewAiFeedEntry,
   CrewAutonomyState,
   CrewOrderType,
   GeminiCrewEvaluationPayload,
@@ -100,6 +106,7 @@ import {
   applyGeminiAgentUpdate,
   clamp0100,
   computeBreakoffDesire,
+  createCrewAiFeedEntry,
   createInitialCrewAutonomyMap,
   evaluateAutonomousBreakoff,
   getStealthAlertLevel,
@@ -113,11 +120,34 @@ import {
   applyBoardingDefeatToNaval,
   applyBoardingVictoryToNaval,
   canBoardEnemyShip,
+  computeBoardingCarryover,
   createNavalBattleState,
   firePlayerBroadside,
   stepNavalBattleSim,
   usePlayerHullRepair,
 } from './navalEngine';
+import {
+  HARBOURMASTER_TECH_TREE,
+  SHIPWRECK_DIVE_SITES,
+  canPurchaseHarbourmasterUpgrade,
+  computeShipyardNavalProfile,
+} from './harbourmasterTechTree';
+import {
+  OpenSeaNavalState,
+  PostBoardingResolution,
+  SailGear,
+  WaveSeaRegime,
+  WeaponSector,
+  applyWantedHeatForAction,
+  buildPostBoardingSettlement,
+  createInitialOpenSeaNavalState,
+  createOpenSeaEnemyVessel,
+  firePlayerDirectionalWeapon,
+  getHarbourmasterBribeCost,
+  stepOpenSeaNavalSimulation,
+  stepSailGear,
+  validateGrappleBoarding,
+} from './openSeaNavalEngine';
 
 export interface CrewDialogueEntry {
   id: string;
@@ -131,10 +161,19 @@ export const SAVE_STORAGE_KEY = 'azure_horizon_pirate_rpg_save_v1';
 export type AppPhase = 'title' | 'playing' | 'paused' | 'combat' | 'naval' | 'escape' | 'gameover';
 export type CombatMode = 'open-world' | 'turn-based';
 
+export interface ActivityLogEntry {
+  id: string;
+  timestamp: string;
+  category: 'crew-ai' | 'combat' | 'naval' | 'escape' | 'voyage';
+  tone: 'gold' | 'teal' | 'crimson' | 'navy';
+  text: string;
+}
+
 export type ActivePanel =
   | null
   | 'story'
   | 'crew'
+  | 'log'
   | 'inventory'
   | 'craft'
   | 'cook'
@@ -254,6 +293,9 @@ export interface GameStoreState {
   isSailing: boolean;
   hudMode: MovementMode;
   hudSpeedKnots: number;
+  hudSailGear: SailGear;
+  hudWaveRegime: WaveSeaRegime;
+  hudIsPivoting: boolean;
   hudStamina: number;
   hudMaxStamina: number;
   currentIslandId: string;
@@ -273,6 +315,8 @@ export interface GameStoreState {
   crewAgentError: string | null;
   activeTalkCrewId: string | null;
   crewDialogueHistory: Record<string, CrewDialogueEntry[]>;
+  crewAiFeed: CrewAiFeedEntry[];
+  unreadCrewAiCount: number;
 
   // Environment
   timeOfDay: number; // 0..24 hours
@@ -285,6 +329,7 @@ export interface GameStoreState {
   companionStatuses: Record<string, CompanionBehavior>;
   combat: CombatState | null;
   navalBattle: NavalBattleState | null;
+  openSeaNaval: OpenSeaNavalState;
   openWorldFight: OpenWorldFightState | null;
   escapeState: EscapeState | null;
   lastOutcome: 'victory' | 'defeat' | null;
@@ -304,8 +349,9 @@ export interface GameStoreState {
   cloudBackendKind: 'neon-postgres' | 'local-server' | 'browser';
   cloudSyncBusy: boolean;
 
-  // Notifications
+  // Notifications & Centralized Activity Logbook
   toasts: ToastMessage[];
+  activityLog: ActivityLogEntry[];
 
   // Lifecycle Actions
   startGame: (silent?: boolean) => void;
@@ -313,13 +359,21 @@ export interface GameStoreState {
   setActivePanel: (panel: ActivePanel) => void;
   toggleDockCollapsed: () => void;
   toggleMuted: () => void;
-  pushToast: (text: string, tone?: ToastMessage['tone']) => void;
+  pushToast: (text: string, tone?: ToastMessage['tone'], category?: ActivityLogEntry['category']) => void;
   dismissToast: (id: string) => void;
+  pushCrewAiFeedEntry: (
+    entry: Omit<CrewAiFeedEntry, 'id' | 'timestamp'>,
+  ) => void;
+  markCrewAiFeedRead: () => void;
+  clearActivityLog: () => void;
 
   // Exploration & Sim bridge
   syncHudFromSim: (payload: {
     mode: MovementMode;
     speedKnots: number;
+    sailGear?: SailGear;
+    waveRegime?: WaveSeaRegime;
+    isPivoting?: boolean;
     stamina: number;
     maxStamina: number;
     currentIslandId: string;
@@ -400,11 +454,15 @@ export interface GameStoreState {
   combatAttackTarget: (powerId?: string) => void;
   combatDash: () => void;
   combatUseFood: (foodItemId: string) => void;
+  combatTriggerDeckHazard: (hazardId: string) => void;
+  combatFirePreBoardingSwivel: () => void;
+  combatCutEnemyMastFlag: () => void;
+  retreatFromBoarding: () => void;
   combatEndTurn: () => void;
   combatStepEnemy: () => void;
   combatCloseAndApplyResult: () => void;
 
-  // Dedicated Ship-to-Ship Naval Battle & Ship Boarding Deck Actions
+  // Dedicated Ship-to-Ship Naval Battle & Ship Boarding Deck Actions (Legacy + Seamless Open-Sea)
   startNavalBattle: (opts?: {
     islandId?: string;
     encounterKind?: NavalEncounterKind;
@@ -416,6 +474,32 @@ export interface GameStoreState {
   stepNavalBattle: (dt: number, throttle: number, turn: number) => void;
   boardEnemyShip: (shipId?: string) => void;
   finishNavalBattleAndReturn: () => void;
+
+  // Seamless Open-World Black Flag Naval Combat, Shipyard Tech Tree & Fleet Actions
+  stepOpenSeaSailGear: (direction: 1 | -1) => void;
+  setOpenSeaSailGear: (gear: SailGear) => void;
+  setOpenSeaAiming: (aiming: boolean) => void;
+  setOpenSeaBracing: (bracing: boolean) => void;
+  toggleOpenSeaMortarAim: () => void;
+  setOpenSeaMortarOffset: (x: number, z: number) => void;
+  toggleOpenSeaSpyglass: () => void;
+  setOpenSeaSpyglassTarget: (vesselId: string | null) => void;
+  toggleOpenSeaBowDoubleShot: () => void;
+  setOpenSeaActiveSector: (sector: WeaponSector) => void;
+  selectOpenSeaVessel: (vesselId: string | null) => void;
+  fireOpenSeaWeapon: (
+    explicitWeapon?: 'sector' | 'mortar' | 'swivel' | 'fire-barrels' | 'chain-shot' | 'heavy-shot' | 'round-shot',
+  ) => void;
+  stepOpenSeaNaval: (dt: number, weatherFactor: number) => void;
+  spawnNearbyOpenSeaSquadron: (opts?: { kind?: 'patrol' | 'convoy' | 'legendary' }) => void;
+  boardOpenSeaVessel: (vesselId?: string) => boolean;
+  resolvePostBoardingSettlement: (choice: PostBoardingResolution) => void;
+  diveShipwreckSite: (siteId: string) => boolean;
+  purchaseHarbourmasterUpgrade: (upgradeId: string) => boolean;
+  restockNavalMunitions: () => boolean;
+  bribeHarbourmasterToClearWanted: () => boolean;
+  dispatchFleetShip: (fleetShipId: string) => boolean;
+  claimFleetDispatch: (fleetShipId: string) => boolean;
 
   // Escape the Island (Hybrid Time + Turn-Based D&D Pursuit Mode)
   startIslandEscape: (opts?: {
@@ -603,6 +687,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   isSailing: false,
   hudMode: 'walk',
   hudSpeedKnots: 0,
+  hudSailGear: 'stopped',
+  hudWaveRegime: 'beam',
+  hudIsPivoting: false,
   hudStamina: 100,
   hudMaxStamina: 100,
   currentIslandId: 'windward-cay',
@@ -621,6 +708,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   crewAgentError: null,
   activeTalkCrewId: null,
   crewDialogueHistory: {},
+  crewAiFeed: [],
+  unreadCrewAiCount: 0,
 
   timeOfDay: 10.5,
   weather: 'clear',
@@ -631,6 +720,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   companionStatuses: {},
   combat: null,
   navalBattle: null,
+  openSeaNaval: createInitialOpenSeaNavalState(),
   openWorldFight: null,
   escapeState: null,
   lastOutcome: null,
@@ -656,6 +746,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   cloudBackendKind: 'local-server',
   cloudSyncBusy: false,
   toasts: [],
+  activityLog: [],
 
   startGame: (silent = false) => {
     if (typeof document !== 'undefined') {
@@ -670,13 +761,19 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   setPhase: (phase) => {
     if (typeof document !== 'undefined') {
-      document.body.dataset.state = phase === 'combat' ? 'playing' : phase;
+      document.body.dataset.state = phase === 'combat' || phase === 'naval' || phase === 'escape' ? 'playing' : phase;
     }
     set({ phase });
   },
 
   setActivePanel: (panel) => {
-    set((s) => ({ activePanel: s.activePanel === panel ? null : panel }));
+    set((s) => {
+      const nextPanel = s.activePanel === panel ? null : panel;
+      return {
+        activePanel: nextPanel,
+        unreadCrewAiCount: nextPanel === 'crew' || nextPanel === 'log' ? 0 : s.unreadCrewAiCount,
+      };
+    });
   },
 
   toggleDockCollapsed: () => set((s) => ({ dockCollapsed: !s.dockCollapsed })),
@@ -688,22 +785,66 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       return { muted: next };
     }),
 
-  pushToast: (text, tone = 'gold') => {
+  pushToast: (text, tone = 'gold', explicitCategory) => {
     const id = `toast-${toastSeq++}`;
-    set((s) => ({ toasts: [...s.toasts.slice(-3), { id, text, tone }] }));
+    const state = get();
+    const inferredCategory: ActivityLogEntry['category'] =
+      explicitCategory ??
+      (state.phase === 'naval' || /naval|broadside|chain-shot|warship|boarding/i.test(text)
+        ? 'naval'
+        : state.phase === 'escape' || /escape|vice admiral|wrong path/i.test(text)
+          ? 'escape'
+          : state.phase === 'combat' || state.openWorldFight || /combat|dodge|dmg|crit|defeated/i.test(text)
+            ? 'combat'
+            : /ai mind|ai crew|broke off|personal quest|stealth|rejoined|dispatched|pilfer|loot/i.test(text)
+              ? 'crew-ai'
+              : 'voyage');
+    const logEntry: ActivityLogEntry = {
+      id: `log-${id}`,
+      timestamp: new Date().toISOString(),
+      category: inferredCategory,
+      tone,
+      text,
+    };
+    set((s) => ({
+      // Keep floating HUD crisp: at most 2 concurrent toast banners
+      toasts: [...s.toasts.slice(-1), { id, text, tone }],
+      activityLog: [logEntry, ...s.activityLog].slice(0, 60),
+    }));
     if (typeof window !== 'undefined') {
       window.setTimeout(() => {
         get().dismissToast(id);
-      }, 4200);
+      }, 3400);
     }
   },
 
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 
+  pushCrewAiFeedEntry: (entryInput) => {
+    const entry = createCrewAiFeedEntry(entryInput);
+    const viewingFeed = get().activePanel === 'crew' || get().activePanel === 'log';
+    const isUrgent =
+      entry.category === 'loot-theft' ||
+      entry.category === 'personal-quest' ||
+      entry.category === 'ai-breakoff' ||
+      entry.category === 'quest-complete';
+    set((s) => ({
+      crewAiFeed: [entry, ...s.crewAiFeed].slice(0, 40),
+      unreadCrewAiCount: viewingFeed ? 0 : s.unreadCrewAiCount + (isUrgent ? 1 : 0),
+    }));
+  },
+
+  markCrewAiFeedRead: () => set({ unreadCrewAiCount: 0 }),
+
+  clearActivityLog: () => set({ activityLog: [] }),
+
   syncHudFromSim: (payload) => {
     set((s) => ({
       hudMode: payload.mode,
       hudSpeedKnots: payload.speedKnots,
+      hudSailGear: payload.sailGear ?? s.hudSailGear,
+      hudWaveRegime: payload.waveRegime ?? s.hudWaveRegime,
+      hudIsPivoting: payload.isPivoting ?? s.hudIsPivoting,
       hudStamina: Math.round(payload.stamina),
       hudMaxStamina: Math.round(payload.maxStamina),
       currentIslandId: payload.currentIslandId,
@@ -742,10 +883,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       // Safe departure from allied harbor -> board ship normally
       simWorld.playerMode = 'sail';
       simWorld.sailOpen = true;
+      simWorld.shipHydro.x = simWorld.shipPos.x;
+      simWorld.shipHydro.z = simWorld.shipPos.z;
+      simWorld.shipHydro.yaw = simWorld.shipYaw;
+      simWorld.shipHydro.sailGear = 'half';
+      simWorld.shipHydro.surgeSpeed = 0;
       simWorld.playerPos.x = simWorld.shipPos.x;
       simWorld.playerPos.y = simWorld.shipPos.y + 1.4;
       simWorld.playerPos.z = simWorld.shipPos.z;
-      set({ isSailing: true, hudMode: 'sail', activePanel: null });
+      set({ isSailing: true, hudMode: 'sail', hudSailGear: 'half', activePanel: null });
       soundFx.playSailHorn();
       state.pushToast(`Boarded ${state.ship.name} — Set sail across Suncrest Sea!`, 'teal');
     } else {
@@ -759,6 +905,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         simWorld.shipYaw = dock.yaw;
         simWorld.shipSpeed = 0;
         simWorld.sailOpen = false;
+        simWorld.shipHydro.x = simWorld.shipPos.x;
+        simWorld.shipHydro.z = simWorld.shipPos.z;
+        simWorld.shipHydro.yaw = simWorld.shipYaw;
+        simWorld.shipHydro.sailGear = 'stopped';
+        simWorld.shipHydro.surgeSpeed = 0;
         simWorld.playerPos.x = land.x;
         simWorld.playerPos.y = land.y + 0.1;
         simWorld.playerPos.z = land.z;
@@ -770,6 +921,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         set({
           isSailing: false,
           hudMode: 'walk',
+          hudSailGear: 'stopped',
           currentIslandId: island.id,
           unlockedIslands: unlocked,
         });
@@ -2486,8 +2638,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const state = get();
     if (!state.combat) return;
     const isDeck = state.combat.arenaKind === 'ship-deck';
+    const deckCenter = state.combat.arenaCenter;
     const next = moveCombatant(state.combat, x, z, (wx, wz) =>
-      isDeck ? 1.45 : getWorldTerrainHeight(state.db.islands, wx, wz).height,
+      isDeck
+        ? clampPointToShipDeck(wx, wz, deckCenter).y
+        : getWorldTerrainHeight(state.db.islands, wx, wz).height,
     );
     set({ combat: next });
     soundFx.playJump();
@@ -2555,6 +2710,97 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     soundFx.playCook();
   },
 
+  combatTriggerDeckHazard: (hazardId) => {
+    const state = get();
+    if (!state.combat || state.combat.arenaKind !== 'ship-deck') return;
+    const encounter: EncounterData =
+      state.db.encounters.find((e) => e.id === state.combat!.encounterId) ?? {
+        id: state.combat.encounterId,
+        name: state.combat.encounterName,
+        islandId: state.combat.islandId,
+        description: 'Ship deck boarding action',
+        enemyIds: [],
+        victoryReputationGain: 8,
+        bountyReward: 350000,
+      };
+    const next = triggerShipDeckHazard({
+      state: state.combat,
+      encounter,
+      hazardId,
+    });
+    soundFx.playCannon();
+    simWorld.cameraShake = 0.55;
+    set({ combat: next });
+  },
+
+  combatFirePreBoardingSwivel: () => {
+    const state = get();
+    if (!state.combat || state.combat.arenaKind !== 'ship-deck') return;
+    const next = firePreBoardingSwivel(state.combat, state.combat.selectedTargetId);
+    if (next !== state.combat) {
+      soundFx.playCannon();
+      simWorld.cameraShake = 0.35;
+      set({ combat: next });
+    }
+  },
+
+  combatCutEnemyMastFlag: () => {
+    const state = get();
+    if (!state.combat || state.combat.arenaKind !== 'ship-deck') return;
+    const next = cutEnemyMastFlag(state.combat);
+    if (next !== state.combat) {
+      soundFx.playSlash();
+      simWorld.cameraShake = 0.4;
+      set({ combat: next });
+      state.pushToast('Severed enemy masthead flag! Enemy deck morale shattered!', 'gold', 'naval');
+    }
+  },
+
+  retreatFromBoarding: () => {
+    const state = get();
+    if (!state.combat || state.combat.arenaKind !== 'ship-deck') return;
+    const openSeaVesselId = state.combat.boardingMeta?.openSeaVesselId;
+    const nextCrew = state.db.crew.map((member) => {
+      if (!member.recruited) return member;
+      const fighter = state.combat!.combatants.find((c) => c.sourceId === member.id && c.team === 'party');
+      return {
+        ...member,
+        stats: {
+          ...member.stats,
+          hp: Math.max(Math.round(member.stats.maxHp * 0.45), fighter ? fighter.hp : member.stats.hp),
+          stamina: member.stats.maxStamina,
+        },
+      };
+    });
+
+    if (openSeaVesselId) {
+      soundFx.playAlarmBell();
+      set({
+        phase: 'playing',
+        isSailing: true,
+        combat: null,
+        db: { ...state.db, crew: nextCrew },
+        ship: {
+          ...state.ship,
+          hull: Math.max(15, state.ship.hull - 22),
+        },
+      });
+      state.pushToast('Cut grappling lines! Boarding party fell back to Dawnbreaker (-22 Hull).', 'crimson', 'naval');
+      return;
+    }
+
+    if (!state.navalBattle) return;
+    const nextNaval = applyBoardingDefeatToNaval(state.navalBattle);
+    soundFx.playAlarmBell();
+    set({
+      phase: 'naval',
+      combat: null,
+      navalBattle: nextNaval,
+      db: { ...state.db, crew: nextCrew },
+    });
+    state.pushToast('Cut grappling lines! Boarding party fell back to Dawnbreaker (-22 Hull).', 'crimson');
+  },
+
   combatEndTurn: () => {
     const state = get();
     if (!state.combat) return;
@@ -2578,6 +2824,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const active = getActiveCombatant(state.combat);
     if (active.team !== 'enemy') return;
     const isDeck = state.combat.arenaKind === 'ship-deck';
+    const deckCenter = state.combat.arenaCenter;
     const encounter: EncounterData =
       state.db.encounters.find((e) => e.id === state.combat!.encounterId) ?? {
         id: state.combat.encounterId,
@@ -2593,7 +2840,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       state: state.combat,
       encounter,
       getGroundHeight: (wx, wz) =>
-        isDeck ? 1.45 : getWorldTerrainHeight(state.db.islands, wx, wz).height,
+        isDeck
+          ? clampPointToShipDeck(wx, wz, deckCenter).y
+          : getWorldTerrainHeight(state.db.islands, wx, wz).height,
     });
     soundFx.playDiceRoll();
     set({ combat: next });
@@ -2605,7 +2854,67 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (!combat) return;
     const encounter = state.db.encounters.find((e) => e.id === combat.encounterId);
 
-    // If this person-to-person battle was a 3D Ship-Deck Boarding Action, return cleanly to the Naval Battle!
+    // If this person-to-person battle was a Seamless Open-Sea Boarding Action, return to exact sea coordinates & open Post-Boarding Settlement!
+    if (combat.arenaKind === 'ship-deck' && combat.boardingMeta?.openSeaVesselId) {
+      const won = combat.outcome === 'victory';
+      const targetVesselId = combat.boardingMeta.openSeaVesselId;
+      const capturedVessel = state.openSeaNaval.vessels.find((v) => v.id === targetVesselId);
+      const nextCrew = state.db.crew.map((member) => {
+        if (!member.recruited) return member;
+        const fighter = combat.combatants.find((c) => c.sourceId === member.id && c.team === 'party');
+        return {
+          ...member,
+          stats: {
+            ...member.stats,
+            hp: Math.max(Math.round(member.stats.maxHp * 0.45), fighter ? fighter.hp : member.stats.hp),
+            stamina: member.stats.maxStamina,
+          },
+        };
+      });
+
+      if (won && capturedVessel) {
+        const settlement = buildPostBoardingSettlement(capturedVessel);
+        const nextWanted = applyWantedHeatForAction(state.openSeaNaval.wanted, {
+          kind: 'sink-or-board-vessel',
+          shipClass: capturedVessel.shipClass,
+          isPirateHunter: capturedVessel.isPirateHunter,
+        });
+        const nextVessels = state.openSeaNaval.vessels.map((v) =>
+          v.id === targetVesselId ? { ...v, status: 'captured' as const, hull: 0 } : v,
+        );
+        soundFx.playVictory();
+        set({
+          phase: 'playing',
+          isSailing: true,
+          combat: null,
+          db: { ...state.db, crew: nextCrew },
+          openSeaNaval: {
+            ...state.openSeaNaval,
+            vessels: nextVessels,
+            wanted: nextWanted,
+            pendingSettlement: settlement,
+          },
+        });
+        state.pushToast(
+          `Captured ${capturedVessel.name}! Choose Post-Boarding Settlement.`,
+          'gold',
+          'naval',
+        );
+      } else {
+        soundFx.playAlarmBell();
+        set({
+          phase: 'playing',
+          isSailing: true,
+          combat: null,
+          db: { ...state.db, crew: nextCrew },
+          ship: { ...state.ship, hull: Math.max(15, state.ship.hull - 24) },
+        });
+        state.pushToast('Boarding assault repelled — returning to Dawnbreaker helm!', 'crimson', 'naval');
+      }
+      return;
+    }
+
+    // If this person-to-person battle was a legacy Naval Battle Boarding Action, return cleanly to the Naval Battle!
     if (combat.arenaKind === 'ship-deck' && state.navalBattle) {
       const won = combat.outcome === 'victory';
       const nextNaval =
@@ -3344,8 +3653,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       lockedTargetId: null,
       lockedTargetLabel: null,
       combat: null,
+      navalBattle: null,
       openWorldFight: null,
       escapeState: null,
+      crewAiFeed: [],
+      unreadCrewAiCount: 0,
+      activityLog: [],
       phase: 'playing',
       activePanel: null,
     });
@@ -3761,7 +4074,26 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       stealthAlertLevel: getStealthAlertLevel(nextStealth),
     });
     soundFx.playGather();
-    state.pushToast(res.toastText, res.stealthDelta < 0 ? 'crimson' : 'teal');
+    const orderCategory: CrewAiFeedCategory =
+      orderType === 'steal-loot'
+        ? 'loot-theft'
+        : orderType === 'personal-quest'
+          ? 'personal-quest'
+          : 'captain-order';
+    if (orderType !== 'follow') {
+      get().pushCrewAiFeedEntry({
+        crewId: member.id,
+        crewName: member.name,
+        category: orderCategory,
+        source: 'captain',
+        headline: `${member.name} · ${CREW_ORDER_LABELS[orderType]}`,
+        detail: res.nextAutonomy.currentObjective,
+        zoneName: res.nextAutonomy.targetZoneName ?? undefined,
+        islandName: island.name,
+        stealthDelta: res.stealthDelta !== 0 ? res.stealthDelta : undefined,
+      });
+    }
+    state.pushToast(res.toastText, res.stealthDelta < 0 ? 'crimson' : 'teal', 'crew-ai');
   },
 
   recallCrewMember: (crewId) => {
@@ -3792,9 +4124,24 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     });
     if (res.brokeOff) {
       soundFx.playCannon();
-      state.pushToast(res.reason, res.stealthDelta < 0 ? 'crimson' : 'gold');
+      const isLoot = res.nextAutonomy.orderType === 'steal-loot';
+      get().pushCrewAiFeedEntry({
+        crewId: member.id,
+        crewName: member.name,
+        category: isLoot ? 'loot-theft' : 'personal-quest',
+        source: 'autonomy',
+        headline: isLoot
+          ? `${member.name} broke off to steal loot`
+          : `${member.name} broke off on personal quest`,
+        detail: res.reason,
+        zoneName: res.nextAutonomy.targetZoneName ?? undefined,
+        islandName: island.name,
+        stealthDelta: res.stealthDelta !== 0 ? res.stealthDelta : undefined,
+        triggerCategory: isLoot ? 'greed' : 'personal-quest',
+      });
+      state.pushToast(res.reason, res.stealthDelta < 0 ? 'crimson' : 'gold', 'crew-ai');
     } else if (forceRoll01 !== undefined) {
-      state.pushToast(`${member.name} resisted temptation and stayed with the crew.`, 'teal');
+      state.pushToast(`${member.name} resisted temptation and stayed with the crew.`, 'teal', 'crew-ai');
     }
     return res.brokeOff;
   },
@@ -3896,9 +4243,39 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     for (const ev of res.events) {
       if (ev.kind === 'mission-finished') {
         soundFx.playGather();
-        state.pushToast(`${ev.headline}: ${ev.detail}`, ev.resolvedBackstory ? 'gold' : 'teal');
+        const cat: CrewAiFeedCategory =
+          ev.orderType === 'steal-loot'
+            ? 'loot-theft'
+            : ev.resolvedBackstory || ev.orderType === 'personal-quest'
+              ? 'quest-complete'
+              : 'captain-order';
+        get().pushCrewAiFeedEntry({
+          crewId: ev.crewId,
+          crewName: ev.crewName,
+          category: cat,
+          source: 'autonomy',
+          headline:
+            ev.orderType === 'steal-loot'
+              ? `${ev.crewName} returned from heist (+${ev.goldEarned}G)`
+              : ev.headline,
+          detail: ev.detail,
+          zoneName: ev.zoneName ?? undefined,
+          islandName: island.name,
+          goldDelta: ev.goldEarned || undefined,
+          stealthDelta: res.stealthDelta !== 0 ? res.stealthDelta : undefined,
+        });
+        state.pushToast(`${ev.headline}: ${ev.detail}`, ev.resolvedBackstory ? 'gold' : 'teal', 'crew-ai');
       } else if (ev.kind === 'rejoined') {
-        state.pushToast(`${ev.crewName} rejoined the crew!`, 'teal');
+        get().pushCrewAiFeedEntry({
+          crewId: ev.crewId,
+          crewName: ev.crewName,
+          category: 'rejoined',
+          source: 'autonomy',
+          headline: `${ev.crewName} rejoined the crew`,
+          detail: ev.detail,
+          islandName: island.name,
+        });
+        state.pushToast(`${ev.crewName} rejoined the crew!`, 'teal', 'crew-ai');
       }
     }
   },
@@ -3976,17 +4353,47 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         islandStealthCover: nextStealth,
         stealthAlertLevel: getStealthAlertLevel(nextStealth),
       });
+      const evalInfo = applied.nextAutonomy.lastAiEvaluation;
+      const isLootTrigger =
+        applied.nextAutonomy.orderType === 'steal-loot' ||
+        evalInfo?.splitTriggerCategory === 'greed';
+      get().pushCrewAiFeedEntry({
+        crewId: member.id,
+        crewName: member.name,
+        category: applied.brokeOff
+          ? isLootTrigger
+            ? 'loot-theft'
+            : evalInfo?.splitTriggerCategory === 'personal-quest' ||
+                applied.nextAutonomy.orderType === 'personal-quest'
+              ? 'personal-quest'
+              : 'ai-breakoff'
+          : 'ai-scan',
+        source: 'gemini-ai',
+        headline: applied.brokeOff
+          ? isLootTrigger
+            ? `AI: ${member.name} broke off to steal loot`
+            : `AI: ${member.name} broke off on personal quest`
+          : `AI Scan: ${member.name} holds formation`,
+        detail: evalInfo?.reasoning ?? applied.nextAutonomy.currentObjective,
+        zoneName: applied.nextAutonomy.targetZoneName ?? undefined,
+        islandName: island.name,
+        stealthDelta: applied.stealthDelta !== 0 ? applied.stealthDelta : undefined,
+        triggerCategory: evalInfo?.splitTriggerCategory,
+      });
+
       if (applied.brokeOff) {
         soundFx.playCannon();
         get().pushToast(
           `AI Mind: ${member.name} broke off toward ${applied.nextAutonomy.targetZoneName}!`,
           applied.stealthDelta < 0 ? 'crimson' : 'gold',
+          'crew-ai',
         );
       } else {
         soundFx.playGather();
         get().pushToast(
           `AI Mind updated ${member.name}'s objective & personal quest!`,
           'teal',
+          'crew-ai',
         );
       }
       return true;
@@ -4075,6 +4482,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       let totalStealthDelta = 0;
       const splitNames: string[] = [];
 
+      const feedQueue: Array<Omit<CrewAiFeedEntry, 'id' | 'timestamp'>> = [];
+
       for (const ev of data.evaluations) {
         const curAut = nextAutonomyMap[ev.crewId];
         if (!curAut) continue;
@@ -4086,9 +4495,36 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         );
         nextAutonomyMap[ev.crewId] = applied.nextAutonomy;
         totalStealthDelta += applied.stealthDelta;
-        if (applied.brokeOff) {
-          const m = latest.db.crew.find((c) => c.id === ev.crewId);
-          if (m) splitNames.push(m.name);
+        const m = latest.db.crew.find((c) => c.id === ev.crewId);
+        if (m) {
+          if (applied.brokeOff) splitNames.push(m.name);
+          const evalInfo = applied.nextAutonomy.lastAiEvaluation;
+          const isLootTrigger =
+            applied.nextAutonomy.orderType === 'steal-loot' ||
+            evalInfo?.splitTriggerCategory === 'greed';
+          feedQueue.push({
+            crewId: m.id,
+            crewName: m.name,
+            category: applied.brokeOff
+              ? isLootTrigger
+                ? 'loot-theft'
+                : evalInfo?.splitTriggerCategory === 'personal-quest' ||
+                    applied.nextAutonomy.orderType === 'personal-quest'
+                  ? 'personal-quest'
+                  : 'ai-breakoff'
+              : 'ai-scan',
+            source: 'gemini-ai',
+            headline: applied.brokeOff
+              ? isLootTrigger
+                ? `AI: ${m.name} broke off to steal loot`
+                : `AI: ${m.name} broke off on personal quest`
+              : `AI Scan: ${m.name} stays with crew`,
+            detail: evalInfo?.reasoning ?? applied.nextAutonomy.currentObjective,
+            zoneName: applied.nextAutonomy.targetZoneName ?? undefined,
+            islandName: island.name,
+            stealthDelta: applied.stealthDelta !== 0 ? applied.stealthDelta : undefined,
+            triggerCategory: evalInfo?.splitTriggerCategory,
+          });
         }
       }
 
@@ -4101,17 +4537,23 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         stealthAlertLevel: getStealthAlertLevel(nextStealth),
       });
 
+      for (const item of feedQueue) {
+        get().pushCrewAiFeedEntry(item);
+      }
+
       if (splitNames.length > 0) {
         soundFx.playCannon();
         get().pushToast(
           `AI Crew Evaluation: ${splitNames.join(', ')} broke off on autonomous missions!`,
           totalStealthDelta < 0 ? 'crimson' : 'gold',
+          'crew-ai',
         );
       } else {
         soundFx.playGather();
         get().pushToast(
           `AI evaluated ${data.evaluations.length} crew members — formation holds steady.`,
           'teal',
+          'crew-ai',
         );
       }
       return true;
@@ -4260,6 +4702,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       bountyReward: Math.round(targetShip.bountyReward * 0.4),
     };
 
+    const carryover = computeBoardingCarryover(targetShip, naval.playerShip.boardingStrengthBonus);
+    const remainingFleetShips = naval.enemyShips.filter((s) => s.status === 'active').length;
+
     const combat = createCombatState({
       encounter: syntheticEncounter,
       party,
@@ -4267,11 +4712,22 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       weaponsDb: state.db.weapons,
       arenaCenter: deckCenter,
       coverPoints: deckCover,
-      getGroundHeight: () => 1.45,
+      getGroundHeight: (wx, wz) => clampPointToShipDeck(wx, wz, deckCenter).y,
       arenaKind: 'ship-deck',
       boardingShipName: targetShip.name,
       boardingEnemyShipId: targetShip.id,
-      partyStrengthBonus: naval.playerShip.boardingStrengthBonus,
+      partyStrengthBonus: carryover.partyStrengthBonus,
+      boardingMeta: {
+        enemyShipName: targetShip.name,
+        enemyShipClass: targetShip.shipClass,
+        enemyFaction: targetShip.faction,
+        barrageHits: carryover.barrageHits,
+        barrageDamageRatio: carryover.barrageDamageRatio,
+        enemyHpPenaltyPct: carryover.enemyHpPenaltyPct,
+        partyInitiativeBonus: carryover.partyInitiativeBonus,
+        inflictOpeningBurn: carryover.inflictOpeningBurn,
+        remainingFleetShips,
+      },
     });
 
     soundFx.playSlash();
@@ -4281,7 +4737,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       navalBattle: { ...naval, activeBoardingShipId: targetShip.id },
     });
     state.pushToast(
-      `Grappling hooks latched! Boarding ${targetShip.name} for deck-to-deck combat!`,
+      carryover.enemyHpPenaltyPct > 0
+        ? `Grappling hooks latched onto ${targetShip.name}! Cannon barrage softened defenders (-${carryover.enemyHpPenaltyPct}% HP)!`
+        : `Grappling hooks latched! Boarding ${targetShip.name} for deck-to-deck combat!`,
       'gold',
     );
   },
@@ -4335,6 +4793,691 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     } else {
       state.pushToast('Disengaged from enemy fleet and resumed open-sea sailing.', 'navy');
     }
+  },
+
+  // ======================== BLACK FLAG SEAMLESS OPEN-SEA ACTIONS ========================
+
+  stepOpenSeaSailGear: (direction) => {
+    const state = get();
+    const inCombatOrStorm = state.openSeaNaval.inCombat || state.weather === 'squall';
+    const nextGear = stepSailGear(simWorld.shipHydro.sailGear, direction, inCombatOrStorm);
+    simWorld.shipHydro.sailGear = nextGear;
+    simWorld.sailOpen = nextGear !== 'stopped';
+    set({ hudSailGear: nextGear });
+  },
+
+  setOpenSeaSailGear: (gear) => {
+    const state = get();
+    const inCombatOrStorm = state.openSeaNaval.inCombat || state.weather === 'squall';
+    const nextGear = gear === 'travel' && inCombatOrStorm ? 'full' : gear;
+    simWorld.shipHydro.sailGear = nextGear;
+    simWorld.sailOpen = nextGear !== 'stopped';
+    set({ hudSailGear: nextGear });
+  },
+
+  setOpenSeaAiming: (aiming) => {
+    if (get().openSeaNaval.isAiming === aiming) return;
+    set((s) => ({ openSeaNaval: { ...s.openSeaNaval, isAiming: aiming } }));
+  },
+
+  setOpenSeaBracing: (bracing) => {
+    if (get().openSeaNaval.isBracing === bracing) return;
+    set((s) => ({ openSeaNaval: { ...s.openSeaNaval, isBracing: bracing } }));
+  },
+
+  toggleOpenSeaMortarAim: () => {
+    set((s) => ({
+      openSeaNaval: {
+        ...s.openSeaNaval,
+        mortarAimActive: !s.openSeaNaval.mortarAimActive,
+        spyglassActive: false,
+      },
+    }));
+  },
+
+  setOpenSeaMortarOffset: (x, z) => {
+    set((s) => ({
+      openSeaNaval: {
+        ...s.openSeaNaval,
+        mortarTargetOffset: { x, z },
+      },
+    }));
+  },
+
+  toggleOpenSeaSpyglass: () => {
+    set((s) => ({
+      openSeaNaval: {
+        ...s.openSeaNaval,
+        spyglassActive: !s.openSeaNaval.spyglassActive,
+        mortarAimActive: false,
+      },
+    }));
+  },
+
+  setOpenSeaSpyglassTarget: (vesselId) => {
+    const state = get();
+    if (state.openSeaNaval.spyglassInspectedVesselId === vesselId) return;
+    const nextVessels = vesselId
+      ? state.openSeaNaval.vessels.map((v) =>
+          v.id === vesselId ? { ...v, spyglassScanned: true } : v,
+        )
+      : state.openSeaNaval.vessels;
+    set((s) => ({
+      openSeaNaval: {
+        ...s.openSeaNaval,
+        spyglassInspectedVesselId: vesselId,
+        vessels: nextVessels,
+      },
+    }));
+  },
+
+  toggleOpenSeaBowDoubleShot: () => {
+    set((s) => ({
+      openSeaNaval: {
+        ...s.openSeaNaval,
+        useDoubleShotBow: !s.openSeaNaval.useDoubleShotBow,
+      },
+    }));
+  },
+
+  setOpenSeaActiveSector: (sector) => {
+    if (get().openSeaNaval.activeSector === sector) return;
+    set((s) => ({ openSeaNaval: { ...s.openSeaNaval, activeSector: sector } }));
+  },
+
+  selectOpenSeaVessel: (vesselId) => {
+    set((s) => ({ openSeaNaval: { ...s.openSeaNaval, selectedVesselId: vesselId } }));
+  },
+
+  fireOpenSeaWeapon: (explicitWeapon) => {
+    const state = get();
+    if (state.phase !== 'playing' || !state.isSailing) return;
+    const bonuses = computeCrewShipBonuses(state.db);
+    const profile = computeShipyardNavalProfile({
+      installedUpgrades: state.ship.upgradesInstalled,
+      crewBonuses: bonuses,
+    });
+    const res = firePlayerDirectionalWeapon({
+      state: state.openSeaNaval,
+      playerBody: simWorld.shipHydro,
+      profile,
+      explicitWeapon,
+    });
+    if (res.firedKind) {
+      soundFx.playCannon();
+      simWorld.cameraShake = res.firedKind === 'heavy-shot' || res.firedKind === 'mortar' ? 0.55 : 0.28;
+    }
+    if (res.state !== state.openSeaNaval) {
+      set({ openSeaNaval: res.state });
+    }
+  },
+
+  stepOpenSeaNaval: (dt, weatherFactor) => {
+    const state = get();
+    if (state.phase !== 'playing') return;
+    const bonuses = computeCrewShipBonuses(state.db);
+    const profile = computeShipyardNavalProfile({
+      installedUpgrades: state.ship.upgradesInstalled,
+      crewBonuses: bonuses,
+    });
+    const stepRes = stepOpenSeaNavalSimulation({
+      state: state.openSeaNaval,
+      playerBody: simWorld.shipHydro,
+      profile,
+      wave: {
+        elapsedSec: simWorld.elapsedTime,
+        waveFreqRad: 1.15 * Math.sqrt(weatherFactor),
+        waveAmplitude: 0.48 * weatherFactor,
+        waveDirectionRad: 0.65,
+      },
+      islands: state.db.islands,
+      dt,
+    });
+
+    let nextShipHull = state.ship.hull;
+    if (stepRes.playerDamageTaken > 0) {
+      nextShipHull = Math.max(12, state.ship.hull - stepRes.playerDamageTaken);
+      soundFx.playCannon();
+      simWorld.cameraShake = stepRes.bracedMitigatedPct > 0 ? 0.25 : 0.62;
+    }
+
+    let nextGold = state.gold;
+    let nextInv = state.inventory;
+    if (stepRes.pickedUpSalvage.length > 0) {
+      nextInv = { ...state.inventory };
+      for (const crate of stepRes.pickedUpSalvage) {
+        nextGold += crate.gold;
+        for (const m of crate.materials) {
+          nextInv[m.itemId] = (nextInv[m.itemId] ?? 0) + m.qty;
+        }
+      }
+      soundFx.playGather();
+    }
+
+    if (stepRes.rammedVesselName) {
+      soundFx.playSlash();
+      simWorld.cameraShake = 0.65;
+    }
+
+    // Auto-step down from Travel-Sail when entering combat or squall
+    if (
+      simWorld.shipHydro.sailGear === 'travel' &&
+      (stepRes.state.inCombat || state.weather === 'squall')
+    ) {
+      simWorld.shipHydro.sailGear = 'full';
+    }
+
+    set({
+      openSeaNaval: stepRes.state,
+      gold: nextGold,
+      inventory: nextInv,
+      ship: nextShipHull !== state.ship.hull ? { ...state.ship, hull: nextShipHull } : state.ship,
+      hudSailGear: simWorld.shipHydro.sailGear,
+    });
+  },
+
+  spawnNearbyOpenSeaSquadron: (opts) => {
+    const state = get();
+    // Place Dawnbreaker at open sea if currently on foot on an island
+    if (!state.isSailing) {
+      simWorld.shipHydro.x = simWorld.shipPos.x;
+      simWorld.shipHydro.z = simWorld.shipPos.z;
+      simWorld.shipHydro.yaw = simWorld.shipYaw;
+      simWorld.shipHydro.sailGear = 'half';
+      simWorld.sailOpen = true;
+    }
+
+    // If Dawnbreaker is moored right beside an island pier, launch cleanly into open sea water first
+    let px = simWorld.shipHydro.x;
+    let pz = simWorld.shipHydro.z;
+    let pyaw = simWorld.shipHydro.yaw;
+    const nearAnyIsland = state.db.islands.some(
+      (isl) => Math.hypot(px - isl.travelPosition.x, pz - isl.travelPosition.z) < isl.radius + 26,
+    );
+    if (nearAnyIsland) {
+      px = 54;
+      pz = 44;
+      pyaw = 0.85; // Facing open Suncrest Sea lane (NE-E)
+      simWorld.shipPos.x = px;
+      simWorld.shipPos.y = 0.3;
+      simWorld.shipPos.z = pz;
+      simWorld.playerPos.x = px;
+      simWorld.playerPos.y = 1.8;
+      simWorld.playerPos.z = pz;
+      simWorld.shipYaw = pyaw;
+      simWorld.shipHydro.x = px;
+      simWorld.shipHydro.z = pz;
+      simWorld.shipHydro.yaw = pyaw;
+      simWorld.shipHydro.sailGear = 'half';
+    }
+    // Swing sailing camera behind Dawnbreaker's stern looking forward over the bow at the approaching fleet
+    simWorld.cameraYaw = Math.atan2(Math.sin(pyaw + Math.PI), Math.cos(pyaw + Math.PI));
+    const fwdX = Math.sin(pyaw);
+    const fwdZ = Math.cos(pyaw);
+    const rightX = -fwdZ;
+    const rightZ = fwdX;
+
+    const kind = opts?.kind ?? 'patrol';
+    const spawned =
+      kind === 'legendary'
+        ? [
+            createOpenSeaEnemyVessel({
+              shipClass: 'legendary',
+              x: px + fwdX * 48,
+              z: pz + fwdZ * 48,
+              yaw: pyaw + Math.PI,
+              faction: 'legendary',
+              name: 'HMS Stormcrown Sovereign',
+            }),
+          ]
+        : kind === 'convoy'
+          ? [
+              createOpenSeaEnemyVessel({
+                shipClass: 'frigate',
+                x: px + fwdX * 36 + rightX * 14,
+                z: pz + fwdZ * 36 + rightZ * 14,
+                yaw: pyaw + Math.PI * 0.5,
+              }),
+              createOpenSeaEnemyVessel({
+                shipClass: 'brig',
+                x: px + fwdX * 42 - rightX * 16,
+                z: pz + fwdZ * 42 - rightZ * 16,
+                yaw: pyaw - Math.PI * 0.5,
+              }),
+            ]
+          : [
+              createOpenSeaEnemyVessel({
+                shipClass: 'schooner',
+                x: px + fwdX * 32 + rightX * 11,
+                z: pz + fwdZ * 32 + rightZ * 11,
+                yaw: pyaw + Math.PI * 0.65,
+              }),
+              createOpenSeaEnemyVessel({
+                shipClass: 'brig',
+                x: px + fwdX * 40 - rightX * 13,
+                z: pz + fwdZ * 40 - rightZ * 13,
+                yaw: pyaw - Math.PI * 0.65,
+              }),
+            ];
+
+    soundFx.playAlarmBell();
+    set({
+      phase: 'playing',
+      isSailing: true,
+      activePanel: null,
+      openWorldFight: null,
+      combat: null,
+      hudSailGear: simWorld.shipHydro.sailGear,
+      openSeaNaval: {
+        ...state.openSeaNaval,
+        inCombat: true,
+        activeSector: 'bow',
+        selectedVesselId: spawned[0]?.id ?? state.openSeaNaval.selectedVesselId,
+        vessels: [...state.openSeaNaval.vessels, ...spawned],
+        log: [
+          ...state.openSeaNaval.log,
+          {
+            id: `oslog-sp-${Date.now()}`,
+            text: `All hands! ${spawned.map((s) => s.name).join(' & ')} closed in on the open Suncrest Sea!`,
+            tone: 'warning' as const,
+          },
+        ].slice(-12),
+      },
+    });
+    state.pushToast(
+      `Open-Sea Squadron Engaged! ${spawned.length} hostile vessel${spawned.length > 1 ? 's' : ''} off the bow!`,
+      'crimson',
+      'naval',
+    );
+  },
+
+  boardOpenSeaVessel: (vesselId) => {
+    const state = get();
+    const bonuses = computeCrewShipBonuses(state.db);
+    const profile = computeShipyardNavalProfile({
+      installedUpgrades: state.ship.upgradesInstalled,
+      crewBonuses: bonuses,
+    });
+    const target =
+      state.openSeaNaval.vessels.find(
+        (v) => v.id === (vesselId ?? state.openSeaNaval.selectedVesselId) && v.status === 'disabled',
+      ) ??
+      state.openSeaNaval.vessels
+        .filter((v) => v.status === 'disabled')
+        .sort(
+          (a, b) =>
+            Math.hypot(a.body.x - simWorld.shipHydro.x, a.body.z - simWorld.shipHydro.z) -
+            Math.hypot(b.body.x - simWorld.shipHydro.x, b.body.z - simWorld.shipHydro.z),
+        )[0];
+
+    const check = validateGrappleBoarding({
+      playerPos: simWorld.shipHydro,
+      playerSailGear: simWorld.shipHydro.sailGear,
+      grappleRange: profile.grappleRange,
+      vessel: target,
+      islands: state.db.islands,
+    });
+    if (!check.allowed || !target) {
+      state.pushToast(check.reason, 'navy', 'naval');
+      return false;
+    }
+
+    const party = state.db.crew.filter((c) => c.recruited);
+    const deckCenter = {
+      x: simWorld.shipHydro.x,
+      y: 1.45,
+      z: simWorld.shipHydro.z,
+    };
+    const deckCover: CombatCoverPoint[] = [
+      { x: deckCenter.x - 3.6, y: 1.45, z: deckCenter.z + 2.6, radius: 1.3, label: 'Ammo Crates' },
+      { x: deckCenter.x + 3.6, y: 1.45, z: deckCenter.z - 2.6, radius: 1.3, label: 'Warship Mast' },
+      { x: deckCenter.x, y: 1.45, z: deckCenter.z - 2.2, radius: 1.2, label: 'Deck Cannon' },
+    ];
+    const syntheticEncounter: EncounterData = {
+      id: `enc-board-open-${target.id}`,
+      name: `Board ${target.name}`,
+      islandId: state.currentIslandId,
+      description: `Twin-ship boarding skirmish aboard ${target.name} (${target.shipClass}).`,
+      enemyIds: target.crewEnemyIds,
+      victoryReputationGain: 8,
+      bountyReward: Math.round(target.bountyReward * 0.4),
+    };
+    const isCapital =
+      target.shipClass === 'frigate' ||
+      target.shipClass === 'man-o-war' ||
+      target.shipClass === 'legendary';
+
+    const combat = createCombatState({
+      encounter: syntheticEncounter,
+      party,
+      enemiesDb: state.db.enemies,
+      weaponsDb: state.db.weapons,
+      arenaCenter: deckCenter,
+      coverPoints: deckCover,
+      getGroundHeight: (wx, wz) => clampPointToShipDeck(wx, wz, deckCenter).y,
+      arenaKind: 'ship-deck',
+      boardingShipName: target.name,
+      boardingEnemyShipId: target.id,
+      partyStrengthBonus: profile.boardingStrengthBonus,
+      boardingMeta: {
+        enemyShipName: target.name,
+        enemyShipClass: target.shipClass,
+        enemyFaction: target.faction,
+        barrageHits: 3,
+        barrageDamageRatio: 0.99,
+        enemyHpPenaltyPct: 28,
+        partyInitiativeBonus: 3 + profile.boardingAllyBonus,
+        inflictOpeningBurn: profile.hasHeatedShot,
+        remainingFleetShips: state.openSeaNaval.vessels.filter((v) => v.status === 'active').length,
+        openSeaVesselId: target.id,
+        isPirateHunter: target.isPirateHunter,
+        preBoardingSwivelShots: 5,
+        enemyMorale: 100,
+        maxEnemyMorale: 100,
+        flagCutRequired: isCapital,
+        flagCutDone: false,
+      },
+    });
+
+    soundFx.playSlash();
+    set({
+      phase: 'combat',
+      combat,
+      activePanel: null,
+    });
+    state.pushToast(
+      `Grappled ${target.name}! Fire Pre-Boarding Swivels (5 shots) & seize the enemy deck!`,
+      'gold',
+      'naval',
+    );
+    return true;
+  },
+
+  resolvePostBoardingSettlement: (choice) => {
+    const state = get();
+    const settlement = state.openSeaNaval.pendingSettlement;
+    if (!settlement) return;
+
+    const totalGold = settlement.goldPlunder + settlement.lockboxBonusGold;
+    const nextInv = { ...state.inventory };
+    for (const m of settlement.materials) {
+      nextInv[m.itemId] = (nextInv[m.itemId] ?? 0) + m.qty;
+    }
+
+    let nextShip = state.ship;
+    let nextFleet = state.openSeaNaval.fleet;
+    let nextWanted = state.openSeaNaval.wanted;
+    let choiceSummary = '';
+
+    if (choice === 'repair') {
+      const healAmt = Math.round(state.ship.maxHull * 0.55);
+      nextShip = {
+        ...state.ship,
+        hull: Math.min(state.ship.maxHull, state.ship.hull + healAmt),
+      };
+      choiceSummary = `Salvaged timbers to repair Dawnbreaker (+${healAmt} Hull HP).`;
+    } else if (choice === 'fleet') {
+      const fleetId = `fleet-${Date.now()}-${state.openSeaNaval.fleet.length + 1}`;
+      nextFleet = [
+        ...state.openSeaNaval.fleet,
+        {
+          id: fleetId,
+          name: settlement.vesselName,
+          shipClass: settlement.shipClass,
+          tierLevel: settlement.tierLevel,
+          capturedAt: new Date().toISOString(),
+          dispatchStatus: 'idle',
+          dispatchSecondsLeft: 0,
+          dispatchRewardGold: Math.round(settlement.goldPlunder * 0.85),
+          dispatchCargo: settlement.materials.slice(0, 2).map((m) => ({
+            itemId: m.itemId,
+            qty: Math.max(1, Math.round(m.qty * 0.6)),
+          })),
+        },
+      ];
+      choiceSummary = `Inducted ${settlement.vesselName} into your Naval Fleet for trade dispatches!`;
+    } else if (choice === 'lower-wanted') {
+      if (settlement.isPirateHunter) {
+        choiceSummary = 'Pirate Hunter vessels cannot lower Wanted Level (loot still claimed).';
+      } else {
+        nextWanted = applyWantedHeatForAction(state.openSeaNaval.wanted, {
+          kind: 'settlement-lower-wanted',
+          targetWasPirateHunter: false,
+        });
+        choiceSummary = `Witnesses silenced — Wanted Level reduced to Tier ${nextWanted.tier}!`;
+      }
+    }
+
+    soundFx.playVictory();
+    set({
+      gold: state.gold + totalGold,
+      bounty: state.bounty + settlement.bountyReward,
+      inventory: nextInv,
+      ship: nextShip,
+      openSeaNaval: {
+        ...state.openSeaNaval,
+        fleet: nextFleet,
+        wanted: nextWanted,
+        pendingSettlement: null,
+        log: [
+          ...state.openSeaNaval.log,
+          {
+            id: `oslog-settle-${Date.now()}`,
+            text: `Captured ${settlement.vesselName}: +${totalGold}G${settlement.hasCaptainsLockbox ? ' (incl. +10% Captain Lockbox)' : ''}. ${choiceSummary}`,
+            tone: 'victory' as const,
+          },
+        ].slice(-12),
+      },
+    });
+    state.pushToast(
+      `+${totalGold}G Plunder! ${choiceSummary}`,
+      'gold',
+      'naval',
+    );
+  },
+
+  diveShipwreckSite: (siteId) => {
+    const state = get();
+    const bonuses = computeCrewShipBonuses(state.db);
+    const profile = computeShipyardNavalProfile({
+      installedUpgrades: state.ship.upgradesInstalled,
+      crewBonuses: bonuses,
+    });
+    if (!profile.hasDivingBell) {
+      state.pushToast('Purchase the Brass Diving Bell at the Harbourmaster Shipyard to dive shipwrecks!', 'crimson', 'naval');
+      return false;
+    }
+    const site = SHIPWRECK_DIVE_SITES.find((s) => s.id === siteId);
+    if (!site) return false;
+    if (state.openSeaNaval.divedShipwreckIds.includes(siteId)) {
+      state.pushToast(`${site.name} has already been salvaged.`, 'navy', 'naval');
+      return false;
+    }
+    const nextInv = {
+      ...state.inventory,
+      [site.planItemId]: (state.inventory[site.planItemId] ?? 0) + 1,
+    };
+    for (const l of site.loot) {
+      nextInv[l.itemId] = (nextInv[l.itemId] ?? 0) + l.qty;
+    }
+    soundFx.playVictory();
+    set({
+      gold: state.gold + site.goldReward,
+      inventory: nextInv,
+      openSeaNaval: {
+        ...state.openSeaNaval,
+        divedShipwreckIds: [...state.openSeaNaval.divedShipwreckIds, siteId],
+        log: [
+          ...state.openSeaNaval.log,
+          {
+            id: `oslog-dive-${Date.now()}`,
+            text: `Diving Bell Salvage at ${site.name}: recovered ${site.planName} & +${site.goldReward}G!`,
+            tone: 'victory' as const,
+          },
+        ].slice(-12),
+      },
+    });
+    state.pushToast(`Recovered ${site.planName} & +${site.goldReward}G from ${site.name}!`, 'gold', 'naval');
+    return true;
+  },
+
+  purchaseHarbourmasterUpgrade: (upgradeId) => {
+    const state = get();
+    const check = canPurchaseHarbourmasterUpgrade({
+      upgradeId,
+      installedIds: state.ship.upgradesInstalled,
+      gold: state.gold,
+      inventory: state.inventory,
+    });
+    if (!check.ok || !check.node) {
+      state.pushToast(check.reason, 'crimson', 'naval');
+      return false;
+    }
+    const node = check.node;
+    const nextInv = { ...state.inventory };
+    for (const mat of node.materialCost) {
+      nextInv[mat.itemId] = (nextInv[mat.itemId] ?? 0) - mat.qty;
+    }
+    const nextInstalled = [...state.ship.upgradesInstalled, node.id];
+    const bonuses = computeCrewShipBonuses(state.db);
+    const newProfile = computeShipyardNavalProfile({
+      installedUpgrades: nextInstalled,
+      crewBonuses: bonuses,
+    });
+
+    const hullDelta = Math.max(0, newProfile.maxHull - state.ship.maxHull);
+    set({
+      gold: state.gold - node.goldCost,
+      inventory: nextInv,
+      ship: {
+        ...state.ship,
+        upgradesInstalled: nextInstalled,
+        maxHull: newProfile.maxHull,
+        hull: Math.min(newProfile.maxHull, state.ship.hull + hullDelta),
+        baseSpeed: newProfile.baseSpeed,
+        cannonPower: newProfile.broadsideDamage,
+      },
+      openSeaNaval: {
+        ...state.openSeaNaval,
+        heavyAmmo: Math.min(newProfile.maxHeavyAmmo, state.openSeaNaval.heavyAmmo + (node.effects.maxHeavyAmmoBonus ?? 0)),
+        mortarAmmo: Math.min(newProfile.maxMortarAmmo, state.openSeaNaval.mortarAmmo + (node.effects.maxMortarAmmoBonus ?? 0)),
+        barrelAmmo: Math.min(newProfile.maxBarrelAmmo, state.openSeaNaval.barrelAmmo + (node.effects.maxBarrelAmmoBonus ?? 0)),
+      },
+    });
+    soundFx.playVictory();
+    state.pushToast(`Harbourmaster installed ${node.name}!`, 'gold', 'naval');
+    return true;
+  },
+
+  restockNavalMunitions: () => {
+    const state = get();
+    const bonuses = computeCrewShipBonuses(state.db);
+    const profile = computeShipyardNavalProfile({
+      installedUpgrades: state.ship.upgradesInstalled,
+      crewBonuses: bonuses,
+    });
+    const missingHeavy = Math.max(0, profile.maxHeavyAmmo - state.openSeaNaval.heavyAmmo);
+    const missingMortar = Math.max(0, profile.maxMortarAmmo - state.openSeaNaval.mortarAmmo);
+    const missingBarrel = Math.max(0, profile.maxBarrelAmmo - state.openSeaNaval.barrelAmmo);
+    const totalMissing = missingHeavy + missingMortar + missingBarrel;
+    if (totalMissing === 0) {
+      state.pushToast('Ship powder magazine is already full.', 'teal', 'naval');
+      return false;
+    }
+    const cost = Math.max(25, totalMissing * 6);
+    if (state.gold < cost) {
+      state.pushToast(`Need ${cost}G to restock Heavy Shot, Mortars & Fire Barrels.`, 'crimson', 'naval');
+      return false;
+    }
+    set({
+      gold: state.gold - cost,
+      openSeaNaval: {
+        ...state.openSeaNaval,
+        heavyAmmo: profile.maxHeavyAmmo,
+        mortarAmmo: profile.maxMortarAmmo,
+        barrelAmmo: profile.maxBarrelAmmo,
+      },
+    });
+    soundFx.playCraft();
+    state.pushToast(`Restocked full naval munitions (-${cost}G).`, 'teal', 'naval');
+    return true;
+  },
+
+  bribeHarbourmasterToClearWanted: () => {
+    const state = get();
+    const tier = state.openSeaNaval.wanted.tier;
+    if (tier === 0) {
+      state.pushToast('No active Wanted Level to clear.', 'navy', 'naval');
+      return false;
+    }
+    const cost = getHarbourmasterBribeCost(tier);
+    if (state.gold < cost) {
+      state.pushToast(`Harbourmaster Bribe requires ${cost}G (have ${state.gold}G).`, 'crimson', 'naval');
+      return false;
+    }
+    const clearedWanted = applyWantedHeatForAction(state.openSeaNaval.wanted, {
+      kind: 'harbourmaster-bribe',
+    });
+    soundFx.playGather();
+    set({
+      gold: state.gold - cost,
+      openSeaNaval: {
+        ...state.openSeaNaval,
+        wanted: clearedWanted,
+        log: [
+          ...state.openSeaNaval.log,
+          {
+            id: `oslog-bribe-${Date.now()}`,
+            text: `Paid Harbourmaster Bribe (-${cost}G). Wanted Level cleared to Tier 0.`,
+            tone: 'info' as const,
+          },
+        ].slice(-12),
+      },
+    });
+    state.pushToast(`Paid Harbourmaster Bribe (-${cost}G). Pirate Hunters called off!`, 'teal', 'naval');
+    return true;
+  },
+
+  dispatchFleetShip: (fleetShipId) => {
+    const state = get();
+    const shipRec = state.openSeaNaval.fleet.find((f) => f.id === fleetShipId);
+    if (!shipRec || shipRec.dispatchStatus !== 'idle') return false;
+    const nextFleet = state.openSeaNaval.fleet.map((f) =>
+      f.id === fleetShipId
+        ? { ...f, dispatchStatus: 'voyage' as const, dispatchSecondsLeft: 30 }
+        : f,
+    );
+    soundFx.playGather();
+    set({ openSeaNaval: { ...state.openSeaNaval, fleet: nextFleet } });
+    state.pushToast(`Dispatched ${shipRec.name} on Suncrest Trade Run (30s).`, 'teal', 'naval');
+    return true;
+  },
+
+  claimFleetDispatch: (fleetShipId) => {
+    const state = get();
+    const shipRec = state.openSeaNaval.fleet.find((f) => f.id === fleetShipId);
+    if (!shipRec || shipRec.dispatchStatus !== 'ready') return false;
+    const nextInv = { ...state.inventory };
+    for (const c of shipRec.dispatchCargo) {
+      nextInv[c.itemId] = (nextInv[c.itemId] ?? 0) + c.qty;
+    }
+    const nextFleet = state.openSeaNaval.fleet.map((f) =>
+      f.id === fleetShipId
+        ? { ...f, dispatchStatus: 'idle' as const, dispatchSecondsLeft: 0 }
+        : f,
+    );
+    soundFx.playVictory();
+    set({
+      gold: state.gold + shipRec.dispatchRewardGold,
+      inventory: nextInv,
+      openSeaNaval: { ...state.openSeaNaval, fleet: nextFleet },
+    });
+    state.pushToast(
+      `Fleet Return: ${shipRec.name} delivered +${shipRec.dispatchRewardGold}G & trade cargo!`,
+      'gold',
+      'naval',
+    );
+    return true;
   },
 
   talkToCrewWithGemini: async (crewId, captainMessage, proposedOrderType, targetZoneId) => {
@@ -4487,7 +5630,23 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       });
       soundFx.playGather();
       if (orderNote) {
-        get().pushToast(`${member.name} · ${orderNote}`, orderApplied ? 'teal' : 'gold');
+        get().pushCrewAiFeedEntry({
+          crewId: member.id,
+          crewName: member.name,
+          category:
+            orderApplied && desiredOrder === 'steal-loot'
+              ? 'loot-theft'
+              : orderApplied && desiredOrder === 'personal-quest'
+                ? 'personal-quest'
+                : 'ai-scan',
+          source: 'gemini-ai',
+          headline: `Parley · ${member.name}: ${orderNote}`,
+          detail: dlg.reply,
+          zoneName: nextAutonomy.targetZoneName ?? undefined,
+          islandName: island.name,
+          stealthDelta: stealthDelta !== 0 ? stealthDelta : undefined,
+        });
+        get().pushToast(`${member.name} · ${orderNote}`, orderApplied ? 'teal' : 'gold', 'crew-ai');
       }
       return true;
     } catch (err) {

@@ -97,6 +97,18 @@ export interface NavalEnemyShip {
   scale: number;
   status: 'active' | 'sunk' | 'captured';
   hitFlashTimer: number;
+  barrageHits: number;
+}
+
+export interface BoardingCarryoverStats {
+  hullDamageRatio: number;
+  sailDamageRatio: number;
+  barrageDamageRatio: number;
+  enemyHpPenaltyPct: number;
+  partyInitiativeBonus: number;
+  inflictOpeningBurn: boolean;
+  partyStrengthBonus: number;
+  barrageHits: number;
 }
 
 export interface NavalProjectile {
@@ -449,6 +461,7 @@ export function createNavalBattleState(params: {
       scale: bp.scale,
       status: 'active',
       hitFlashTimer: 0,
+      barrageHits: 0,
     };
   });
 
@@ -533,41 +546,83 @@ export function getDistanceToEnemyShip(
 }
 
 /**
+ * Computes tactical advantages carried over from successful cannon barrages into
+ * the person-to-person enemy ship-deck boarding skirmish.
+ */
+export function computeBoardingCarryover(
+  ship: NavalEnemyShip,
+  boardingStrengthBonus: number,
+): BoardingCarryoverStats {
+  const hullDamageRatio = clamp(1 - ship.hull / Math.max(1, ship.maxHull), 0, 1);
+  const sailDamageRatio = clamp(1 - ship.sailsHp / Math.max(1, ship.maxSailsHp), 0, 1);
+  const barrageDamageRatio = clamp(hullDamageRatio * 0.65 + sailDamageRatio * 0.35, 0, 1);
+  const softened = ship.barrageHits >= 1 || hullDamageRatio >= 0.15 || sailDamageRatio >= 0.15;
+  const enemyHpPenaltyPct = softened
+    ? clamp(Math.round(barrageDamageRatio * 42 + Math.min(3, ship.barrageHits) * 4), 10, 38)
+    : 0;
+  const partyInitiativeBonus = softened ? (barrageDamageRatio >= 0.35 ? 4 : 2) : 0;
+  const inflictOpeningBurn = ship.barrageHits >= 2 || hullDamageRatio >= 0.38;
+
+  return {
+    hullDamageRatio,
+    sailDamageRatio,
+    barrageDamageRatio,
+    enemyHpPenaltyPct,
+    partyInitiativeBonus,
+    inflictOpeningBurn,
+    partyStrengthBonus: boardingStrengthBonus,
+    barrageHits: ship.barrageHits,
+  };
+}
+
+/**
  * Boarding eligibility check:
- * Allowed if within direct grappleRange OR within extended range (+14m) when target's sails or hull are weakened (< 75%).
+ * Requires at least one successful cannon barrage (Broadside or Chain-Shot) to breach
+ * enemy defenses & open the grappling window, plus being within effective grapple range.
  */
 export function canBoardEnemyShip(
   state: NavalBattleState,
   shipId: string | null,
-): { allowed: boolean; reason: string; distance: number } {
+): { allowed: boolean; reason: string; distance: number; barrageReady: boolean } {
   if (state.outcome !== 'ongoing') {
-    return { allowed: false, reason: 'Naval battle already resolved.', distance: 999 };
+    return { allowed: false, reason: 'Naval battle already resolved.', distance: 999, barrageReady: false };
   }
   const target =
     state.enemyShips.find((s) => s.id === shipId && s.status === 'active') ??
     state.enemyShips.find((s) => s.status === 'active');
   if (!target) {
-    return { allowed: false, reason: 'No active enemy ship to board.', distance: 999 };
+    return { allowed: false, reason: 'No active enemy ship to board.', distance: 999, barrageReady: false };
   }
   const dist = Math.round(getDistanceToEnemyShip(state, target));
   const grappleRange = state.playerShip.grappleRange;
-  const weakened =
-    target.sailsHp < target.maxSailsHp * 0.78 || target.hull < target.maxHull * 0.78;
-  const effectiveRange = weakened ? grappleRange + 14 : grappleRange;
+  const barrageReady =
+    target.barrageHits >= 1 ||
+    target.sailsHp < target.maxSailsHp * 0.85 ||
+    target.hull < target.maxHull * 0.85;
 
+  if (!barrageReady) {
+    return {
+      allowed: false,
+      reason: `Fire a Broadside [J] or Chain-Shot [K] barrage on ${target.name} first to breach its deck for boarding!`,
+      distance: dist,
+      barrageReady: false,
+    };
+  }
+
+  const effectiveRange = grappleRange + 14;
   if (dist <= effectiveRange) {
     return {
       allowed: true,
-      reason: weakened
-        ? `Rigging slowed (${dist}m) — Grappling hooks locked!`
-        : `Within boarding distance (${dist}m <= ${grappleRange}m)!`,
+      reason: `Barrage breached ${target.name} (${dist}m) — Grappling hooks locked!`,
       distance: dist,
+      barrageReady: true,
     };
   }
   return {
     allowed: false,
-    reason: `Close within ${grappleRange}m (currently ${dist}m) or fire Chain-Shot to slow sails.`,
+    reason: `Barrage landed! Close within ${effectiveRange}m (currently ${dist}m) to grapple & board.`,
     distance: dist,
+    barrageReady: true,
   };
 }
 
@@ -670,7 +725,7 @@ export function firePlayerBroadside(
     } else {
       log = appendLog(
         log,
-        `Dawnbreaker broadside slammed ${ship.name} for ${baseDamage} hull damage!`,
+        `Dawnbreaker broadside slammed ${ship.name} for ${baseDamage} hull damage! Deck breached — ready to Grapple & Board [E].`,
         'hit',
       );
     }
@@ -681,6 +736,7 @@ export function firePlayerBroadside(
       sailsHp: nextSails,
       status: sunk ? ('sunk' as const) : ship.status,
       hitFlashTimer: 0.45,
+      barrageHits: ship.barrageHits + 1,
     };
   });
 
