@@ -3,9 +3,11 @@
 **Cycle:** Cycle 1 (`C1-2`)  
 **Issue:** [#2](https://github.com/jachiike-madubuko/jah-piece/issues/2)  
 **Owner:** Jah-Piece Researcher  
-**Scope:** Design and data-model specification only. No production `src/` changes in this cycle.  
-**Status:** Depth spec for review before an isolated Proto slice and Google AI Studio handoff.  
-**Revision:** Separates ship/crew `role` from combat `fightingStyle`; adds BG3 / D&D 5e 1-to-1 class mapping (Jah review on PR #3).
+**Scope:** Design and data-model specification. This document and the prototype PR contain no production `src/` changes; production implementation happens in Google AI Studio from `docs/product/prompts/crew-class-fighting-styles-aistudio.md`.  
+**Status:** Locked for Google AI Studio handoff. Depth spec merged (PR #3), 8-style prototype merged (PR #4), PM sync with prototype learnings and Jah's Cycle 1 decisions applied in this revision.  
+**Revision history:**
+- Rev 1 (PR #3): separates ship/crew `role` from combat `fightingStyle`; adds BG3 / D&D 5e 1-to-1 class mapping (Jah review).
+- Rev 2 (PM sync): locks coupled 1-to-1 launch mapping for Cycle 1; adds two-axis melee strike geometry (§3.6), ranged aiming and Target Lock contract (§3.7), prototype UX and combat contracts (§3.8); folds in prototype findings (§9.5); replaces the prompt draft with a pointer to the final prompt file (§10).
 
 ---
 
@@ -43,8 +45,8 @@ Jah-Piece must stop treating “navigator” as both a roster job and a combat c
 | **Ship / crew role** | `role: CrewRole` | What this person does on the ship, in exploration, story gates, and roster fantasy | `navigator`, `cook`, `shipwright` |
 | **Combat fighting style** | `fightingStyle: FightingStyleId` | Which ClassKit they bring into open-world and turn-based combat | `weather-mage`, `hearth-striker`, `keel-bulwark` |
 
-**Initial launch rule:** map the eight archetypes **1-to-1** via a default lookup (`ROLE_TO_DEFAULT_STYLE`) so existing crew records migrate cleanly.  
-**Future rule:** recruits, Devil Fruit users, and custom builds may decouple them (a `navigator` who fights as `twin-tide-bladesman`, a `cook` who awakens a fruit and becomes `weather-mage`, and so on). Ship bonuses, story `requiredCrewRole` gates, and exploration hooks stay on `role`. Combat verbs, resources, and Team Combo tags stay on `fightingStyle`.
+**Cycle 1 launch lock-in (Jah, decided):** the eight archetypes ship **coupled 1-to-1** via `ROLE_TO_DEFAULT_STYLE`. Every launch crew member's `fightingStyle` is the default for their `role`. There is **no player-facing decouple, respec, or style-picker UI in Cycle 1**. The data schema still keeps `role` and `fightingStyle` as two separate fields so decoupling is a content and UI change later, not a migration. The prototype's Coupled/Decoupled toggle and 8x8 pickers were test tools only and must not ship.  
+**Future rule (not Cycle 1):** recruits, Devil Fruit users, and custom builds may decouple them (a `navigator` who fights as `twin-tide-bladesman`, a `cook` who awakens a fruit and becomes `weather-mage`, and so on). Ship bonuses, story `requiredCrewRole` gates, and exploration hooks stay on `role`. Combat verbs, resources, and Team Combo tags stay on `fightingStyle`.
 
 ### 1.3 Design goal
 
@@ -207,6 +209,95 @@ Resolution order at runtime:
 - Open-world: J/K/L/I + dodge + crew swap 1–4 (existing). Slot labels come from active fighter’s **fighting style**.
 - Turn-based: weapon / powers / move / dash / food; powers filtered from the active combatant’s **kit**, not a flat shared list.
 - Swapping mid-OW fight recalculates dodge from the new fighter’s speed (already implemented) and swaps style HUD / resource widget.
+
+### 3.6 Open-world melee strike-shape geometry (`meleeProfile`)
+
+Jah's rule: melee reach depends on the weapon, and strike width depends on the motion. Slashing, swinging, hooks, and haymakers sweep a **wide arc**. Piercing strikes, stabs, and straight jabs hit a **narrow cone** but reach slightly farther. The prototype validated this as a **two-axis contract**: weapon reach (axis 1) combined with strike shape (axis 2).
+
+**Axis 1: weapon reach class** (base radius, world units on the XZ plane):
+
+| Weapon class | Base reach | Typical weapons |
+| --- | --- | --- |
+| `hand` | 1.6 | Fists, kicks, unarmed |
+| `sword` | 2.8 | Cutlass, sabre, one-handed blades |
+| `staff` | 3.6 | Staves, long handles, concertina swing |
+| `spear` | 4.6 | Spears, halberds, polearms |
+
+**Axis 2: strike shape:**
+
+| Strike shape | Motion examples | Arc angle | Reach multiplier |
+| --- | --- | --- | --- |
+| `wide` (Wide Arc) | slash, swing, hook punch, haymaker, sweeping kick | 120 degrees | x1.00 |
+| `narrow` (Narrow Cone) | pierce, stab, straight jab, thrust | 36 degrees | x1.12 |
+
+**Effective result (verified in the prototype; the earlier per-weapon angles of 140/100/120/40 degrees from the intermediate build are superseded):**
+
+| Weapon | Wide Arc reach / angle | Narrow Cone reach / angle |
+| --- | --- | --- |
+| hand | 1.60 / 120 deg | 1.79 / 36 deg |
+| sword | 2.80 / 120 deg | 3.14 / 36 deg |
+| staff | 3.60 / 120 deg | 4.03 / 36 deg |
+| spear | 4.60 / 120 deg | 5.15 / 36 deg |
+
+The prototype's `verify.mjs` asserts the spear case exactly: Wide 4.60u / 120 deg versus Narrow 5.15u / 36 deg.
+
+**Hit test.** A target is hit when its XZ distance from the attacker is at most `reach + 0.05` and the absolute angle between the attacker's facing and the direction to the target is at most `arc / 2 + 0.02 rad`. A target at near-zero distance always counts as hit.
+
+**Per-skill default (Auto).** Each melee power authors a `strikeShape` of `wide` or `narrow`. If a melee power omits it, derive it from its open-world hit shape: `thrust` becomes `narrow`, `meleeArc` becomes `wide`. In production the shape always comes from the power's authored value (the prototype's HUD override of Wide/Narrow was a tester control and must not ship). Authored values from the prototype:
+
+| Style | Skill | Hit shape | `strikeShape` |
+| --- | --- | --- | --- |
+| Gale Oathblade | Cutlass Gale-Cut (J) | `meleeArc` | wide |
+| Twin-Tide Bladesman | Twin Sabre String (J) | `meleeArc` | wide |
+| Twin-Tide Bladesman | Rising Slash (K) | `meleeArc` | wide |
+| Twin-Tide Bladesman | Twin Eclipse (I) | `thrust` | narrow |
+| Hearth Striker | Pan-Iron Jab (J) | `thrust` | narrow |
+| Hearth Striker | Ember Kick (K) | `meleeArc` | wide |
+| Hearth Striker | Banquet Break (I) | `aoePulse` | wide |
+| Keel Bulwark | Halberd Drive (J) | `thrust` | narrow |
+| Keel Bulwark | Hull Breaker (K) | `aoePulse` | wide |
+| Tide Mender | Nerve Pinch (L) | `thrust` | narrow |
+| Shanty Weaver | Concertina Bash (J) | `meleeArc` | wide |
+
+**Weapon class per style.** The prototype's "Weapon Reach" dropdown was a tester control. Production reads the weapon class from the fighter's equipped weapon. Add an optional `reachClass: 'hand' | 'sword' | 'staff' | 'spear'` to `WeaponData` in `src/data/weapons.json`, defaulting from the weapon's existing `range` when absent. Prototype default pairings, useful as seed data: Gale Oathblade sword, Twin-Tide Bladesman sword, Weather Mage staff, Hearth Striker hand, Keel Bulwark spear, Tide Mender hand, Shanty Weaver staff. Ranged styles do not use melee reach.
+
+**Single source of geometry.** One pure helper (`resolveMeleeStrikeProfile` plus `isInMeleeStrike`) is the only place reach, arc, and hit tests are computed. The **live floor preview** (a translucent wedge on the ground in front of the active fighter, shown while a melee slot is held, hovered, or on cooldown readiness) and **open-world hit detection** must both call this helper. Never duplicate the numbers in the scene and the combat code. This replaces today's distance-only melee check in `resolveOpenWorldPlayerAction`, which does not consider facing.
+
+**Interaction with the existing lunge.** Production currently pulls the attacker toward a target up to about 15.5 m (the "Z-Burst lunge"). With strike geometry, the lunge applies only when Target Lock is active or the power authors a `dashDistance`. In Free Aim, a melee press hits what is inside the wedge and does not auto-pull toward a distant enemy.
+
+### 3.7 Ranged aiming and Target Lock contract
+
+Ranged and spell skills (Crow's Nest Marksman, Weather Mage, Tide Mender projectiles, Shanty Weaver cone) need an aiming mechanism. The prototype validated a two-mode contract:
+
+| Mode | Behavior |
+| --- | --- |
+| **Free Aim** | Cursor reticle plus an aim line from the attacker, clamped to the power's range. A target is hit when its distance to the aim segment is within the beam half-width and it is within `range + 0.75`. Hits are sorted by closeness to the aim point. |
+| **Target Lock** | One locked enemy. A press hits only that enemy, and only if it is within `range + 0.75`. No locked target means no hit and a clear "No lock" prompt. |
+
+**Controls (prototype and Cycle 1 intent):** `R` toggles Free Aim and Target Lock; `Q` / `E` cycle the locked target; clicking an enemy locks it.
+
+**Production conflicts to resolve in the AI Studio build.** Today `Q` / `E` rotate the camera, `R` is the naval aim hold while sailing, and the repo already has a lock-on system (`lockOnEnabled`, `lockedTargetId`, `toggleTargetLock`, `cycleLockOnTarget` in `store.ts`, with a HUD cycle button). Decision for Cycle 1: **reuse the existing lock-on state as Target Lock** (`lockOnEnabled` true means Target Lock; false means Free Aim) rather than adding a parallel system. `R` toggles it only while on foot in an open-world fight; the naval aim hold keeps `R` while sailing. While Target Lock is on during an open-world fight, `Q` / `E` cycle targets; otherwise they keep rotating the camera, which also remains available on `[` / `]` and mouse orbit.
+
+**Per-power beam width.** The prototype used one generous half-width of 0.85 (plus 0.35 tolerance). Production authors `aim.beamHalfWidth` per ranged power. Starting values to tune in playtest: Flintlock Shot 0.5, Pinpoint Shot 0.35, Gilded Execution 0.6, Staff Arc 0.6, Scalpel Shot 0.5. Area powers (Squall Bolt, Charted Tempest) place their AoE on the aim point or locked target using their existing `aoeRadius`. Discordant Wave is a cone with its own authored angle.
+
+**HUD.** Show the current aim mode, the reticle or lock marker, and the aim line in Free Aim. Locked targets get a persistent ring and name.
+
+### 3.8 Prototype UX and combat contracts
+
+These came out of PR #4 playtesting and are required in production.
+
+1. **Gilded Execution and Field Surgery charge bar.** Both are charge skills (`chargeSeconds`: 1.2 for Gilded Execution, 1.4 for Field Surgery Protocol). Show a visible charge bar above the active fighter and on the I slot while charging. A charge is cancelled by moving (for Gilded Execution), dodging, swapping fighters, or switching combat mode. A cancel refunds 50% of the resource cost (rounded down) and applies a 1.5 second short cooldown.
+2. **Player-priority detonation window.** Companion AI Detonators must not cash `primed` or `marked` targets before the player can. When the player applies a primer to a target, companion detonators wait a short window (starting value 2.5 seconds, tunable) before they may detonate that target. The player can detonate at any time. The existing once-per-target detonation lockout stays (4.0 seconds in open-world, once per round in turn-based).
+3. **Shanty Weaver Beat metronome.** Beat Track (0-8) must be readable without text. Show a segmented 8-beat meter with a pulse on each beat lost during decay, and an amber warning at 2 beats or fewer. Decay starts after 0.6 seconds of inactivity and runs at 0.35 beats per second.
+4. **Solo Shanty Weaver encounter sizing.** The Weaver's direct damage is intentionally low. A party of one Weaver must be able to clear tier-1 encounters (at most 2 standard enemies, no elites) without needing the other styles. Do not hard-gate any early encounter on the Weaver, and do not size solo-Weaver encounters like a full party.
+5. **HUD note when role and style differ.** Show Role and Style as two separate labels. When `role` differs from the style's default ship role, show a small mismatch badge. This cannot occur in Cycle 1 content (coupled launch) but the component is built now because data is already orthogonal.
+6. **Handoff stub honesty.** The prototype's turn-based view proves state preservation only. Full BG3-style turn-based expression of each kit is a separate acceptance track from the handoff (see §9.5).
+7. **Companion AI tuning.** Enabler and Amplifier heuristics (Keel Bulwark, Gale Oathblade, Tide Mender) were coarse in the prototype. Keep AI keyed to style combo tags and tune in playtest.
+8. **Cosmetic log bug.** The prototype printed "for undefined" on the Horizon Shanty buff. It is fixed in the prototype; production log lines must always resolve a duration or omit the clause.
+
+### 3.9 Cycle 1 hard dependency: `setCombatMode` state preservation
+
+The §3.4 contract is a **hard dependency**, not a nice-to-have. Today `store.setCombatMode()` clears `openWorldFight` or `combat` and restarts the encounter by id, which wipes HP, cooldowns, statuses, and (once they exist) class resources. Distinct kits are not shippable until switching modes preserves them. The prototype proved the conversion rules (HP, positions, statuses, cooldowns, class resources, `role`, `fightingStyle`; 1 turn equals 4.0 seconds; mid-charge cancels with a 50% refund; mid-Riposte keeps `braced` with the reaction armed) and its Mode Handoff Inspector shows pre and post snapshots.
 
 ---
 
@@ -649,7 +740,9 @@ Migration for existing `crew.json` rows:
 | Imported JSON missing `classKits` | Code defaults from `ROLE_TO_DEFAULT_STYLE` |
 | Powers missing `openWorld` profile | Fall back to category cooldown helpers |
 | Future decoupled recruit | Persist explicit `fightingStyle` ≠ default; ship bonus still from `role` |
-| Mid-fight mode toggle before handoff lands | Keep restart behind flag until §3.4 ships |
+| Mid-fight mode toggle before handoff lands | Keep restart behind flag until §3.4 ships (but §3.9 makes the handoff a Cycle 1 requirement) |
+| Cycle 1 launch crew | Write explicit `fightingStyle` equal to the role default on all eight crew rows; no UI changes it |
+| Old save with crew rows lacking new fields | `resolveFightingStyle` fills the style; `meleeProfile` and `aim` fall back to authored defaults; saves keep loading (`PersistedSaveData.db` carries crew) |
 
 ### 6.5 Example kits (3 contrasting styles)
 
@@ -756,6 +849,60 @@ Migration for existing `crew.json` rows:
 }
 ```
 
+### 6.6 Cycle 1 additions: melee profile, aiming, and charge fields
+
+```ts
+export type WeaponReachClass = 'hand' | 'sword' | 'staff' | 'spear';
+export type StrikeShape = 'wide' | 'narrow';
+export type AimMode = 'free-aim' | 'target-lock';
+
+/** Two-axis open-world melee geometry. Single source of truth for preview AND hit detection. */
+export interface MeleeProfile {
+  reachClass: WeaponReachClass;
+  strikeShape: StrikeShape;
+  /** Resolved: baseReach * reachBias. */
+  reach: number;
+  /** Resolved arc in degrees (wide 120, narrow 36). */
+  arcDegrees: number;
+}
+
+export const WEAPON_REACH: Record<WeaponReachClass, number> = {
+  hand: 1.6,
+  sword: 2.8,
+  staff: 3.6,
+  spear: 4.6,
+};
+
+export const STRIKE_SHAPES: Record<StrikeShape, { arcDegrees: number; reachBias: number }> = {
+  wide: { arcDegrees: 120, reachBias: 1.0 },
+  narrow: { arcDegrees: 36, reachBias: 1.12 },
+};
+
+export function resolveMeleeProfile(
+  reachClass: WeaponReachClass,
+  strikeShape: StrikeShape,
+): MeleeProfile {
+  const shape = STRIKE_SHAPES[strikeShape];
+  return {
+    reachClass,
+    strikeShape,
+    reach: WEAPON_REACH[reachClass] * shape.reachBias,
+    arcDegrees: shape.arcDegrees,
+  };
+}
+
+// WeaponData gains:   reachClass?: WeaponReachClass
+// OpenWorldPowerProfile gains (melee powers):  strikeShape?: StrikeShape
+// OpenWorldPowerProfile gains (ranged powers): aim?: { beamHalfWidth: number }
+// OpenWorldPowerProfile already has chargeSeconds for Gilded Execution (1.2) and Field Surgery (1.4)
+```
+
+Constants carried from the prototype: `DETONATION_LOCKOUT_SECONDS = 4.0`, `TURN_SECONDS = 4.0`, `HIGH_GROUND_Y = 2.4` (high ground counts at `y >= 2.25`), `MELEE_ACCURACY_SOFTFAIL_RANGE = 3.0` (Crow's Nest accuracy soft-fails under this range), `FREE_AIM_BEAM_HALF_WIDTH = 0.85` (prototype only; replaced by per-power values).
+
+Status durations used by the prototype (open-world seconds / turn-based turns): burning 8 / 2, stunned 2 / 1, bolstered 8 / 2, guarded 6 / 2, bleeding 8 / 2, primed 8 / 2, marked 8 / 2, resonating 8 / 2, braced 6 / 2.
+
+Class resource behaviors confirmed in the prototype: Crow's Nest Stillness Focus gains 18 per second while still, plus 12 per second more on high ground, and drains 28 per second while moving; Shanty Weaver Beat Track decays 0.35 per second after 0.6 seconds of inactivity; Keel Bulwark converts damage taken while Braced into Brace Integrity; Twin-Tide Bladesman gains Focus Edge from Riposte and crits.
+
 ---
 
 ## 7. Edge Cases, Failure Modes & Balance Guardrails
@@ -779,7 +926,7 @@ Migration for existing `crew.json` rows:
 | Case | Spec behavior |
 | --- | --- |
 | Mid-cooldown | Convert via §3.4; never refresh |
-| Mid-charge | Cancel; refund 50% resource; short CD |
+| Mid-charge | Cancel; refund 50% of cost (rounded down); 1.5 s short CD (verified in prototype) |
 | Mid-Riposte | Preserve as `braced` + reaction available |
 | Flee | Clear fight-local resources; keep `role` + `fightingStyle` |
 | Style mismatch on save | Re-resolve kit; clamp resource to new max |
@@ -807,6 +954,7 @@ Migration for existing `crew.json` rows:
 
 **Files:** `src/data/schema.ts`, `src/data/powers.json`, new `src/data/classKits.json`, `src/data/crew.json`, `src/data/database.ts`.  
 **Work:** Add `FightingStyleId`, `fightingStyle?`, `ROLE_TO_DEFAULT_STYLE`, `resolveFightingStyle`; author eight kits; replace overlapping skills; set `requiredFightingStyle`.  
+**Cycle 1 lock-in:** write explicit coupled `fightingStyle` on all eight crew rows; add no decouple or respec UI.  
 **Verify:** Seed DB loads; every default role resolves expected style; no two kits share signature IDs; omitting `fightingStyle` still resolves.
 
 ### Phase B — Store & runtime resources
@@ -825,12 +973,13 @@ Migration for existing `crew.json` rows:
 
 **Files:** `src/game/openWorldCombat.ts`, `src/scene/OceanWorld.tsx`, `src/components/GameHud.tsx`.  
 **Work:** Kit-aware slots via fighting style; OW profiles; Team Combo tags; resources; charge skills.  
-**Verify:** J/K/L/I differ by style; no universal Twin Tide fallback; AI uses style tags.
+**Also in this phase:** strike-shape geometry helper (§3.6) shared by the floor preview and hit detection; Free Aim and Target Lock (§3.7); charge bar, priority window, and Beat metronome (§3.8).  
+**Verify:** J/K/L/I differ by style; no universal Twin Tide fallback; AI uses style tags; spear Wide is 4.60 / 120 deg and Narrow is 5.15 / 36 deg; preview and hit test agree.
 
 ### Phase E — Mode handoff
 
 **Files:** `src/game/store.ts` + converter helper.  
-**Work:** Implement §3.4; stop cold restart.  
+**Work:** Implement §3.4 and §3.9; stop cold restart. This phase is a hard dependency for shipping distinct kits.  
 **Verify:** Toggle preserves HP, statuses, resources, and style id.
 
 ### Phase F — HUD / VFX / polish
@@ -876,58 +1025,36 @@ Optional fourth toggle later: force one fighter to `role: navigator` + `fighting
 **Pass if:** blind labels match; trio clear beats best solo without a single mandatory rotation; Riposte and charged Execution produce intentional moments; optional decouple label does not imply the kit “is” the ship job.  
 **Fail if:** kits differ only by numbers; Shanty Weaver is mandatory; slot confusion persists; resources invisible; UI collapses Role and Style into one word.
 
+### 9.5 Prototype results (PR #4, merged)
+
+**What shipped in the prototype** (`prototypes/c1-2-crew-class-styles/`, zero `src/` edits): all eight fighting styles with full 4-skill J/K/L/I kits, class resources, range bands, aiming, and Section 3.4 handoff; Coupled and Decoupled role/style controls with a full 8x8 matrix; weapon reach and strike-shape selectors with a live floor preview; Free Aim and Target Lock; a Mode Handoff Inspector.
+
+**Validation.** `node verify.mjs` passes 133 of 133 assertions. Hosted Chromium checks confirmed all eight roles Coupled 1-to-1, the full 8x8 Decoupled matrix, Spear Wide 4.60u / 120 deg versus Narrow 5.15u / 36 deg, and Tab handoff preserving state, with zero app errors.
+
+**What worked.** The eight kits are distinguishable from resource and verb alone. Role and style orthogonality is clean (combat keys only on `fightingStyle`). Weapon reach times strike shape makes spear and jab versus hand and haymaker measurable on the floor preview. Section 3.4 handoff preserved HP, resources, cooldowns, and statuses. Crow's Nest is strong on high ground and weak in melee.
+
+**What felt rough, and where it landed in this spec.**
+
+| Finding | Resolution |
+| --- | --- |
+| Gilded Execution and Field Surgery need a visible charge bar | §3.8 item 1 |
+| Companion detonators steal primed targets | §3.8 item 2 (player-priority window) |
+| Beat decay is easy to miss | §3.8 item 3 (metronome) |
+| Solo Shanty Weaver is underpowered | §3.8 item 4 (encounter sizing) |
+| No HUD hint when role differs from default style | §3.8 item 5 |
+| Free Aim beam width too generous | §3.7 per-power `aim.beamHalfWidth` |
+| Turn-based view is a thin handoff stub | §3.8 item 6; full turn-based kit expression is a separate acceptance track |
+| Companion AI heuristics coarse for Enabler/Amplifier kits | §3.8 item 7 |
+| Prototype Weapon dropdown and Wide/Narrow override are tester controls | §3.6: production reads weapon class and authored per-skill shape |
+| Prototype damage numbers are flat feel values | Production uses the dice in §4 through the existing d20 pipeline |
+
+**Prototype hosted link (pinned):** https://rawcdn.githack.com/jachiike-madubuko/jah-piece/a50af7d3312e474ff1b85eb4efcd7f025591dc68/prototypes/c1-2-crew-class-styles/index.html
+
 ---
 
-## 10. Google AI Studio Prompt Draft
+## 10. Google AI Studio Prompt
 
-> Finalize later as `docs/product/prompts/crew-class-fighting-styles-aistudio.md` after Proto.
-
-```text
-You are implementing Jah-Piece follow-up work: Distinct Crew Class Fighting Styles.
-
-GOAL
-Make combat kits distinct in BOTH open-world and turn-based modes. Separate ship/crew role from combat fighting style.
-
-READ FIRST
-- docs/product/specs/crew-class-fighting-styles.md (source of truth, including BG3/5e mapping)
-- src/data/crew.json, powers.json, schema.ts
-- src/game/openWorldCombat.ts, combatEngine.ts, store.ts
-
-HARD RULES
-- Keep CrewRole (ship/roster/exploration) and FightingStyleId (combat kit) as distinct fields.
-- Launch defaults are 1-to-1 via ROLE_TO_DEFAULT_STYLE, but resolveFightingStyle must support future decoupling.
-- Combat engines MUST key kits off fightingStyle, never if (role === 'navigator') for verbs.
-- Story/ship gates that use requiredCrewRole stay on role.
-- Artificer is 5e-only flavor for shipwright fantasy; combat style is Keel Bulwark (BG3 Barbarian Wildheart DNA).
-- No naval/story redesign. No universal Twin Tide I-slot fallback.
-
-DEFAULT STYLE MAP
-- captain → gale-oathblade (BG3 Paladin / Oath of Vengeance DNA)
-- swordsman → twin-tide-bladesman (BG3 Fighter / Battle Master)
-- navigator → weather-mage (BG3 Sorcerer / Storm Sorcery)
-- cook → hearth-striker (BG3 Monk / Open Hand)
-- shipwright → keel-bulwark (BG3 Barbarian / Wildheart; Artificer 5e-only overlay)
-- doctor → tide-mender (BG3 Cleric / Life)
-- sniper → crows-nest-marksman (BG3 Ranger / Hunter + Mark)
-- musician → shanty-weaver (BG3 Bard / Lore or Valor)
-
-IMPLEMENTATION ORDER
-1) Schema: FightingStyleId, fightingStyle?, ROLE_TO_DEFAULT_STYLE, resolveFightingStyle, classKits.json
-2) Migrate skills to style signatures; requiredFightingStyle on powers
-3) Runtime classResources on Combatant + OpenWorldFightState
-4) Kit-aware slots + Team Combo tags
-5) Mode handoff conversion (replace encounter restart)
-6) HUD: show Role and Style as separate labels; resource meters
-
-ACCEPTANCE
-- Omitting fightingStyle resolves to role default.
-- Explicit fightingStyle overrides role default.
-- No two styles share signature power IDs.
-- Solo bursts work reduced.
-- Detonation once per target per round/4s.
-- setCombatMode preserves HP and converts resources/cooldowns.
-- Tests cover resolveFightingStyle, riposte, mark detonation, mode conversion.
-```
+The final, ready-to-paste implementation prompt lives at [`docs/product/prompts/crew-class-fighting-styles-aistudio.md`](../prompts/crew-class-fighting-styles-aistudio.md). It is self-contained and encodes the Cycle 1 lock-in: coupled 1-to-1 launch mapping with the orthogonal `role` / `fightingStyle` schema preserved, two-axis melee geometry, Free Aim and Target Lock, the HUD contracts in §3.8, and the `setCombatMode` state preservation in §3.9. If this spec and the prompt ever disagree, update both in the same PR.
 
 ---
 
@@ -953,6 +1080,10 @@ ACCEPTANCE
 | BG3 / 5e 1-to-1 mapping | Jah review on PR #3; §2.7 |
 | Proto before Studio | Cycle workflow §3 |
 | Dual-mode contract | Supports later C1-1 / Phase 1 mode work |
+| Coupled 1-to-1 launch lock-in | Jah decision, Cycle 1 (`go, lock in the coupled roles`); §1.2 |
+| Melee strike-shape geometry, Free Aim vs Target Lock | Jah playtest feedback on PR #4; §3.6, §3.7 |
+| Prototype findings and validation | PR #4 (133/133 `verify.mjs`); §3.8, §9.5 |
+| Final AI Studio prompt | `docs/product/prompts/crew-class-fighting-styles-aistudio.md` |
 
 ---
 
