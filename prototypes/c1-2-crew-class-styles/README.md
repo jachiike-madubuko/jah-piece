@@ -8,7 +8,7 @@ Isolated, zero-build HTML / Three.js slice for Cycle 1 issue [#2](https://github
 
 Verified in headless Chromium (Three.js canvas; all 8 styles; Role/Style/Aim/Weapon/Strike Shape controls; zero app console errors). rawgit.hack may show a one-time “Open the page” interstitial.
 
-- **Pinned commit (preferred):** updated in PR #4 after each push (see PR description).
+- **Pinned commit (preferred):** https://rawcdn.githack.com/jachiike-madubuko/jah-piece/a50af7d3312e474ff1b85eb4efcd7f025591dc68/prototypes/c1-2-crew-class-styles/index.html
 - **Branch tip:** https://raw.githack.com/jachiike-madubuko/jah-piece/cursor/c1-2-crew-class-styles-107b/prototypes/c1-2-crew-class-styles/index.html
 
 All asset paths are relative (`./css/...`, `./js/...`).
