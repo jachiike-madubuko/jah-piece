@@ -35,6 +35,8 @@ import {
   facingToward,
   AIM_MODES,
   WEAPON_TYPES,
+  STRIKE_SHAPE_MODES,
+  getSlotPower,
 } from './combatLogic.js';
 import { createArena } from './arena.js';
 import { createHud } from './hud.js';
@@ -59,33 +61,62 @@ function enemyLayout() {
   ];
 }
 
+function mk(opts) {
+  const kit = getKit(opts.fightingStyle);
+  return createFighter({
+    weaponType: kit?.preferredWeapon || 'sword',
+    ...opts,
+  });
+}
+
 function buildParty(scenarioId, startDecoupled) {
-  const bladesman = createFighter({
-    id: 'crew-bladesman',
+  const bladesman = mk({
+    id: 'crew-1',
     name: 'Ryo Tide',
     role: startDecoupled ? 'navigator' : 'swordsman',
     fightingStyle: 'twin-tide-bladesman',
     position: { x: -2, y: 0, z: 2 },
     hp: 110,
-    weaponType: 'sword',
   });
-  const marksman = createFighter({
-    id: 'crew-marksman',
+  const marksman = mk({
+    id: 'crew-2',
     name: 'Nell Crow',
     role: 'sniper',
     fightingStyle: 'crows-nest-marksman',
     position: { x: -4, y: 0, z: 0 },
     hp: 90,
-    weaponType: 'hand',
   });
-  const shanty = createFighter({
-    id: 'crew-shanty',
+  const shanty = mk({
+    id: 'crew-3',
     name: 'Pip Weaver',
     role: 'musician',
     fightingStyle: 'shanty-weaver',
     position: { x: -3, y: 0, z: -2 },
     hp: 95,
-    weaponType: 'staff',
+  });
+  const captain = mk({
+    id: 'crew-1',
+    name: 'Kaelen Gale',
+    role: 'captain',
+    fightingStyle: 'gale-oathblade',
+    position: { x: -2, y: 0, z: 2 },
+    hp: 115,
+  });
+  const mage = mk({
+    id: 'crew-2',
+    name: 'Mira Squall',
+    role: 'navigator',
+    fightingStyle: 'weather-mage',
+    position: { x: -4, y: 0, z: 0 },
+    hp: 88,
+  });
+  const doctor = mk({
+    id: 'crew-3',
+    name: 'Sera Tide',
+    role: 'doctor',
+    fightingStyle: 'tide-mender',
+    position: { x: -3, y: 0, z: -2 },
+    hp: 92,
   });
 
   switch (scenarioId) {
@@ -97,6 +128,8 @@ function buildParty(scenarioId, startDecoupled) {
       return [shanty];
     case 'duo':
       return [bladesman, marksman];
+    case 'full-eight':
+      return [captain, mage, doctor];
     case 'decoupled':
       return [bladesman, marksman, shanty];
     case 'trio':
@@ -113,6 +146,7 @@ export function startGame({ canvasHost, hudRoot }) {
   let scenarioId = 'trio';
   let couplingMode = 'coupled'; // 'coupled' | 'decoupled'
   let aimMode = AIM_MODES.FREE;
+  let strikeShapeMode = STRIKE_SHAPE_MODES.AUTO;
   let lockedTargetId = null;
   let aimPoint = { x: 0, y: 0, z: 4 };
   let lastHandoff = null;
@@ -131,6 +165,7 @@ export function startGame({ canvasHost, hudRoot }) {
     round: 1,
     turnIndex: 0,
     aimMode,
+    strikeShapeMode,
     couplingMode,
     lockedTargetId,
   };
@@ -149,8 +184,9 @@ export function startGame({ canvasHost, hudRoot }) {
     hud.renderFighter(f, state.mode, { aimMode });
     hud.renderSlots(f, state.mode);
     hud.renderParty(state.fighters, f?.id);
-    hud.syncIdentityControls(f, couplingMode);
+    hud.syncIdentityControls(f, couplingMode, strikeShapeMode);
     hud.setAimModeUI(aimMode);
+    hud.setStrikeShapeUI(strikeShapeMode);
     hud.setLockReadout(lockedEnemy());
   }
 
@@ -175,6 +211,8 @@ export function startGame({ canvasHost, hudRoot }) {
     state.lockedTargetId = null;
     aimMode = AIM_MODES.FREE;
     state.aimMode = aimMode;
+    strikeShapeMode = STRIKE_SHAPE_MODES.AUTO;
+    state.strikeShapeMode = strikeShapeMode;
     hud.setMode(state.mode);
     hud.setActiveScenario(scenarioId);
     hud.setHandoff(null);
@@ -279,7 +317,19 @@ export function startGame({ canvasHost, hudRoot }) {
     if (!f || !WEAPON_TYPES[weaponType]) return;
     f.weaponType = weaponType;
     const w = WEAPON_TYPES[weaponType];
-    hud.log(`${f.name}: weapon→${w.label} (${w.reach}u / ${w.arcDegrees}°)`, 'system');
+    hud.log(`${f.name}: weapon→${w.label} (${w.reach}u)`, 'system');
+    refreshHud();
+  }
+
+  function onStrikeShape(mode) {
+    strikeShapeMode =
+      mode === 'wide'
+        ? STRIKE_SHAPE_MODES.WIDE
+        : mode === 'narrow'
+          ? STRIKE_SHAPE_MODES.NARROW
+          : STRIKE_SHAPE_MODES.AUTO;
+    state.strikeShapeMode = strikeShapeMode;
+    hud.log(`Strike shape: ${strikeShapeMode}`, 'system');
     refreshHud();
   }
 
@@ -297,7 +347,7 @@ export function startGame({ canvasHost, hudRoot }) {
     );
 
     if (isMeleePower(result.power)) {
-      arena.flashMeleeStrike(attacker.weaponType || 'sword');
+      arena.flashMeleeStrike(attacker.weaponType || 'sword', strikeShapeMode, result.power);
     }
 
     for (const r of result.results || []) {
@@ -320,6 +370,7 @@ export function startGame({ canvasHost, hudRoot }) {
       lockedTargetId,
       facingRadians: fighter.facing ?? 0,
       weaponTypeId: fighter.weaponType || 'sword',
+      strikeShapeMode,
       useWeaponMelee: true,
       useAimFilter: true,
     };
@@ -494,20 +545,31 @@ export function startGame({ canvasHost, hudRoot }) {
     if (iFrames > 0) return;
     const fighter = target;
     if (fighter.classResource?.stanceActive || hasStatus(fighter, 'braced')) {
-      fighter.classResource = {
-        ...fighter.classResource,
-        stanceActive: false,
-        stanceTimeLeft: 0,
-      };
-      clearStatus(fighter, 'braced');
-      fighter.reactionAvailable = false;
-      gainFocusEdge(fighter, 1);
-      enemy.hp = Math.max(0, enemy.hp - 12);
-      arena.flashHit(enemy.id);
-      arena.telegraphSkill(fighter, getPower('pwr-rising-slash'), enemy);
-      hud.log(`${fighter.name}: RIPOSTE! Negated hit and countered ${enemy.name} for 12`, 'combo');
-      refreshHud();
-      return;
+      // Keel: damage taken while braced → Brace Integrity
+      if (resolveFightingStyle(fighter) === 'keel-bulwark') {
+        fighter.classResource.value = Math.min(
+          fighter.classResource.max,
+          fighter.classResource.value + dmg,
+        );
+      }
+      if (resolveFightingStyle(fighter) === 'twin-tide-bladesman') {
+        fighter.classResource = {
+          ...fighter.classResource,
+          stanceActive: false,
+          stanceTimeLeft: 0,
+        };
+        clearStatus(fighter, 'braced');
+        fighter.reactionAvailable = false;
+        gainFocusEdge(fighter, 1);
+        enemy.hp = Math.max(0, enemy.hp - 12);
+        arena.flashHit(enemy.id);
+        arena.telegraphSkill(fighter, getPower('pwr-rising-slash'), enemy);
+        hud.log(`${fighter.name}: RIPOSTE! Negated hit and countered ${enemy.name} for 12`, 'combo');
+        refreshHud();
+        return;
+      }
+      // Brace plate / other braced: reduce incoming, keep stance briefly
+      dmg = Math.max(1, Math.floor(dmg * 0.4));
     }
     fighter.hp = Math.max(0, fighter.hp - dmg);
     arena.flashHit(fighter.id);
@@ -608,6 +670,7 @@ export function startGame({ canvasHost, hudRoot }) {
     onRoleChange,
     onStyleChange,
     onWeaponChange,
+    onStrikeShape,
     onCycleLock: cycleLock,
   });
 
@@ -708,11 +771,13 @@ export function startGame({ canvasHost, hudRoot }) {
       }
     }
 
+    const band = fighter ? getKit(resolveFightingStyle(fighter))?.engagementBand : null;
+    const previewPower = fighter ? getSlotPower(resolveFightingStyle(fighter), 'J') : null;
     const showMelee =
       state.mode === 'open-world' &&
       fighter &&
       fighter.hp > 0 &&
-      getKit(resolveFightingStyle(fighter))?.engagementBand === 'melee';
+      (band === 'melee' || isMeleePower(previewPower));
 
     const showAim =
       state.mode === 'open-world' &&
@@ -731,6 +796,8 @@ export function startGame({ canvasHost, hudRoot }) {
           position: fighter?.position,
           facing: fighter?.facing ?? 0,
           weaponTypeId: fighter?.weaponType || 'sword',
+          strikeShapeMode,
+          power: previewPower,
         },
         aim: {
           mode: aimMode,
@@ -754,6 +821,7 @@ export function startGame({ canvasHost, hudRoot }) {
     getState: () => ({
       ...state,
       aimMode,
+      strikeShapeMode,
       couplingMode,
       lockedTargetId,
       aimPoint,
@@ -764,6 +832,7 @@ export function startGame({ canvasHost, hudRoot }) {
     swapTo,
     setCouplingMode,
     setAimMode,
+    onStrikeShape,
     cycleLock,
     onRoleChange,
     onStyleChange,
@@ -776,7 +845,6 @@ export function startGame({ canvasHost, hudRoot }) {
     },
     hud,
     arena,
-    // Back-compat for older verify hooks
     applyDecouple: (on) => setCouplingMode(on ? 'decoupled' : 'coupled'),
   };
   window.__C12_PROTO__ = api;

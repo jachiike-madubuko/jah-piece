@@ -13,15 +13,13 @@ import {
   PROTO_FIGHTING_STYLES,
   WEAPON_TYPES,
   AIM_MODES,
+  STRIKE_SHAPE_MODES,
+  STYLE_LABELS,
   defaultRoleForStyle,
   ROLE_TO_DEFAULT_STYLE,
+  resolveStrikeProfile,
+  getSlotPower,
 } from './combatLogic.js';
-
-const STYLE_LABELS = {
-  'twin-tide-bladesman': 'Twin-Tide Bladesman',
-  'crows-nest-marksman': "Crow's Nest Marksman",
-  'shanty-weaver': 'Shanty Weaver',
-};
 
 export function createHud(root) {
   root.innerHTML = `
@@ -60,11 +58,17 @@ export function createHud(root) {
           <button type="button" class="btn btn-mini" id="cycleLockBtn">Cycle Lock (Q/E)</button>
           <div id="lockReadout" class="lock-readout">No lock</div>
         </div>
-        <div class="panel-title tight">Weapon Type (melee reach)</div>
+        <div class="panel-title tight">Weapon Reach</div>
         <label class="field">
           <span>Weapon</span>
           <select id="weaponSelect"></select>
         </label>
+        <div class="panel-title tight">Strike Shape</div>
+        <div class="seg seg-3" id="strikeSeg">
+          <button type="button" class="seg-btn active" data-strike="auto">Auto</button>
+          <button type="button" class="seg-btn" data-strike="wide">Wide Arc</button>
+          <button type="button" class="seg-btn" data-strike="narrow">Narrow</button>
+        </div>
         <div id="weaponReach" class="weapon-reach"></div>
       </div>
       <div class="panel party-panel" id="partyPanel"></div>
@@ -111,6 +115,7 @@ export function createHud(root) {
     aimSeg: root.querySelector('#aimSeg'),
     cycleLockBtn: root.querySelector('#cycleLockBtn'),
     lockReadout: root.querySelector('#lockReadout'),
+    strikeSeg: root.querySelector('#strikeSeg'),
   };
 
   for (const role of SHIP_ROLES) {
@@ -129,17 +134,18 @@ export function createHud(root) {
   for (const w of Object.values(WEAPON_TYPES)) {
     const opt = document.createElement('option');
     opt.value = w.id;
-    opt.textContent = `${w.label} (${w.reach}u / ${w.arcDegrees}°)`;
+    opt.textContent = `${w.label} (${w.reach}u)`;
     els.weaponSelect.appendChild(opt);
   }
 
   const SCENARIOS = [
+    { id: 'trio', label: 'Core Trio' },
+    { id: 'full-eight', label: 'Swap Any Style' },
+    { id: 'duo', label: 'Twin-Tide + Crow\'s Nest' },
     { id: 'solo-bladesman', label: 'Solo Twin-Tide' },
     { id: 'solo-marksman', label: "Solo Crow's Nest" },
     { id: 'solo-shanty', label: 'Solo Shanty' },
-    { id: 'duo', label: 'Twin-Tide + Crow\'s Nest' },
-    { id: 'trio', label: 'Full Trio' },
-    { id: 'decoupled', label: 'Start Decoupled Trio' },
+    { id: 'decoupled', label: 'Start Decoupled' },
   ];
 
   for (const s of SCENARIOS) {
@@ -272,7 +278,7 @@ export function createHud(root) {
     `;
   }
 
-  function syncIdentityControls(fighter, couplingMode) {
+  function syncIdentityControls(fighter, couplingMode, strikeShapeMode = STRIKE_SHAPE_MODES.AUTO) {
     if (!fighter) return;
     suppressChange = true;
     els.roleSelect.value = fighter.role;
@@ -284,10 +290,18 @@ export function createHud(root) {
       const expected = defaultRoleForStyle(resolveFightingStyle(fighter));
       els.mismatchBadge.textContent = `Ship job ≠ combat kit (style default role: ${expected})`;
     }
-    const w = WEAPON_TYPES[fighter.weaponType] || WEAPON_TYPES.sword;
-    els.weaponReach.textContent = `Reach ${w.reach}u · arc ${w.arcDegrees}° · ${w.shape}`;
+    const basic = getSlotPower(resolveFightingStyle(fighter), 'J');
+    const profile = resolveStrikeProfile(
+      fighter.weaponType || 'sword',
+      strikeShapeMode,
+      basic,
+    );
+    els.weaponReach.textContent = `${profile.label} · ${profile.reach.toFixed(2)}u / ${profile.arcDegrees}°`;
     for (const btn of els.coupleSeg.querySelectorAll('.seg-btn')) {
       btn.classList.toggle('active', btn.dataset.couple === couplingMode);
+    }
+    for (const btn of els.strikeSeg.querySelectorAll('.seg-btn')) {
+      btn.classList.toggle('active', btn.dataset.strike === strikeShapeMode);
     }
     suppressChange = false;
   }
@@ -295,6 +309,12 @@ export function createHud(root) {
   function setAimModeUI(aimMode) {
     for (const btn of els.aimSeg.querySelectorAll('.seg-btn')) {
       btn.classList.toggle('active', btn.dataset.aim === aimMode);
+    }
+  }
+
+  function setStrikeShapeUI(mode) {
+    for (const btn of els.strikeSeg.querySelectorAll('.seg-btn')) {
+      btn.classList.toggle('active', btn.dataset.strike === mode);
     }
   }
 
@@ -365,6 +385,11 @@ export function createHud(root) {
       if (!btn) return;
       handlers.onAimMode?.(btn.dataset.aim);
     });
+    els.strikeSeg.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-strike]');
+      if (!btn) return;
+      handlers.onStrikeShape?.(btn.dataset.strike);
+    });
 
     els.roleSelect.addEventListener('change', () => {
       if (suppressChange) return;
@@ -387,6 +412,7 @@ export function createHud(root) {
     renderParty,
     syncIdentityControls,
     setAimModeUI,
+    setStrikeShapeUI,
     setLockReadout,
     setMode,
     setHandoff,

@@ -7,7 +7,8 @@ import * as THREE from 'three';
 import {
   HIGH_GROUND_Y,
   isOnHighGround,
-  getWeaponProfile,
+  resolveStrikeProfile,
+  STRIKE_SHAPE_MODES,
 } from './combatLogic.js';
 
 const ARENA_SIZE = 28;
@@ -384,25 +385,38 @@ export function createArena(container) {
     }
   }
 
-  function rebuildMeleeMeshes(weaponTypeId) {
-    const w = getWeaponProfile(weaponTypeId);
-    const key = `${w.id}:${w.reach}:${w.arcDegrees}`;
+  function rebuildMeleeMeshes(weaponTypeId, strikeShapeMode, power) {
+    const p = resolveStrikeProfile(
+      weaponTypeId || 'sword',
+      strikeShapeMode || STRIKE_SHAPE_MODES.AUTO,
+      power || null,
+    );
+    const key = `${p.weaponTypeId}:${p.strikeShapeId}:${p.reach.toFixed(2)}:${p.arcDegrees}`;
     if (key === currentWeaponKey) return;
     currentWeaponKey = key;
-    const geo = buildArcGeometry(w.reach, w.arcDegrees);
+    const geo = buildArcGeometry(p.reach, p.arcDegrees);
     meleeMesh.geometry.dispose();
     meleeFlash.geometry.dispose();
     meleeMesh.geometry = geo;
     meleeFlash.geometry = geo.clone();
+    // Narrow = warmer tint, wide = cool tint
+    meleeMat.color.set(p.strikeShapeId === 'narrow' ? 0xffb86b : 0x6db3ff);
   }
 
-  function setMeleePreview({ visible, position, facing, weaponTypeId }) {
+  function setMeleePreview({
+    visible,
+    position,
+    facing,
+    weaponTypeId,
+    strikeShapeMode,
+    power,
+  }) {
     if (!visible || !position) {
       meleeMesh.visible = false;
       meleeFlash.visible = false;
       return;
     }
-    rebuildMeleeMeshes(weaponTypeId || 'sword');
+    rebuildMeleeMeshes(weaponTypeId || 'sword', strikeShapeMode, power);
     meleeMesh.visible = true;
     meleeMesh.position.set(position.x, position.y + 0.06, position.z);
     meleeMesh.rotation.x = -Math.PI / 2;
@@ -413,8 +427,8 @@ export function createArena(container) {
     meleeFlash.visible = meleeFlashAge < 0.35;
   }
 
-  function flashMeleeStrike(weaponTypeId) {
-    rebuildMeleeMeshes(weaponTypeId || 'sword');
+  function flashMeleeStrike(weaponTypeId, strikeShapeMode, power) {
+    rebuildMeleeMeshes(weaponTypeId || 'sword', strikeShapeMode, power);
     meleeFlashAge = 0;
     meleeFlash.visible = true;
     meleeFlashMat.opacity = 0.7;

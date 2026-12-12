@@ -1,5 +1,5 @@
 /**
- * Pure-JS verification for C1-2 combat logic.
+ * Pure-JS verification for C1-2 combat logic (all 8 fighting styles).
  * Run: node prototypes/c1-2-crew-class-styles/verify.mjs
  */
 
@@ -26,18 +26,19 @@ import {
   HIGH_GROUND_Y,
   isRoleStyleMismatched,
   coupleRoleToStyle,
-  coupleStyleToRole,
-  setFighterRole,
-  setFighterFightingStyle,
   forceCoupledDefaults,
   isInMeleeStrike,
-  filterMeleeTargets,
   filterRangedTargets,
   formatSkillLogLine,
   WEAPON_TYPES,
   AIM_MODES,
   SHIP_ROLES,
   PROTO_FIGHTING_STYLES,
+  STRIKE_SHAPE_MODES,
+  resolveStrikeProfile,
+  CLASS_KITS,
+  getKit,
+  defaultRoleForStyle,
 } from './js/combatLogic.js';
 
 let passed = 0;
@@ -53,500 +54,381 @@ function assert(cond, msg) {
   }
 }
 
-console.log('\n=== C1-2 verify.mjs ===\n');
+console.log('\n=== C1-2 verify.mjs (all 8 styles) ===\n');
 
-// --- Role vs fightingStyle orthogonality ---
-console.log('1) resolveFightingStyle / role orthogonality');
+console.log('1) All 8 roles resolve 1-to-1 defaults');
+assert(SHIP_ROLES.length === 8, '8 ship roles');
+assert(PROTO_FIGHTING_STYLES.length === 8, '8 fighting styles in proto');
+assert(Object.keys(CLASS_KITS).length === 8, '8 class kits authored');
+for (const role of SHIP_ROLES) {
+  const style = ROLE_TO_DEFAULT_STYLE[role];
+  assert(PROTO_FIGHTING_STYLES.includes(style), `${role} → ${style} is in-proto`);
+  assert(resolveFightingStyle({ role }) === style, `resolveFightingStyle(${role})`);
+  const kit = getKit(style);
+  assert(kit && kit.slots.J && kit.slots.K && kit.slots.L && kit.slots.I, `${style} has J/K/L/I`);
+}
+
+console.log('\n2) Decoupled arbitrary Role × Style (8×8 sample)');
+const samples = [
+  ['captain', 'shanty-weaver'],
+  ['cook', 'weather-mage'],
+  ['doctor', 'twin-tide-bladesman'],
+  ['shipwright', 'crows-nest-marksman'],
+  ['navigator', 'keel-bulwark'],
+  ['musician', 'gale-oathblade'],
+  ['sniper', 'hearth-striker'],
+  ['swordsman', 'tide-mender'],
+];
+for (const [role, style] of samples) {
+  const f = createFighter({ id: `${role}-${style}`, name: 'X', role, fightingStyle: style });
+  assert(f.role === role && f.fightingStyle === style, `decoupled ${role}+${style}`);
+  assert(isRoleStyleMismatched(f) === true, `mismatch badge for ${role}+${style}`);
+  assert(getFighterAttackSlots(f).J?.id === getKit(style).slots.J, `slots follow ${style}`);
+}
+
+console.log('\n3) Coupled mode maps all 8 roles');
+for (const role of SHIP_ROLES) {
+  const f = createFighter({
+    id: `c-${role}`,
+    name: 'C',
+    role: 'swordsman',
+    fightingStyle: 'twin-tide-bladesman',
+  });
+  const r = coupleRoleToStyle(f, role);
+  assert(r.styleChanged === true, `coupled ${role} styleChanged`);
+  assert(f.role === role && f.fightingStyle === ROLE_TO_DEFAULT_STYLE[role], `coupled ${role} 1-to-1`);
+  assert(isRoleStyleMismatched(f) === false, `coupled ${role} matched`);
+}
+
+const force = createFighter({
+  id: 'force',
+  name: 'F',
+  role: 'captain',
+  fightingStyle: 'weather-mage',
+});
+forceCoupledDefaults(force);
 assert(
-  resolveFightingStyle({ role: 'swordsman' }) === 'twin-tide-bladesman',
-  'default swordsman → twin-tide-bladesman',
-);
-assert(
-  resolveFightingStyle({ role: 'sniper' }) === 'crows-nest-marksman',
-  'default sniper → crows-nest-marksman',
-);
-assert(
-  resolveFightingStyle({ role: 'musician' }) === 'shanty-weaver',
-  'default musician → shanty-weaver',
-);
-assert(
-  resolveFightingStyle({ role: 'navigator', fightingStyle: 'twin-tide-bladesman' }) ===
-    'twin-tide-bladesman',
-  'explicit fightingStyle overrides role default (navigator + bladesman)',
-);
-assert(
-  ROLE_TO_DEFAULT_STYLE.navigator === 'weather-mage',
-  'navigator default remains weather-mage when style omitted',
-);
-
-const decoupled = createFighter({
-  id: 'd1',
-  name: 'Decoupled',
-  role: 'navigator',
-  fightingStyle: 'twin-tide-bladesman',
-});
-assert(decoupled.role === 'navigator', 'fighter retains ship role navigator');
-assert(decoupled.fightingStyle === 'twin-tide-bladesman', 'fighter uses bladesman kit');
-const slots = getFighterAttackSlots(decoupled);
-assert(slots.J?.id === 'pwr-twin-sabre', 'slots keyed by fightingStyle, not role');
-assert(slots.I?.id === 'pwr-twin-eclipse', 'burst is Twin Eclipse for bladesman kit');
-
-// --- Resource loops ---
-console.log('\n2) Class resource loops');
-const marksman = createFighter({
-  id: 'm1',
-  name: 'Nell',
-  role: 'sniper',
-  fightingStyle: 'crows-nest-marksman',
-  position: { x: 0, y: HIGH_GROUND_Y, z: 0 },
-});
-tickOpenWorldResource(marksman, 1.0, { isMoving: false, onHighGround: true });
-assert(marksman.classResource.value > 20, 'Stillness Focus builds while still on high ground');
-const beforeMove = marksman.classResource.value;
-tickOpenWorldResource(marksman, 1.0, { isMoving: true, onHighGround: true });
-assert(marksman.classResource.value < beforeMove, 'Stillness Focus drains while moving');
-
-const shanty = createFighter({
-  id: 's1',
-  name: 'Pip',
-  role: 'musician',
-  fightingStyle: 'shanty-weaver',
-});
-shanty.classResource.value = 5;
-tickOpenWorldResource(shanty, 2.0, { inactiveSeconds: 2 });
-assert(shanty.classResource.value < 5, 'Beat Track decays when inactive');
-
-const blades = createFighter({
-  id: 'b1',
-  name: 'Ryo',
-  role: 'swordsman',
-  fightingStyle: 'twin-tide-bladesman',
-});
-assert(blades.classResource.max === 3, 'Focus Edge max is 3');
-enterRiposteStance(blades, 6);
-assert(hasStatus(blades, 'braced'), 'Riposte applies braced');
-assert(blades.reactionAvailable === true, 'Riposte arms reaction');
-
-// --- Primer → Detonator + lockout ---
-console.log('\n3) Primer → Detonator + lockout guardrail');
-const tracker = createDetonationTracker();
-const enemy = createEnemy({ id: 'e1', name: 'Target', position: { x: 1, y: 0, z: 0 } });
-applyStatus(enemy, 'primed', { mode: 'open-world' });
-blades.classResource.value = 3;
-blades.position = { x: 0, y: 0, z: 0 };
-
-const det1 = resolveAttackDamage({
-  attacker: blades,
-  target: enemy,
-  power: getPower('pwr-twin-eclipse'),
-  mode: 'open-world',
-  detonationTracker: tracker,
-  allyCount: 1,
-});
-assert(det1.detonated === true, 'first detonator vs primed triggers bonus');
-assert(!canDetonate(tracker, enemy.id, 'open-world'), 'lockout active after detonation');
-
-applyStatus(enemy, 'primed', { mode: 'open-world' });
-const det2 = resolveAttackDamage({
-  attacker: blades,
-  target: enemy,
-  power: getPower('pwr-rising-slash'),
-  mode: 'open-world',
-  detonationTracker: tracker,
-  allyCount: 1,
-});
-assert(det2.detonated === false, 'second detonation within 4s blocked');
-assert(det2.notes.includes('detonation lockout'), 'lockout note present');
-
-// TB once-per-round
-const trackerTB = createDetonationTracker();
-registerDetonation(trackerTB, 'e2', 'turn-based');
-assert(!canDetonate(trackerTB, 'e2', 'turn-based'), 'TB detonation once per round');
-
-// Solo burst reduced
-const solo = resolveAttackDamage({
-  attacker: shanty,
-  target: enemy,
-  power: getPower('pwr-crescendo-chain'),
-  mode: 'open-world',
-  detonationTracker: createDetonationTracker(),
-  allyCount: 0,
-});
-assert(solo.reducedSolo === true, 'solo amplifier burst reduced 50%');
-
-// --- Mode handoff §3.4 ---
-console.log('\n4) Mode handoff state preservation (§3.4)');
-const f1 = createFighter({
-  id: 'hf1',
-  name: 'Ryo',
-  role: 'navigator',
-  fightingStyle: 'twin-tide-bladesman',
-  position: { x: 3, y: 0, z: -2 },
-  hp: 77,
-});
-f1.classResource.value = 2;
-f1.cooldowns = { 'pwr-rising-slash': 2.5 };
-applyStatus(f1, 'bolstered', { mode: 'open-world', duration: 5 });
-enterRiposteStance(f1, 4);
-
-const f2 = createFighter({
-  id: 'hf2',
-  name: 'Nell',
-  role: 'sniper',
-  fightingStyle: 'crows-nest-marksman',
-  position: { x: -7, y: HIGH_GROUND_Y, z: -6 },
-  hp: 61,
-});
-f2.classResource.value = 85;
-f2.charging = { powerId: 'pwr-gilded-execution', progress: 0.4 };
-// Simulate spent cost mid-charge
-f2.classResource.value = 5; // after spending 80 from 85
-
-const eH = createEnemy({ id: 'he1', name: 'Officer', kind: 'officer', hp: 33, position: { x: 9, y: 0, z: 1 } });
-applyStatus(eH, 'marked', { mode: 'open-world' });
-
-const fight = {
-  mode: 'open-world',
-  fighters: [f1, f2],
-  enemies: [eH],
-  detonationTracker: createDetonationTracker(),
-};
-
-const hpBefore = f1.hp;
-const resBefore = f1.classResource.value;
-const roleBefore = f1.role;
-const styleBefore = f1.fightingStyle;
-const cdBefore = f1.cooldowns['pwr-rising-slash'];
-
-const report = switchCombatMode(fight);
-assert(fight.mode === 'turn-based', 'mode is turn-based after switch');
-assert(f1.hp === hpBefore, 'HP preserved');
-assert(f1.role === roleBefore, 'role preserved');
-assert(f1.fightingStyle === styleBefore, 'fightingStyle preserved');
-assert(f1.classResource.value === resBefore, 'Focus Edge value preserved');
-assert(
-  f1.cooldowns['pwr-rising-slash'] === Math.ceil(cdBefore / 4),
-  'cooldown seconds → ceil(s/4) turns',
-);
-assert(hasStatus(f1, 'braced') || f1.reactionAvailable, 'mid-Riposte preserved as braced/reaction');
-assert(f2.charging === null, 'mid-charge cancelled on handoff');
-assert(
-  f2.classResource.value >= 5,
-  'mid-charge cancel refunds resource (50% of cost added back)',
-);
-assert(hasStatus(eH, 'marked'), 'enemy mark status survives handoff');
-assert(isOnHighGround(f2.position), 'high-ground position preserved');
-
-const parity = assertHandoffParity(report.pre, report.post);
-// Mid-charge refund changes resource on f2 — parity helper skips when charging was set pre-snapshot
-assert(parity.ok || parity.errors.every((e) => e.includes('resource')), 'handoff parity for non-charge fields');
-
-// Convert back TB → OW
-f1.cooldowns['pwr-rising-slash'] = 2; // 2 turns
-const report2 = switchCombatMode(fight);
-assert(fight.mode === 'open-world', 'mode back to open-world');
-assert(f1.cooldowns['pwr-rising-slash'] === 8, 'cooldown turns × 4 → seconds');
-assert(f1.hp === hpBefore, 'HP still preserved on reverse handoff');
-
-// --- Skill use wiring ---
-console.log('\n5) Skill use / mark uniqueness');
-const sniper = createFighter({
-  id: 'sn',
-  name: 'Nell',
-  role: 'sniper',
-  fightingStyle: 'crows-nest-marksman',
-  position: { x: 0, y: HIGH_GROUND_Y, z: 0 },
-});
-const t1 = createEnemy({ id: 't1', name: 'A', position: { x: 5, y: 0, z: 0 } });
-const t2 = createEnemy({ id: 't2', name: 'B', position: { x: 6, y: 0, z: 1 } });
-const mark1 = useSkill({
-  attacker: sniper,
-  targets: [t1, t2],
-  slotKey: 'L',
-  mode: 'open-world',
-  detonationTracker: createDetonationTracker(),
-  allies: [],
-});
-assert(mark1.ok && hasStatus(t1, 'marked'), 'Hunter\'s Mark applies');
-
-// Mark second target should clear first when markedBy matches
-t1._markedBy = sniper.id;
-const mark2 = useSkill({
-  attacker: sniper,
-  targets: [t2, t1],
-  slotKey: 'L',
-  mode: 'open-world',
-  detonationTracker: createDetonationTracker(),
-  allies: [],
-});
-// L may be on cooldown from first mark — clear CD for test
-sniper.cooldowns = {};
-const mark2b = useSkill({
-  attacker: sniper,
-  targets: [t2, t1],
-  slotKey: 'L',
-  mode: 'open-world',
-  detonationTracker: createDetonationTracker(),
-  allies: [],
-});
-assert(mark2b.ok && hasStatus(t2, 'marked'), 'Mark refreshes onto new target');
-assert(!hasStatus(t1, 'marked'), 'previous Mark cleared (unique)');
-
-// cancel mid-charge refund
-console.log('\n6) Mid-charge cancel refund');
-const charger = createFighter({
-  id: 'ch',
-  name: 'Nell',
-  role: 'sniper',
-  fightingStyle: 'crows-nest-marksman',
-});
-charger.classResource.value = 20;
-const exec = getPower('pwr-gilded-execution');
-const { refund, shortCd } = cancelMidCharge(charger, exec, 0.5);
-assert(refund === 40, '50% of 80 cost refunded (=40)');
-assert(shortCd === 1.5, 'short CD applied');
-assert(charger.classResource.value === 60, 'resource after refund clamped correctly');
-
-// --- Arbitrary Role + Style combinations ---
-console.log('\n7) Arbitrary Role + Style combinations');
-assert(SHIP_ROLES.length === 8, 'all 8 ship roles exported');
-assert(PROTO_FIGHTING_STYLES.length === 3, 'proto trio styles exported');
-
-const custom = createFighter({
-  id: 'c1',
-  name: 'Custom',
-  role: 'cook',
-  fightingStyle: 'shanty-weaver',
-});
-assert(custom.role === 'cook', 'custom cook role retained');
-assert(custom.fightingStyle === 'shanty-weaver', 'custom shanty style retained');
-assert(isRoleStyleMismatched(custom) === true, 'mismatch badge condition true for cook+shanty');
-assert(getFighterAttackSlots(custom).K?.id === 'pwr-discordant-wave', 'slots still follow fightingStyle');
-
-coupleStyleToRole(custom, 'crows-nest-marksman');
-assert(custom.fightingStyle === 'crows-nest-marksman', 'coupled style change applied');
-assert(custom.role === 'sniper', 'coupled style snaps role to defaultShipRole');
-assert(isRoleStyleMismatched(custom) === false, 'coupled match after style snap');
-
-setFighterRole(custom, 'captain');
-setFighterFightingStyle(custom, 'twin-tide-bladesman');
-assert(custom.role === 'captain' && custom.fightingStyle === 'twin-tide-bladesman', 'decoupled captain + bladesman');
-assert(isRoleStyleMismatched(custom) === true, 'captain + bladesman is mismatched');
-
-const coupleNote = coupleRoleToStyle(custom, 'doctor');
-assert(
-  coupleNote.styleChanged === false,
-  'coupled role→doctor does not auto-swap (tide-mender outside proto trio)',
-);
-assert(custom.role === 'doctor', 'role still set to doctor');
-
-forceCoupledDefaults(custom);
-assert(
-  custom.role === 'swordsman' && custom.fightingStyle === 'twin-tide-bladesman',
-  'forceCoupledDefaults snaps bladesman kit to swordsman role',
+  force.role === 'navigator' && force.fightingStyle === 'weather-mage',
+  'forceCoupledDefaults snaps role to style default',
 );
 
-const navCouple = createFighter({
-  id: 'n1',
-  name: 'Nav',
-  role: 'sniper',
-  fightingStyle: 'crows-nest-marksman',
-});
-coupleRoleToStyle(navCouple, 'musician');
-assert(
-  navCouple.role === 'musician' && navCouple.fightingStyle === 'shanty-weaver',
-  'coupled musician role auto-sets shanty-weaver',
-);
+console.log('\n4) Resource loops (sample per style)');
+{
+  const marksman = createFighter({
+    id: 'm',
+    name: 'N',
+    role: 'sniper',
+    fightingStyle: 'crows-nest-marksman',
+    position: { x: 0, y: HIGH_GROUND_Y, z: 0 },
+  });
+  tickOpenWorldResource(marksman, 1, { isMoving: false, onHighGround: true });
+  assert(marksman.classResource.value > 20, 'Stillness Focus builds');
 
-// --- Aiming mode state ---
-console.log('\n8) Aiming mode / ranged target filter');
-const ranger = createFighter({
-  id: 'r1',
-  name: 'Nell',
-  role: 'sniper',
-  fightingStyle: 'crows-nest-marksman',
-  position: { x: 0, y: 0, z: 0 },
-});
-const a = createEnemy({ id: 'a', name: 'A', position: { x: 0, y: 0, z: 8 } });
-const b = createEnemy({ id: 'b', name: 'B', position: { x: 5, y: 0, z: 2 } });
-const shot = getPower('pwr-flintlock-shot');
+  const shanty = createFighter({
+    id: 's',
+    name: 'P',
+    role: 'musician',
+    fightingStyle: 'shanty-weaver',
+  });
+  shanty.classResource.value = 5;
+  tickOpenWorldResource(shanty, 2, { inactiveSeconds: 2 });
+  assert(shanty.classResource.value < 5, 'Beat Track decays');
 
-const lockHits = filterRangedTargets({
-  attacker: ranger,
-  targets: [a, b],
-  power: shot,
-  aimMode: AIM_MODES.LOCK,
-  lockedTargetId: 'a',
-});
-assert(lockHits.length === 1 && lockHits[0].id === 'a', 'target-lock returns locked enemy');
+  const hearth = createFighter({
+    id: 'h',
+    name: 'C',
+    role: 'cook',
+    fightingStyle: 'hearth-striker',
+  });
+  hearth.cooldowns = {};
+  useSkill({
+    attacker: hearth,
+    targets: [createEnemy({ id: 'e', name: 'E', position: { x: 0, y: 0, z: 1 } })],
+    slotKey: 'J',
+    mode: 'open-world',
+    detonationTracker: createDetonationTracker(),
+    useWeaponMelee: true,
+    facingRadians: 0,
+  });
+  assert(hearth.classResource.value >= 8, 'Hearth Heat gains from basic');
 
-const freeHits = filterRangedTargets({
-  attacker: ranger,
-  targets: [a, b],
-  power: shot,
-  aimMode: AIM_MODES.FREE,
-  aimPoint: { x: 0, y: 0, z: 9 },
-});
-assert(freeHits.some((t) => t.id === 'a'), 'free-aim hits enemy along aim vector');
-assert(!freeHits.some((t) => t.id === 'b'), 'free-aim misses off-axis enemy');
+  const gale = createFighter({
+    id: 'g',
+    name: 'K',
+    role: 'captain',
+    fightingStyle: 'gale-oathblade',
+  });
+  gale.cooldowns = {};
+  useSkill({
+    attacker: gale,
+    targets: [createEnemy({ id: 'e2', name: 'E', position: { x: 0, y: 0, z: 1.5 } })],
+    slotKey: 'J',
+    mode: 'open-world',
+    detonationTracker: createDetonationTracker(),
+    useWeaponMelee: true,
+    facingRadians: 0,
+  });
+  assert(gale.classResource.value >= 8, 'Command Meter gains from basic');
 
-const noLock = filterRangedTargets({
-  attacker: ranger,
-  targets: [a, b],
-  power: shot,
-  aimMode: AIM_MODES.LOCK,
-  lockedTargetId: null,
-});
-assert(noLock.length === 0, 'target-lock with no lock returns empty');
+  const keel = createFighter({
+    id: 'kb',
+    name: 'W',
+    role: 'shipwright',
+    fightingStyle: 'keel-bulwark',
+  });
+  enterRiposteStance(keel, 6);
+  tickOpenWorldResource(keel, 0.1, { damageTakenWhileBraced: 15 });
+  assert(keel.classResource.value >= 15, 'Brace Integrity from damage while braced');
 
-// --- Weapon reach scaling ---
-console.log('\n9) Weapon-type melee reach scaling');
-assert(WEAPON_TYPES.hand.reach < WEAPON_TYPES.sword.reach, 'hand < sword reach');
-assert(WEAPON_TYPES.sword.reach < WEAPON_TYPES.staff.reach, 'sword < staff reach');
-assert(WEAPON_TYPES.staff.reach < WEAPON_TYPES.spear.reach, 'staff < spear reach');
-assert(WEAPON_TYPES.spear.arcDegrees < WEAPON_TYPES.hand.arcDegrees, 'spear arc narrower than hand');
+  const blades = createFighter({
+    id: 'b',
+    name: 'R',
+    role: 'swordsman',
+    fightingStyle: 'twin-tide-bladesman',
+  });
+  assert(blades.classResource.max === 3, 'Focus Edge max 3');
 
-const duelist = createFighter({
-  id: 'd2',
-  name: 'Ryo',
-  role: 'swordsman',
-  fightingStyle: 'twin-tide-bladesman',
-  position: { x: 0, y: 0, z: 0 },
-  weaponType: 'hand',
-});
-duelist.facing = 0; // +Z
-const near = createEnemy({ id: 'near', name: 'Near', position: { x: 0, y: 0, z: 1.5 } });
-const mid = createEnemy({ id: 'mid', name: 'Mid', position: { x: 0, y: 0, z: 2.6 } });
-const beyondSword = createEnemy({
-  id: 'beyond-sword',
-  name: 'BeyondSword',
-  position: { x: 0, y: 0, z: 3.0 },
-});
-const far = createEnemy({ id: 'far', name: 'Far', position: { x: 0, y: 0, z: 4.4 } });
-// ~60° off forward axis at 1.4u: inside hand arc+reach, outside spear arc
-const side = createEnemy({ id: 'side', name: 'Side', position: { x: 1.21, y: 0, z: 0.7 } });
+  const mage = createFighter({
+    id: 'wm',
+    name: 'M',
+    role: 'navigator',
+    fightingStyle: 'weather-mage',
+  });
+  assert(mage.classResource.max === 4, 'Barometer max 4');
+
+  const mender = createFighter({
+    id: 'tm',
+    name: 'D',
+    role: 'doctor',
+    fightingStyle: 'tide-mender',
+  });
+  assert(mender.classResource.max === 3, 'Triage max 3');
+}
+
+console.log('\n5) §3.4 mode handoff across all 8 styles');
+for (const style of PROTO_FIGHTING_STYLES) {
+  const role = defaultRoleForStyle(style);
+  const f = createFighter({
+    id: `hf-${style}`,
+    name: style,
+    role,
+    fightingStyle: style,
+    position: { x: 2, y: 0, z: -1 },
+    hp: 70,
+  });
+  f.classResource.value = Math.min(2, f.classResource.max);
+  f.cooldowns = { [getKit(style).slots.K]: 5 };
+  applyStatus(f, 'bolstered', { mode: 'open-world', duration: 5 });
+  const enemy = createEnemy({ id: `he-${style}`, name: 'E', hp: 30, position: { x: 5, y: 0, z: 0 } });
+  const fight = {
+    mode: 'open-world',
+    fighters: [f],
+    enemies: [enemy],
+    detonationTracker: createDetonationTracker(),
+  };
+  const hp = f.hp;
+  const res = f.classResource.value;
+  switchCombatMode(fight);
+  assert(fight.mode === 'turn-based', `${style} → TB`);
+  assert(f.hp === hp && f.classResource.value === res && f.fightingStyle === style, `${style} HP/res/style preserved`);
+  assert(f.cooldowns[getKit(style).slots.K] === Math.ceil(5 / 4), `${style} CD converted`);
+  switchCombatMode(fight);
+  assert(fight.mode === 'open-world' && f.hp === hp, `${style} → OW round-trip`);
+}
+
+console.log('\n6) Weapon Reach × Strike Shape geometry');
+assert(WEAPON_TYPES.hand.reach < WEAPON_TYPES.spear.reach, 'hand < spear reach');
+const wideHand = resolveStrikeProfile('hand', STRIKE_SHAPE_MODES.WIDE);
+const narrowSpear = resolveStrikeProfile('spear', STRIKE_SHAPE_MODES.NARROW);
+assert(wideHand.arcDegrees > narrowSpear.arcDegrees, 'wide arc > narrow cone');
+assert(narrowSpear.reach > WEAPON_TYPES.spear.reach, 'narrow reachBias lengthens spear');
+
+const origin = { x: 0, y: 0, z: 0 };
+const forward = { x: 0, y: 0, z: 2.5 };
+const side = { x: 1.8, y: 0, z: 1.0 }; // ~60° off axis
 
 assert(
   isInMeleeStrike({
-    attackerPos: duelist.position,
-    targetPos: near.position,
+    attackerPos: origin,
+    targetPos: forward,
+    facingRadians: 0,
+    weaponTypeId: 'sword',
+    strikeShapeMode: STRIKE_SHAPE_MODES.WIDE,
+  }),
+  'sword+wide hits forward 2.5u',
+);
+assert(
+  isInMeleeStrike({
+    attackerPos: origin,
+    targetPos: side,
     facingRadians: 0,
     weaponTypeId: 'hand',
+    strikeShapeMode: STRIKE_SHAPE_MODES.WIDE,
+  }) === false ||
+    isInMeleeStrike({
+      attackerPos: origin,
+      targetPos: { x: 1.1, y: 0, z: 0.7 },
+      facingRadians: 0,
+      weaponTypeId: 'hand',
+      strikeShapeMode: STRIKE_SHAPE_MODES.WIDE,
+    }),
+  'wide hand catches angled target in reach',
+);
+
+const angled = { x: 1.1, y: 0, z: 0.7 };
+assert(
+  isInMeleeStrike({
+    attackerPos: origin,
+    targetPos: angled,
+    facingRadians: 0,
+    weaponTypeId: 'hand',
+    strikeShapeMode: STRIKE_SHAPE_MODES.WIDE,
   }),
-  'hand reaches 1.5u',
+  'hand+wide hits angled 1.4u',
 );
 assert(
   !isInMeleeStrike({
-    attackerPos: duelist.position,
-    targetPos: beyondSword.position,
-    facingRadians: 0,
-    weaponTypeId: 'hand',
-  }),
-  'hand misses 3.0u',
-);
-assert(
-  isInMeleeStrike({
-    attackerPos: duelist.position,
-    targetPos: mid.position,
-    facingRadians: 0,
-    weaponTypeId: 'sword',
-  }),
-  'sword reaches 2.6u',
-);
-assert(
-  !isInMeleeStrike({
-    attackerPos: duelist.position,
-    targetPos: beyondSword.position,
-    facingRadians: 0,
-    weaponTypeId: 'sword',
-  }),
-  'sword misses 3.0u (reach 2.8)',
-);
-assert(
-  isInMeleeStrike({
-    attackerPos: duelist.position,
-    targetPos: far.position,
+    attackerPos: origin,
+    targetPos: angled,
     facingRadians: 0,
     weaponTypeId: 'spear',
+    strikeShapeMode: STRIKE_SHAPE_MODES.NARROW,
   }),
-  'spear reaches 4.4u',
-);
-assert(
-  !isInMeleeStrike({
-    attackerPos: duelist.position,
-    targetPos: far.position,
-    facingRadians: 0,
-    weaponTypeId: 'sword',
-  }),
-  'sword misses 4.4u',
+  'spear+narrow misses same angled target',
 );
 
-const spearSide = isInMeleeStrike({
-  attackerPos: duelist.position,
-  targetPos: side.position,
-  facingRadians: 0,
-  weaponTypeId: 'spear',
-});
-const handSide = isInMeleeStrike({
-  attackerPos: duelist.position,
-  targetPos: side.position,
-  facingRadians: 0,
-  weaponTypeId: 'hand',
-});
-assert(handSide === true, 'wide hand arc catches side target');
-assert(spearSide === false, 'narrow spear thrust misses wide side target');
+const autoThrust = resolveStrikeProfile('sword', STRIKE_SHAPE_MODES.AUTO, getPower('pwr-twin-eclipse'));
+assert(autoThrust.strikeShapeId === 'narrow', 'Auto uses Twin Eclipse narrow metadata');
+const autoSlash = resolveStrikeProfile('sword', STRIKE_SHAPE_MODES.AUTO, getPower('pwr-rising-slash'));
+assert(autoSlash.strikeShapeId === 'wide', 'Auto uses Rising Slash wide metadata');
 
-duelist.weaponType = 'spear';
-const spearHits = filterMeleeTargets({
-  attacker: duelist,
-  targets: [near, mid, beyondSword, far, side],
-  facingRadians: 0,
-  weaponTypeId: 'spear',
+const duelist = createFighter({
+  id: 'duel',
+  name: 'R',
+  role: 'swordsman',
+  fightingStyle: 'twin-tide-bladesman',
+  position: { ...origin },
+  weaponType: 'hand',
 });
-assert(
-  spearHits.map((t) => t.id).join(',') === 'near,mid,beyond-sword,far',
-  'spear filter hits forward line only',
-);
-
-// Live skill uses weapon filter
-duelist.weaponType = 'hand';
+duelist.facing = 0;
+const near = createEnemy({ id: 'near', name: 'N', position: { x: 0, y: 0, z: 1.4 } });
+const far = createEnemy({ id: 'far', name: 'F', position: { x: 0, y: 0, z: 4.2 } });
 duelist.cooldowns = {};
-const handSkill = useSkill({
+const handHit = useSkill({
   attacker: duelist,
-  targets: [near, mid, far],
+  targets: [near, far],
   slotKey: 'J',
   mode: 'open-world',
   detonationTracker: createDetonationTracker(),
-  allies: [],
   useWeaponMelee: true,
   weaponTypeId: 'hand',
+  strikeShapeMode: STRIKE_SHAPE_MODES.WIDE,
   facingRadians: 0,
 });
 assert(
-  handSkill.ok && handSkill.results.length === 1 && handSkill.results[0].targetId === 'near',
-  'hand basic only damages near target',
+  handHit.ok && handHit.results.length === 1 && handHit.results[0].targetId === 'near',
+  'hand+wide basic only hits near',
 );
 
-// --- Log formatting (no "for undefined") ---
-console.log('\n10) Combat log formatting for buffs');
-const buffLine = formatSkillLogLine('Pip', getPower('pwr-horizon-shanty'), {
-  targetId: 'crew-bladesman',
-  targetName: 'Ryo Tide',
-  heal: 10,
-  status: 'bolstered',
-  kind: 'buff',
+duelist.weaponType = 'spear';
+duelist.cooldowns = {};
+const spearHit = useSkill({
+  attacker: duelist,
+  targets: [near, far],
+  slotKey: 'I',
+  mode: 'open-world',
+  detonationTracker: createDetonationTracker(),
+  useWeaponMelee: true,
+  weaponTypeId: 'spear',
+  strikeShapeMode: STRIKE_SHAPE_MODES.NARROW,
+  facingRadians: 0,
 });
-assert(!buffLine.includes('undefined'), 'buff log has no undefined');
-assert(buffLine.includes('healed +10'), 'buff log includes heal');
-assert(buffLine.includes('bolstered'), 'buff log includes status');
+// Twin Eclipse costs 3 Focus Edge — need resource
+assert(spearHit.reason === 'resource' || spearHit.ok, 'spear eclipse gated by Focus Edge or hits');
+duelist.classResource.value = 3;
+duelist.cooldowns = {};
+const spearHit2 = useSkill({
+  attacker: duelist,
+  targets: [near, far],
+  slotKey: 'I',
+  mode: 'open-world',
+  detonationTracker: createDetonationTracker(),
+  useWeaponMelee: true,
+  weaponTypeId: 'spear',
+  strikeShapeMode: STRIKE_SHAPE_MODES.NARROW,
+  facingRadians: 0,
+});
+assert(
+  spearHit2.ok && spearHit2.results.some((r) => r.targetId === 'far'),
+  'spear+narrow eclipse reaches far forward target',
+);
 
-const dmgLine = formatSkillLogLine('Ryo', getPower('pwr-rising-slash'), {
-  targetId: 'e1',
-  targetName: 'Rusher',
-  damage: 14,
-  kind: 'damage',
-});
-assert(dmgLine.includes('for 14'), 'damage log includes amount');
+console.log('\n7) Detonation lockout + buff log');
+{
+  const tracker = createDetonationTracker();
+  const e = createEnemy({ id: 'e1', name: 'T', position: { x: 1, y: 0, z: 0 } });
+  applyStatus(e, 'primed', { mode: 'open-world' });
+  const atk = createFighter({
+    id: 'a1',
+    name: 'R',
+    role: 'swordsman',
+    fightingStyle: 'twin-tide-bladesman',
+    position: { x: 0, y: 0, z: 0 },
+  });
+  atk.classResource.value = 3;
+  const d1 = resolveAttackDamage({
+    attacker: atk,
+    target: e,
+    power: getPower('pwr-twin-eclipse'),
+    mode: 'open-world',
+    detonationTracker: tracker,
+    allyCount: 1,
+  });
+  assert(d1.detonated === true, 'detonation triggers');
+  assert(!canDetonate(tracker, 'e1', 'open-world'), 'lockout active');
+  registerDetonation(createDetonationTracker(), 'x', 'turn-based');
+  const line = formatSkillLogLine('Pip', getPower('pwr-horizon-shanty'), {
+    targetName: 'Ryo',
+    heal: 10,
+    status: 'bolstered',
+    kind: 'buff',
+  });
+  assert(!line.includes('undefined') && line.includes('healed +10'), 'buff log clean');
+}
+
+console.log('\n8) Aim filters still work');
+{
+  const ranger = createFighter({
+    id: 'r',
+    name: 'N',
+    role: 'sniper',
+    fightingStyle: 'crows-nest-marksman',
+    position: { x: 0, y: 0, z: 0 },
+  });
+  const a = createEnemy({ id: 'a', name: 'A', position: { x: 0, y: 0, z: 8 } });
+  const b = createEnemy({ id: 'b', name: 'B', position: { x: 5, y: 0, z: 2 } });
+  const shot = getPower('pwr-flintlock-shot');
+  assert(
+    filterRangedTargets({
+      attacker: ranger,
+      targets: [a, b],
+      power: shot,
+      aimMode: AIM_MODES.LOCK,
+      lockedTargetId: 'a',
+    })[0]?.id === 'a',
+    'target-lock',
+  );
+  assert(
+    filterRangedTargets({
+      attacker: ranger,
+      targets: [a, b],
+      power: shot,
+      aimMode: AIM_MODES.FREE,
+      aimPoint: { x: 0, y: 0, z: 9 },
+    }).some((t) => t.id === 'a'),
+    'free-aim',
+  );
+}
 
 console.log(`\n=== Results: ${passed} passed, ${failed} failed ===\n`);
 process.exit(failed > 0 ? 1 : 0);

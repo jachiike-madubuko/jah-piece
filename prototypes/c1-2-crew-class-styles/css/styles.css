@@ -201,6 +201,10 @@ body {
   margin-bottom: 8px;
 }
 
+.seg-3 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
 .seg-btn {
   appearance: none;
   border: 1px solid var(--panel-border);

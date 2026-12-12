@@ -16,10 +16,15 @@ import {
   PROTO_FIGHTING_STYLES,
   WEAPON_TYPES,
   AIM_MODES,
+  STRIKE_SHAPES,
+  STRIKE_SHAPE_MODES,
+  STYLE_LABELS,
   defaultRoleForStyle,
   isProtoStyle,
   isRangedPower,
   isMeleePower,
+  resolveStrikeProfile,
+  resolvePowerStrikeShape,
 } from './kits.js';
 
 export const TURN_SECONDS = 4.0;
@@ -69,6 +74,7 @@ export function setFighterFightingStyle(fighter, fightingStyle) {
   fighter.classResource = createClassResource(fightingStyle);
   const kit = getKit(fightingStyle);
   if (kit?.color) fighter.color = kit.color;
+  if (kit?.preferredWeapon) fighter.weaponType = kit.preferredWeapon;
   fighter.cooldowns = {};
   fighter.charging = null;
   fighter.classResource.stanceActive = false;
@@ -84,7 +90,7 @@ export function setFighterRole(fighter, role) {
 }
 
 /**
- * Coupled 1-to-1: changing role sets default style when that style exists in the proto trio.
+ * Coupled 1-to-1: changing role sets its default fighting style (all 8 are in-proto).
  * Returns { styleChanged, style, note }.
  */
 export function coupleRoleToStyle(fighter, role) {
@@ -92,12 +98,14 @@ export function coupleRoleToStyle(fighter, role) {
   const defaultStyle = ROLE_TO_DEFAULT_STYLE[role];
   if (defaultStyle && isProtoStyle(defaultStyle)) {
     setFighterFightingStyle(fighter, defaultStyle);
+    const kit = getKit(defaultStyle);
+    if (kit?.preferredWeapon) fighter.weaponType = kit.preferredWeapon;
     return { styleChanged: true, style: defaultStyle, note: null };
   }
   return {
     styleChanged: false,
     style: resolveFightingStyle(fighter),
-    note: `Default style for ${role} (${defaultStyle}) is outside this prototype trio — style left as-is.`,
+    note: `No default style for ${role}.`,
   };
 }
 
@@ -147,31 +155,48 @@ function angleDelta(a, b) {
 }
 
 /**
- * Melee hit test using weapon reach + forward arc/thrust cone.
+ * Melee hit test: weapon reach × strike shape (wide arc vs narrow cone).
  */
 export function isInMeleeStrike({
   attackerPos,
   targetPos,
   facingRadians,
   weaponTypeId,
+  strikeShapeMode = STRIKE_SHAPE_MODES.AUTO,
+  power = null,
+  profile = null,
 }) {
-  const weapon = getWeaponProfile(weaponTypeId);
+  const p =
+    profile ||
+    resolveStrikeProfile(weaponTypeId || 'sword', strikeShapeMode, power);
   const dist = distanceXZ(attackerPos, targetPos);
-  if (dist > weapon.reach + 0.05) return false;
+  if (dist > p.reach + 0.05) return false;
   if (dist < 0.05) return true;
   const toTarget = facingToward(attackerPos, targetPos);
-  const halfArc = ((weapon.arcDegrees * Math.PI) / 180) / 2;
+  const halfArc = ((p.arcDegrees * Math.PI) / 180) / 2;
   return angleDelta(toTarget, facingRadians) <= halfArc + 0.02;
 }
 
-export function filterMeleeTargets({ attacker, targets, facingRadians, weaponTypeId }) {
+export function filterMeleeTargets({
+  attacker,
+  targets,
+  facingRadians,
+  weaponTypeId,
+  strikeShapeMode = STRIKE_SHAPE_MODES.AUTO,
+  power = null,
+}) {
+  const profile = resolveStrikeProfile(
+    weaponTypeId || attacker.weaponType || 'sword',
+    strikeShapeMode,
+    power,
+  );
   return targets.filter((t) => {
     if (!t || t.hp <= 0) return false;
     return isInMeleeStrike({
       attackerPos: attacker.position,
       targetPos: t.position,
       facingRadians,
-      weaponTypeId: weaponTypeId || attacker.weaponType || 'sword',
+      profile,
     });
   });
 }
@@ -296,6 +321,9 @@ export function tickOpenWorldResource(fighter, dtSeconds, opts = {}) {
     if (inactive > 0.6) {
       res.value = clampResource(res, res.value - (def.decayPerSecond ?? 0.35) * dtSeconds);
     }
+  } else if (style === 'keel-bulwark' && (opts.damageTakenWhileBraced || 0) > 0) {
+    // Damage taken while Braced converts to Brace Integrity
+    res.value = clampResource(res, res.value + opts.damageTakenWhileBraced);
   }
 
   if (res.stanceActive && res.stanceTimeLeft > 0) {
@@ -767,6 +795,7 @@ export function useSkill({
   lockedTargetId = null,
   facingRadians = null,
   weaponTypeId = null,
+  strikeShapeMode = STRIKE_SHAPE_MODES.AUTO,
   useWeaponMelee = false,
   useAimFilter = false,
 }) {
@@ -779,57 +808,172 @@ export function useSkill({
   const cost = power.resourceCost ?? power.openWorld?.resourceCost ?? 0;
   const gain = power.openWorld?.resourceGain ?? power.turnBased?.resourceGain ?? 0;
   const weaponId = weaponTypeId || attacker.weaponType || 'sword';
-  const facing =
-    facingRadians ??
-    attacker.facing ??
-    0;
+  const facing = facingRadians ?? attacker.facing ?? 0;
+
+  // Banquet requires Heat ≥ 60 (cost is 60; also gate)
+  if (power.id === 'pwr-banquet-break' && (attacker.classResource?.value ?? 0) < 60) {
+    return { ok: false, reason: 'need-heat-60' };
+  }
+  // Execution needs Focus ≥ 80 — cost is 80 so spend check covers it
+  if (power.id === 'pwr-gilded-execution' && (attacker.classResource?.value ?? 0) < 80 && cost > 0) {
+    return { ok: false, reason: 'resource' };
+  }
+  // Squall interrupted if enemy within 2 m
+  if (power.id === 'pwr-squall-bolt') {
+    const tooClose = targets.some(
+      (t) => t && t.hp > 0 && distanceXZ(attacker.position, t.position) < 2,
+    );
+    if (tooClose) return { ok: false, reason: 'interrupted-melee' };
+  }
 
   if (cost > 0) {
     const spent = spendResource(attacker, cost);
     if (!spent.ok) return { ok: false, reason: 'resource' };
   }
 
-  // Riposte stance
-  if (power.id === 'pwr-riposte-stance') {
+  // Self / support utilities (no enemy targeting)
+  if (power.id === 'pwr-riposte-stance' || power.id === 'pwr-brace-plate') {
     enterRiposteStance(attacker, mode === 'turn-based' ? TURN_SECONDS * 2 : 6);
+    if (power.id === 'pwr-brace-plate') {
+      applyStatus(attacker, 'guarded', { mode });
+    }
     setCooldown(attacker, power, mode);
-    return { ok: true, power, results: [], notes: ['riposte armed'] };
+    return {
+      ok: true,
+      power,
+      results: [
+        {
+          targetId: attacker.id,
+          targetName: attacker.name,
+          status: power.id === 'pwr-brace-plate' ? 'braced+guarded' : 'braced',
+          kind: 'buff',
+        },
+      ],
+      notes: [power.id === 'pwr-riposte-stance' ? 'riposte armed' : 'brace plate'],
+    };
   }
 
-  // Horizon Shanty: heal + bolster allies in aura
-  if (power.id === 'pwr-horizon-shanty') {
-    const results = [];
-    const seen = new Set();
-    for (const ally of [attacker, ...allies]) {
-      if (!ally || seen.has(ally.id)) continue;
-      seen.add(ally.id);
-      if (distanceXZ(attacker.position, ally.position) <= power.range) {
-        const heal = power.healAmount ?? 10;
-        ally.hp = Math.min(ally.maxHp, ally.hp + heal);
-        applyStatus(ally, 'bolstered', { mode });
-        results.push({
-          targetId: ally.id,
-          targetName: ally.name,
-          heal,
+  if (power.id === 'pwr-foresight-step') {
+    const dash = power.openWorld?.dashDistance ?? 4;
+    const ang = facing;
+    attacker.position.x += Math.sin(ang) * dash;
+    attacker.position.z += Math.cos(ang) * dash;
+    applyStatus(attacker, 'bolstered', { mode });
+    setCooldown(attacker, power, mode);
+    return {
+      ok: true,
+      power,
+      results: [
+        {
+          targetId: attacker.id,
+          targetName: attacker.name,
           status: 'bolstered',
           kind: 'buff',
-        });
+        },
+      ],
+      notes: ['foresight step'],
+    };
+  }
+
+  if (
+    power.id === 'pwr-horizon-shanty' ||
+    power.id === 'pwr-order-iron-horizon' ||
+    power.id === 'pwr-drydock-barricade' ||
+    power.id === 'pwr-field-surgery'
+  ) {
+    const results = [];
+    const seen = new Set();
+    const pool = power.id === 'pwr-field-surgery' ? power.healAmount ?? 36 : null;
+    let remaining = pool;
+    const recipients = [attacker, ...allies].filter((a) => a && a.hp > 0);
+    for (const ally of recipients) {
+      if (seen.has(ally.id)) continue;
+      seen.add(ally.id);
+      if (distanceXZ(attacker.position, ally.position) > (power.range || 8)) continue;
+      let heal = power.healAmount ?? 0;
+      if (pool != null) {
+        heal = Math.floor(pool / recipients.length);
+        remaining -= heal;
       }
+      if (heal > 0) ally.hp = Math.min(ally.maxHp, ally.hp + heal);
+      if (power.id === 'pwr-horizon-shanty' || power.id === 'pwr-order-iron-horizon') {
+        applyStatus(ally, 'bolstered', { mode });
+      }
+      if (power.id === 'pwr-order-iron-horizon' && ally.id === attacker.id) {
+        applyStatus(attacker, 'guarded', { mode });
+      }
+      if (power.id === 'pwr-drydock-barricade') {
+        applyStatus(ally, 'guarded', { mode });
+      }
+      if (power.id === 'pwr-field-surgery') {
+        clearStatus(ally, 'burning');
+        clearStatus(ally, 'bleeding');
+        applyStatus(ally, 'bolstered', { mode });
+      }
+      results.push({
+        targetId: ally.id,
+        targetName: ally.name,
+        heal: heal || undefined,
+        status:
+          power.id === 'pwr-drydock-barricade'
+            ? 'guarded'
+            : power.id === 'pwr-order-iron-horizon' && ally.id === attacker.id
+              ? 'guarded+bolstered'
+              : 'bolstered',
+        kind: 'buff',
+      });
     }
     setCooldown(attacker, power, mode);
-    if (gain) {
-      attacker.classResource.value = clampResource(
-        attacker.classResource,
-        attacker.classResource.value + gain,
-      );
+    attacker.lastSkillAt = performanceTime();
+    return { ok: true, power, results, notes: [power.id] };
+  }
+
+  if (power.id === 'pwr-galley-tonic' || power.id === 'pwr-triage-dart') {
+    let target =
+      (useAimFilter
+        ? filterRangedTargets({
+            attacker,
+            targets: [...allies, attacker].filter((t) => t && t.hp > 0),
+            power,
+            aimMode,
+            aimPoint,
+            lockedTargetId,
+          })[0]
+        : null) ||
+      allies.find((a) => a.hp > 0 && a.id !== attacker.id) ||
+      attacker;
+    if (useAimFilter && aimMode === AIM_MODES.LOCK && lockedTargetId) {
+      const lockedAlly = allies.find((a) => a.id === lockedTargetId) || (attacker.id === lockedTargetId ? attacker : null);
+      if (lockedAlly) target = lockedAlly;
     }
-    return { ok: true, power, results, notes: ['shanty aura'] };
+    const heal = power.healAmount ?? 12;
+    target.hp = Math.min(target.maxHp, target.hp + heal);
+    if (power.id === 'pwr-triage-dart') {
+      clearStatus(target, 'burning');
+      clearStatus(target, 'bleeding');
+    }
+    setCooldown(attacker, power, mode);
+    attacker.lastSkillAt = performanceTime();
+    return {
+      ok: true,
+      power,
+      results: [
+        {
+          targetId: target.id,
+          targetName: target.name,
+          heal,
+          status: power.id === 'pwr-triage-dart' ? 'cleansed' : 'healed',
+          kind: 'buff',
+        },
+      ],
+      notes: [power.id],
+    };
   }
 
   // Resolve target list with optional aim / melee weapon filters
   let effectiveTargets = targets.filter((t) => t && t.hp > 0);
 
-  if (useAimFilter && isRangedPower(power)) {
+  if (useAimFilter && (isRangedPower(power) || power.openWorld?.hitShape === 'cone')) {
     effectiveTargets = filterRangedTargets({
       attacker,
       targets: effectiveTargets,
@@ -838,8 +982,7 @@ export function useSkill({
       aimPoint,
       lockedTargetId,
     });
-    if (!effectiveTargets.length) {
-      // Refund resource if we spent and found no target
+    if (!effectiveTargets.length && power.damage > 0) {
       if (cost > 0) {
         attacker.classResource.value = clampResource(
           attacker.classResource,
@@ -854,10 +997,26 @@ export function useSkill({
       targets: effectiveTargets,
       facingRadians: facing,
       weaponTypeId: weaponId,
+      strikeShapeMode,
+      power,
     });
+  } else if (
+    mode === 'open-world' &&
+    (power.openWorld?.hitShape === 'aoePulse' || power.aoeRadius) &&
+    aimPoint &&
+    useAimFilter
+  ) {
+    // Point AoE at aim / lock
+    const center =
+      aimMode === AIM_MODES.LOCK && lockedTargetId
+        ? targets.find((t) => t.id === lockedTargetId)?.position || aimPoint
+        : aimPoint;
+    const radius = power.aoeRadius ?? 3;
+    effectiveTargets = effectiveTargets.filter(
+      (t) => distanceXZ(center, t.position) <= radius + 0.5,
+    );
   }
 
-  // Hunter's Mark: unique mark
   if (power.id === 'pwr-hunters-mark') {
     const target = effectiveTargets[0] || targets[0];
     if (!target) return { ok: false, reason: 'no-target' };
@@ -884,11 +1043,22 @@ export function useSkill({
   const results = [];
   const allNotes = [];
 
+  // AoE without aim filter: hit all in radius of attacker
+  if (
+    mode === 'open-world' &&
+    power.aoeRadius &&
+    !useAimFilter &&
+    power.openWorld?.hitShape === 'aoePulse'
+  ) {
+    effectiveTargets = targets.filter(
+      (t) => t && t.hp > 0 && distanceXZ(attacker.position, t.position) <= (power.aoeRadius || 3) + 0.5,
+    );
+  }
+
   for (const target of effectiveTargets) {
     if (!target || target.hp <= 0) continue;
 
-    // Non-weapon-filtered path still respects power.range
-    if (!(useWeaponMelee && isMeleePower(power) && mode === 'open-world')) {
+    if (!(useWeaponMelee && isMeleePower(power) && mode === 'open-world') && !power.aoeRadius) {
       const dist = distanceXZ(attacker.position, target.position);
       if (dist > power.range + 0.75 && power.range > 0) continue;
     }
@@ -923,6 +1093,15 @@ export function useSkill({
       gainFocusEdge(attacker, 1);
     }
 
+    if (power.id === 'pwr-banquet-break') {
+      const heal = power.healAmount ?? 8;
+      for (const ally of [attacker, ...allies]) {
+        if (ally.hp > 0 && distanceXZ(attacker.position, ally.position) <= (power.aoeRadius || 3.5)) {
+          ally.hp = Math.min(ally.maxHp, ally.hp + heal);
+        }
+      }
+    }
+
     results.push({
       targetId: target.id,
       targetName: target.name,
@@ -936,30 +1115,22 @@ export function useSkill({
     allNotes.push(...resolved.notes);
   }
 
-  if (gain) {
-    if (style === 'shanty-weaver') {
-      attacker.classResource.value = clampResource(
-        attacker.classResource,
-        attacker.classResource.value + gain,
-      );
-    }
+  // Resource gains from basics / sigs
+  if (gain > 0) {
+    attacker.classResource.value = clampResource(
+      attacker.classResource,
+      attacker.classResource.value + gain,
+    );
   }
 
   if (power.id === 'pwr-concertina-bash') {
-    attacker.classResource.value = clampResource(
-      attacker.classResource,
-      attacker.classResource.value + 1,
-    );
-    if (results.length) {
-      results[0].notes = [...(results[0].notes || []), '+Beat'];
-    }
     allNotes.push('+Beat');
   }
 
   setCooldown(attacker, power, mode);
   attacker.lastSkillAt = performanceTime();
 
-  return { ok: true, power, results, notes: allNotes };
+  return { ok: true, power, results, notes: allNotes, strikeProfile: resolveStrikeProfile(weaponId, strikeShapeMode, power) };
 }
 
 /** Format a skill result row for the combat log (no "for undefined"). */
@@ -1062,8 +1233,13 @@ export {
   PROTO_FIGHTING_STYLES,
   WEAPON_TYPES,
   AIM_MODES,
+  STRIKE_SHAPES,
+  STRIKE_SHAPE_MODES,
+  STYLE_LABELS,
   defaultRoleForStyle,
   isProtoStyle,
   isRangedPower,
   isMeleePower,
+  resolveStrikeProfile,
+  resolvePowerStrikeShape,
 };

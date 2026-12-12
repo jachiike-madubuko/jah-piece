@@ -1,5 +1,5 @@
 /**
- * Class kit definitions for the C1-2 prototype trio.
+ * Class kit definitions for the C1-2 prototype — all 8 default fighting styles.
  * Kits are keyed by fightingStyle — never by ship role.
  */
 
@@ -14,7 +14,129 @@ export const ROLE_TO_DEFAULT_STYLE = Object.freeze({
   musician: 'shanty-weaver',
 });
 
+export const SHIP_ROLES = Object.freeze([
+  'captain',
+  'swordsman',
+  'navigator',
+  'cook',
+  'shipwright',
+  'doctor',
+  'sniper',
+  'musician',
+]);
+
+export const PROTO_FIGHTING_STYLES = Object.freeze([
+  'gale-oathblade',
+  'twin-tide-bladesman',
+  'weather-mage',
+  'hearth-striker',
+  'keel-bulwark',
+  'tide-mender',
+  'crows-nest-marksman',
+  'shanty-weaver',
+]);
+
+export const STYLE_LABELS = Object.freeze({
+  'gale-oathblade': 'Gale Oathblade',
+  'twin-tide-bladesman': 'Twin-Tide Bladesman',
+  'weather-mage': 'Weather Mage',
+  'hearth-striker': 'Hearth Striker',
+  'keel-bulwark': 'Keel Bulwark',
+  'tide-mender': 'Tide Mender',
+  'crows-nest-marksman': "Crow's Nest Marksman",
+  'shanty-weaver': 'Shanty Weaver',
+});
+
+/** Weapon reach profiles (radius). Arc angle comes from strike shape. */
+export const WEAPON_TYPES = Object.freeze({
+  hand: { id: 'hand', label: 'Hand / Unarmed', reach: 1.6, defaultShape: 'wide' },
+  sword: { id: 'sword', label: 'Sword', reach: 2.8, defaultShape: 'wide' },
+  staff: { id: 'staff', label: 'Staff', reach: 3.6, defaultShape: 'wide' },
+  spear: { id: 'spear', label: 'Spear', reach: 4.6, defaultShape: 'narrow' },
+});
+
+/**
+ * Strike shapes: wide arc (slash/swing/hook/haymaker) vs narrow cone (pierce/stab/jab).
+ * Radius comes from weapon; angle + forward reach bias from shape.
+ */
+export const STRIKE_SHAPES = Object.freeze({
+  wide: {
+    id: 'wide',
+    label: 'Wide Arc (Slash / Swing / Hook / Haymaker)',
+    arcDegrees: 120,
+    reachBias: 1.0,
+  },
+  narrow: {
+    id: 'narrow',
+    label: 'Narrow Cone (Pierce / Stab / Jab)',
+    arcDegrees: 36,
+    reachBias: 1.12,
+  },
+});
+
+export const STRIKE_SHAPE_MODES = Object.freeze({
+  AUTO: 'auto',
+  WIDE: 'wide',
+  NARROW: 'narrow',
+});
+
+export const AIM_MODES = Object.freeze({
+  FREE: 'free-aim',
+  LOCK: 'target-lock',
+});
+
 export const POWERS = Object.freeze({
+  // --- Gale Oathblade ---
+  'pwr-cutlass-gale': {
+    id: 'pwr-cutlass-gale',
+    name: 'Cutlass Gale-Cut',
+    kitSlot: 'basic',
+    comboTag: null,
+    range: 3.2,
+    damage: 9,
+    strikeShape: 'wide',
+    openWorld: { cooldownSeconds: 0.35, hitShape: 'meleeArc', resourceGain: 8, vfxKind: 'slash' },
+    turnBased: { actionType: 'action', resourceGain: 8 },
+  },
+  'pwr-gale-palm': {
+    id: 'pwr-gale-palm',
+    name: 'Gale Palm',
+    kitSlot: 'signatureA',
+    comboTag: 'enabler',
+    range: 6.5,
+    damage: 14,
+    statusEffect: 'stunned',
+    aoeRadius: 3.6,
+    openWorld: { cooldownSeconds: 2.8, hitShape: 'aoePulse', resourceGain: 12, vfxKind: 'energy' },
+    turnBased: { actionType: 'action', resourceGain: 12 },
+  },
+  'pwr-order-iron-horizon': {
+    id: 'pwr-order-iron-horizon',
+    name: 'Order: Iron Horizon',
+    kitSlot: 'signatureB',
+    comboTag: 'amplifier',
+    range: 6,
+    damage: 0,
+    resourceCost: 25,
+    statusEffect: 'bolstered',
+    openWorld: { cooldownSeconds: 5.0, hitShape: 'aura', resourceCost: 25, vfxKind: 'guard' },
+    turnBased: { actionType: 'bonus', resourceCost: 25 },
+  },
+  'pwr-twin-tide-volley': {
+    id: 'pwr-twin-tide-volley',
+    name: 'Twin Tide Volley',
+    kitSlot: 'burst',
+    comboTag: 'amplifier',
+    range: 5,
+    damage: 22,
+    resourceCost: 100,
+    statusEffect: 'burning',
+    aoeRadius: 4.2,
+    openWorld: { cooldownSeconds: 11, hitShape: 'aoePulse', resourceCost: 100, vfxKind: 'combo' },
+    turnBased: { actionType: 'action', resourceCost: 100 },
+  },
+
+  // --- Twin-Tide Bladesman ---
   'pwr-twin-sabre': {
     id: 'pwr-twin-sabre',
     name: 'Twin Sabre String',
@@ -22,6 +144,7 @@ export const POWERS = Object.freeze({
     comboTag: null,
     range: 3.2,
     damage: 8,
+    strikeShape: 'wide',
     openWorld: { cooldownSeconds: 0.35, hitShape: 'meleeArc', resourceGain: 0, vfxKind: 'slash' },
     turnBased: { actionType: 'action', resourceGain: 0 },
   },
@@ -33,7 +156,14 @@ export const POWERS = Object.freeze({
     range: 3.4,
     damage: 14,
     statusEffect: 'bleeding',
-    openWorld: { cooldownSeconds: 2.4, hitShape: 'meleeArc', dashDistance: 2.2, resourceGain: 0, vfxKind: 'slash' },
+    strikeShape: 'wide',
+    openWorld: {
+      cooldownSeconds: 2.4,
+      hitShape: 'meleeArc',
+      dashDistance: 2.2,
+      resourceGain: 0,
+      vfxKind: 'slash',
+    },
     turnBased: { actionType: 'action', resourceGain: 0 },
   },
   'pwr-riposte-stance': {
@@ -55,9 +185,252 @@ export const POWERS = Object.freeze({
     range: 4.5,
     damage: 28,
     resourceCost: 3,
-    openWorld: { cooldownSeconds: 10, hitShape: 'thrust', dashDistance: 4.0, resourceCost: 3, vfxKind: 'combo' },
+    strikeShape: 'narrow',
+    openWorld: {
+      cooldownSeconds: 10,
+      hitShape: 'thrust',
+      dashDistance: 4.0,
+      resourceCost: 3,
+      vfxKind: 'combo',
+    },
     turnBased: { actionType: 'action', resourceCost: 3 },
   },
+
+  // --- Weather Mage ---
+  'pwr-staff-arc': {
+    id: 'pwr-staff-arc',
+    name: 'Staff Arc',
+    kitSlot: 'basic',
+    comboTag: null,
+    range: 8,
+    damage: 7,
+    openWorld: { cooldownSeconds: 0.5, hitShape: 'projectile', resourceGain: 0, vfxKind: 'energy' },
+    turnBased: { actionType: 'action', resourceGain: 0 },
+  },
+  'pwr-squall-bolt': {
+    id: 'pwr-squall-bolt',
+    name: 'Squall Bolt',
+    kitSlot: 'signatureA',
+    comboTag: 'primer',
+    range: 8.5,
+    damage: 13,
+    resourceCost: 1,
+    statusEffect: 'stunned',
+    aoeRadius: 3.4,
+    openWorld: {
+      cooldownSeconds: 2.6,
+      hitShape: 'aoePulse',
+      resourceCost: 1,
+      vfxKind: 'energy',
+    },
+    turnBased: { actionType: 'action', resourceCost: 1 },
+  },
+  'pwr-foresight-step': {
+    id: 'pwr-foresight-step',
+    name: 'Foresight Step',
+    kitSlot: 'signatureB',
+    comboTag: 'enabler',
+    range: 0,
+    damage: 0,
+    statusEffect: 'bolstered',
+    openWorld: {
+      cooldownSeconds: 4.0,
+      hitShape: 'aura',
+      dashDistance: 4.0,
+      resourceGain: 0,
+      vfxKind: 'dodge',
+    },
+    turnBased: { actionType: 'bonus', movementGranted: 4 },
+  },
+  'pwr-charted-tempest': {
+    id: 'pwr-charted-tempest',
+    name: 'Charted Tempest',
+    kitSlot: 'burst',
+    comboTag: 'primer',
+    range: 9,
+    damage: 10,
+    resourceCost: 3,
+    statusEffect: 'primed',
+    aoeRadius: 5,
+    openWorld: {
+      cooldownSeconds: 12,
+      hitShape: 'aoePulse',
+      resourceCost: 3,
+      vfxKind: 'combo',
+    },
+    turnBased: { actionType: 'action', resourceCost: 3, placesZoneRadius: 5, placesZoneTurns: 2 },
+  },
+
+  // --- Hearth Striker ---
+  'pwr-pan-iron-jab': {
+    id: 'pwr-pan-iron-jab',
+    name: 'Pan-Iron Jab',
+    kitSlot: 'basic',
+    comboTag: null,
+    range: 2.8,
+    damage: 7,
+    strikeShape: 'narrow',
+    openWorld: { cooldownSeconds: 0.32, hitShape: 'thrust', resourceGain: 8, vfxKind: 'hit' },
+    turnBased: { actionType: 'action', resourceGain: 8 },
+  },
+  'pwr-ember-kick': {
+    id: 'pwr-ember-kick',
+    name: 'Ember Kick',
+    kitSlot: 'signatureA',
+    comboTag: 'primer',
+    range: 3.0,
+    damage: 14,
+    statusEffect: 'burning',
+    strikeShape: 'wide',
+    openWorld: {
+      cooldownSeconds: 2.5,
+      hitShape: 'meleeArc',
+      resourceGain: 15,
+      vfxKind: 'slash',
+    },
+    turnBased: { actionType: 'action', resourceGain: 15 },
+  },
+  'pwr-galley-tonic': {
+    id: 'pwr-galley-tonic',
+    name: 'Galley Tonic',
+    kitSlot: 'signatureB',
+    comboTag: null,
+    range: 5,
+    damage: 0,
+    healAmount: 18,
+    resourceCost: 20,
+    openWorld: { cooldownSeconds: 5.0, hitShape: 'projectile', resourceCost: 20, vfxKind: 'heal' },
+    turnBased: { actionType: 'bonus', resourceCost: 20 },
+  },
+  'pwr-banquet-break': {
+    id: 'pwr-banquet-break',
+    name: 'Banquet Break',
+    kitSlot: 'burst',
+    comboTag: 'amplifier',
+    range: 3.5,
+    damage: 12,
+    resourceCost: 60,
+    healAmount: 8,
+    aoeRadius: 3.5,
+    strikeShape: 'wide',
+    openWorld: {
+      cooldownSeconds: 10,
+      hitShape: 'aoePulse',
+      resourceCost: 60,
+      vfxKind: 'combo',
+    },
+    turnBased: { actionType: 'action', resourceCost: 60 },
+  },
+
+  // --- Keel Bulwark ---
+  'pwr-halberd-drive': {
+    id: 'pwr-halberd-drive',
+    name: 'Halberd Drive',
+    kitSlot: 'basic',
+    comboTag: null,
+    range: 3.6,
+    damage: 11,
+    strikeShape: 'narrow',
+    openWorld: { cooldownSeconds: 0.55, hitShape: 'thrust', resourceGain: 0, vfxKind: 'slash' },
+    turnBased: { actionType: 'action', resourceGain: 0 },
+  },
+  'pwr-hull-breaker': {
+    id: 'pwr-hull-breaker',
+    name: 'Hull Breaker',
+    kitSlot: 'signatureA',
+    comboTag: 'enabler',
+    range: 3.0,
+    damage: 18,
+    statusEffect: 'stunned',
+    aoeRadius: 3.0,
+    strikeShape: 'wide',
+    openWorld: { cooldownSeconds: 3.2, hitShape: 'aoePulse', resourceGain: 0, vfxKind: 'hit' },
+    turnBased: { actionType: 'action', resourceGain: 0 },
+  },
+  'pwr-brace-plate': {
+    id: 'pwr-brace-plate',
+    name: 'Brace Plate',
+    kitSlot: 'signatureB',
+    comboTag: 'enabler',
+    range: 0,
+    damage: 0,
+    statusEffect: 'braced',
+    openWorld: { cooldownSeconds: 5.5, hitShape: 'aura', resourceGain: 0, vfxKind: 'guard' },
+    turnBased: { actionType: 'bonus', resourceGain: 0 },
+  },
+  'pwr-drydock-barricade': {
+    id: 'pwr-drydock-barricade',
+    name: 'Drydock Barricade',
+    kitSlot: 'burst',
+    comboTag: 'amplifier',
+    range: 4,
+    damage: 0,
+    resourceCost: 80,
+    statusEffect: 'guarded',
+    openWorld: {
+      cooldownSeconds: 12,
+      hitShape: 'aoePulse',
+      resourceCost: 80,
+      vfxKind: 'guard',
+    },
+    turnBased: { actionType: 'action', resourceCost: 80, spawnsCover: true },
+  },
+
+  // --- Tide Mender ---
+  'pwr-scalpel-shot': {
+    id: 'pwr-scalpel-shot',
+    name: 'Scalpel Shot',
+    kitSlot: 'basic',
+    comboTag: null,
+    range: 6.5,
+    damage: 6,
+    openWorld: { cooldownSeconds: 0.45, hitShape: 'projectile', resourceGain: 0, vfxKind: 'energy' },
+    turnBased: { actionType: 'action', resourceGain: 0 },
+  },
+  'pwr-triage-dart': {
+    id: 'pwr-triage-dart',
+    name: 'Triage Dart',
+    kitSlot: 'signatureA',
+    comboTag: 'enabler',
+    range: 7,
+    damage: 0,
+    healAmount: 12,
+    resourceCost: 1,
+    openWorld: { cooldownSeconds: 3.5, hitShape: 'projectile', resourceCost: 1, vfxKind: 'heal' },
+    turnBased: { actionType: 'bonus', resourceCost: 1 },
+  },
+  'pwr-nerve-pinch': {
+    id: 'pwr-nerve-pinch',
+    name: 'Nerve Pinch',
+    kitSlot: 'signatureB',
+    comboTag: null,
+    range: 2.5,
+    damage: 8,
+    statusEffect: 'stunned',
+    strikeShape: 'narrow',
+    openWorld: { cooldownSeconds: 3.0, hitShape: 'thrust', resourceGain: 0, vfxKind: 'hit' },
+    turnBased: { actionType: 'action', resourceGain: 0 },
+  },
+  'pwr-field-surgery': {
+    id: 'pwr-field-surgery',
+    name: 'Field Surgery Protocol',
+    kitSlot: 'burst',
+    comboTag: 'amplifier',
+    range: 8,
+    damage: 0,
+    healAmount: 36,
+    resourceCost: 3,
+    openWorld: {
+      cooldownSeconds: 14,
+      hitShape: 'aura',
+      chargeSeconds: 1.4,
+      resourceCost: 3,
+      vfxKind: 'heal',
+    },
+    turnBased: { actionType: 'action', resourceCost: 3 },
+  },
+
+  // --- Crow's Nest Marksman ---
   'pwr-flintlock-shot': {
     id: 'pwr-flintlock-shot',
     name: 'Flintlock Shot',
@@ -106,6 +479,8 @@ export const POWERS = Object.freeze({
     },
     turnBased: { actionType: 'action', resourceCost: 80 },
   },
+
+  // --- Shanty Weaver ---
   'pwr-concertina-bash': {
     id: 'pwr-concertina-bash',
     name: 'Concertina Bash',
@@ -113,6 +488,7 @@ export const POWERS = Object.freeze({
     comboTag: null,
     range: 2.8,
     damage: 5,
+    strikeShape: 'wide',
     openWorld: { cooldownSeconds: 0.4, hitShape: 'meleeArc', resourceGain: 1, vfxKind: 'hit' },
     turnBased: { actionType: 'action', resourceGain: 1 },
   },
@@ -155,26 +531,118 @@ export const POWERS = Object.freeze({
 });
 
 export const CLASS_KITS = Object.freeze({
+  'gale-oathblade': {
+    id: 'kit-gale-oathblade',
+    fightingStyle: 'gale-oathblade',
+    displayName: 'Gale Oathblade',
+    bg3Inspiration: 'BG3 Paladin (Oath of Vengeance)',
+    engagementBand: 'mid',
+    defaultComboTag: 'amplifier',
+    defaultShipRole: 'captain',
+    preferredWeapon: 'sword',
+    color: '#5ec8ff',
+    resource: { id: 'command-meter', label: 'Command Meter', kind: 'meter', max: 100 },
+    slots: {
+      J: 'pwr-cutlass-gale',
+      K: 'pwr-gale-palm',
+      L: 'pwr-order-iron-horizon',
+      I: 'pwr-twin-tide-volley',
+    },
+  },
   'twin-tide-bladesman': {
     id: 'kit-twin-tide-bladesman',
     fightingStyle: 'twin-tide-bladesman',
     displayName: 'Twin-Tide Bladesman',
-    bg3Inspiration: 'BG3 Fighter (Battle Master) — Superiority Dice + Riposte',
+    bg3Inspiration: 'BG3 Fighter (Battle Master)',
     engagementBand: 'melee',
     defaultComboTag: 'detonator',
     defaultShipRole: 'swordsman',
+    preferredWeapon: 'sword',
     color: '#3d8bfd',
-    resource: {
-      id: 'focus-edge',
-      label: 'Focus Edge',
-      kind: 'charges',
-      max: 3,
-    },
+    resource: { id: 'focus-edge', label: 'Focus Edge', kind: 'charges', max: 3 },
     slots: {
       J: 'pwr-twin-sabre',
       K: 'pwr-rising-slash',
       L: 'pwr-riposte-stance',
       I: 'pwr-twin-eclipse',
+    },
+  },
+  'weather-mage': {
+    id: 'kit-weather-mage',
+    fightingStyle: 'weather-mage',
+    displayName: 'Weather Mage',
+    bg3Inspiration: 'BG3 Sorcerer (Storm Sorcery)',
+    engagementBand: 'skirmish',
+    defaultComboTag: 'primer',
+    defaultShipRole: 'navigator',
+    preferredWeapon: 'staff',
+    color: '#7ad0ff',
+    resource: {
+      id: 'barometer',
+      label: 'Barometer',
+      kind: 'charges',
+      max: 4,
+      regenPerTurn: 1,
+    },
+    slots: {
+      J: 'pwr-staff-arc',
+      K: 'pwr-squall-bolt',
+      L: 'pwr-foresight-step',
+      I: 'pwr-charted-tempest',
+    },
+  },
+  'hearth-striker': {
+    id: 'kit-hearth-striker',
+    fightingStyle: 'hearth-striker',
+    displayName: 'Hearth Striker',
+    bg3Inspiration: 'BG3 Monk (Open Hand)',
+    engagementBand: 'melee',
+    defaultComboTag: 'primer',
+    defaultShipRole: 'cook',
+    preferredWeapon: 'hand',
+    color: '#ff8a4c',
+    resource: { id: 'heat', label: 'Heat', kind: 'meter', max: 100 },
+    slots: {
+      J: 'pwr-pan-iron-jab',
+      K: 'pwr-ember-kick',
+      L: 'pwr-galley-tonic',
+      I: 'pwr-banquet-break',
+    },
+  },
+  'keel-bulwark': {
+    id: 'kit-keel-bulwark',
+    fightingStyle: 'keel-bulwark',
+    displayName: 'Keel Bulwark',
+    bg3Inspiration: 'BG3 Barbarian (Wildheart)',
+    engagementBand: 'melee',
+    defaultComboTag: 'enabler',
+    defaultShipRole: 'shipwright',
+    preferredWeapon: 'spear',
+    color: '#c4a574',
+    resource: { id: 'brace-integrity', label: 'Brace Integrity', kind: 'meter', max: 100 },
+    slots: {
+      J: 'pwr-halberd-drive',
+      K: 'pwr-hull-breaker',
+      L: 'pwr-brace-plate',
+      I: 'pwr-drydock-barricade',
+    },
+  },
+  'tide-mender': {
+    id: 'kit-tide-mender',
+    fightingStyle: 'tide-mender',
+    displayName: 'Tide Mender',
+    bg3Inspiration: 'BG3 Cleric (Life Domain)',
+    engagementBand: 'mid',
+    defaultComboTag: 'enabler',
+    defaultShipRole: 'doctor',
+    preferredWeapon: 'hand',
+    color: '#6fd3b0',
+    resource: { id: 'triage', label: 'Triage Charges', kind: 'charges', max: 3 },
+    slots: {
+      J: 'pwr-scalpel-shot',
+      K: 'pwr-triage-dart',
+      L: 'pwr-nerve-pinch',
+      I: 'pwr-field-surgery',
     },
   },
   'crows-nest-marksman': {
@@ -185,6 +653,7 @@ export const CLASS_KITS = Object.freeze({
     engagementBand: 'long',
     defaultComboTag: 'primer',
     defaultShipRole: 'sniper',
+    preferredWeapon: 'hand',
     color: '#e8a838',
     resource: {
       id: 'stillness-focus',
@@ -206,10 +675,11 @@ export const CLASS_KITS = Object.freeze({
     id: 'kit-shanty-weaver',
     fightingStyle: 'shanty-weaver',
     displayName: 'Shanty Weaver',
-    bg3Inspiration: 'BG3 Bard (College of Lore/Valor) — Inspiration amplify',
+    bg3Inspiration: 'BG3 Bard (College of Lore/Valor)',
     engagementBand: 'aura',
     defaultComboTag: 'amplifier',
     defaultShipRole: 'musician',
+    preferredWeapon: 'staff',
     color: '#c45cff',
     resource: {
       id: 'beat-track',
@@ -228,65 +698,6 @@ export const CLASS_KITS = Object.freeze({
 });
 
 export const SLOT_KEYS = ['J', 'K', 'L', 'I'];
-
-/** All eight ship/crew roles from the C1-2 spec. */
-export const SHIP_ROLES = Object.freeze([
-  'captain',
-  'swordsman',
-  'navigator',
-  'cook',
-  'shipwright',
-  'doctor',
-  'sniper',
-  'musician',
-]);
-
-/** Fighting styles implemented in this prototype slice. */
-export const PROTO_FIGHTING_STYLES = Object.freeze([
-  'twin-tide-bladesman',
-  'crows-nest-marksman',
-  'shanty-weaver',
-]);
-
-/**
- * Open-world melee weapon reach profiles for feel-testing.
- * reach = radius units; arcDegrees = forward sweep (thrust uses a narrow cone).
- */
-export const WEAPON_TYPES = Object.freeze({
-  hand: {
-    id: 'hand',
-    label: 'Hand / Unarmed',
-    reach: 1.6,
-    arcDegrees: 140,
-    shape: 'arc',
-  },
-  sword: {
-    id: 'sword',
-    label: 'Sword',
-    reach: 2.8,
-    arcDegrees: 100,
-    shape: 'arc',
-  },
-  staff: {
-    id: 'staff',
-    label: 'Staff',
-    reach: 3.6,
-    arcDegrees: 120,
-    shape: 'arc',
-  },
-  spear: {
-    id: 'spear',
-    label: 'Spear',
-    reach: 4.6,
-    arcDegrees: 40,
-    shape: 'thrust',
-  },
-});
-
-export const AIM_MODES = Object.freeze({
-  FREE: 'free-aim',
-  LOCK: 'target-lock',
-});
 
 export function getKit(fightingStyle) {
   return CLASS_KITS[fightingStyle] ?? null;
@@ -321,4 +732,39 @@ export function isMeleePower(power) {
   if (!power) return false;
   const shape = power.openWorld?.hitShape;
   return shape === 'meleeArc' || shape === 'thrust';
+}
+
+export function resolvePowerStrikeShape(power) {
+  if (power?.strikeShape === 'wide' || power?.strikeShape === 'narrow') return power.strikeShape;
+  if (power?.openWorld?.hitShape === 'thrust') return 'narrow';
+  if (power?.openWorld?.hitShape === 'meleeArc') return 'wide';
+  return 'wide';
+}
+
+/**
+ * Combine weapon reach with strike shape (or HUD override).
+ * mode: 'auto' | 'wide' | 'narrow'
+ */
+export function resolveStrikeProfile(weaponTypeId, strikeShapeMode, power = null) {
+  const weapon = WEAPON_TYPES[weaponTypeId] || WEAPON_TYPES.sword;
+  let shapeId = STRIKE_SHAPE_MODES.WIDE;
+  if (strikeShapeMode === STRIKE_SHAPE_MODES.WIDE || strikeShapeMode === 'wide') {
+    shapeId = 'wide';
+  } else if (strikeShapeMode === STRIKE_SHAPE_MODES.NARROW || strikeShapeMode === 'narrow') {
+    shapeId = 'narrow';
+  } else if (power) {
+    shapeId = resolvePowerStrikeShape(power);
+  } else {
+    shapeId = weapon.defaultShape || 'wide';
+  }
+  const shape = STRIKE_SHAPES[shapeId] || STRIKE_SHAPES.wide;
+  return {
+    weaponTypeId: weapon.id,
+    strikeShapeId: shape.id,
+    reach: weapon.reach * shape.reachBias,
+    arcDegrees: shape.arcDegrees,
+    weaponReach: weapon.reach,
+    reachBias: shape.reachBias,
+    label: `${weapon.label} · ${shape.id === 'wide' ? 'Wide Arc' : 'Narrow Cone'}`,
+  };
 }
