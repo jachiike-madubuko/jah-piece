@@ -229,6 +229,65 @@ export const CLASS_KITS = Object.freeze({
 
 export const SLOT_KEYS = ['J', 'K', 'L', 'I'];
 
+/** All eight ship/crew roles from the C1-2 spec. */
+export const SHIP_ROLES = Object.freeze([
+  'captain',
+  'swordsman',
+  'navigator',
+  'cook',
+  'shipwright',
+  'doctor',
+  'sniper',
+  'musician',
+]);
+
+/** Fighting styles implemented in this prototype slice. */
+export const PROTO_FIGHTING_STYLES = Object.freeze([
+  'twin-tide-bladesman',
+  'crows-nest-marksman',
+  'shanty-weaver',
+]);
+
+/**
+ * Open-world melee weapon reach profiles for feel-testing.
+ * reach = radius units; arcDegrees = forward sweep (thrust uses a narrow cone).
+ */
+export const WEAPON_TYPES = Object.freeze({
+  hand: {
+    id: 'hand',
+    label: 'Hand / Unarmed',
+    reach: 1.6,
+    arcDegrees: 140,
+    shape: 'arc',
+  },
+  sword: {
+    id: 'sword',
+    label: 'Sword',
+    reach: 2.8,
+    arcDegrees: 100,
+    shape: 'arc',
+  },
+  staff: {
+    id: 'staff',
+    label: 'Staff',
+    reach: 3.6,
+    arcDegrees: 120,
+    shape: 'arc',
+  },
+  spear: {
+    id: 'spear',
+    label: 'Spear',
+    reach: 4.6,
+    arcDegrees: 40,
+    shape: 'thrust',
+  },
+});
+
+export const AIM_MODES = Object.freeze({
+  FREE: 'free-aim',
+  LOCK: 'target-lock',
+});
+
 export function getKit(fightingStyle) {
   return CLASS_KITS[fightingStyle] ?? null;
 }
@@ -242,4 +301,24 @@ export function getSlotPower(fightingStyle, slotKey) {
   if (!kit) return null;
   const powerId = kit.slots[slotKey];
   return powerId ? getPower(powerId) : null;
+}
+
+export function defaultRoleForStyle(fightingStyle) {
+  return getKit(fightingStyle)?.defaultShipRole ?? null;
+}
+
+export function isProtoStyle(fightingStyle) {
+  return PROTO_FIGHTING_STYLES.includes(fightingStyle);
+}
+
+export function isRangedPower(power) {
+  if (!power) return false;
+  const shape = power.openWorld?.hitShape;
+  return shape === 'projectile' || shape === 'beam' || shape === 'cone';
+}
+
+export function isMeleePower(power) {
+  if (!power) return false;
+  const shape = power.openWorld?.hitShape;
+  return shape === 'meleeArc' || shape === 'thrust';
 }

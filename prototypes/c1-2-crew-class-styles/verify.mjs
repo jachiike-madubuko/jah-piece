@@ -9,7 +9,6 @@ import {
   createFighter,
   createEnemy,
   createDetonationTracker,
-  createClassResource,
   getFighterAttackSlots,
   useSkill,
   switchCombatMode,
@@ -25,6 +24,20 @@ import {
   resolveAttackDamage,
   isOnHighGround,
   HIGH_GROUND_Y,
+  isRoleStyleMismatched,
+  coupleRoleToStyle,
+  coupleStyleToRole,
+  setFighterRole,
+  setFighterFightingStyle,
+  forceCoupledDefaults,
+  isInMeleeStrike,
+  filterMeleeTargets,
+  filterRangedTargets,
+  formatSkillLogLine,
+  WEAPON_TYPES,
+  AIM_MODES,
+  SHIP_ROLES,
+  PROTO_FIGHTING_STYLES,
 } from './js/combatLogic.js';
 
 let passed = 0;
@@ -293,6 +306,247 @@ const { refund, shortCd } = cancelMidCharge(charger, exec, 0.5);
 assert(refund === 40, '50% of 80 cost refunded (=40)');
 assert(shortCd === 1.5, 'short CD applied');
 assert(charger.classResource.value === 60, 'resource after refund clamped correctly');
+
+// --- Arbitrary Role + Style combinations ---
+console.log('\n7) Arbitrary Role + Style combinations');
+assert(SHIP_ROLES.length === 8, 'all 8 ship roles exported');
+assert(PROTO_FIGHTING_STYLES.length === 3, 'proto trio styles exported');
+
+const custom = createFighter({
+  id: 'c1',
+  name: 'Custom',
+  role: 'cook',
+  fightingStyle: 'shanty-weaver',
+});
+assert(custom.role === 'cook', 'custom cook role retained');
+assert(custom.fightingStyle === 'shanty-weaver', 'custom shanty style retained');
+assert(isRoleStyleMismatched(custom) === true, 'mismatch badge condition true for cook+shanty');
+assert(getFighterAttackSlots(custom).K?.id === 'pwr-discordant-wave', 'slots still follow fightingStyle');
+
+coupleStyleToRole(custom, 'crows-nest-marksman');
+assert(custom.fightingStyle === 'crows-nest-marksman', 'coupled style change applied');
+assert(custom.role === 'sniper', 'coupled style snaps role to defaultShipRole');
+assert(isRoleStyleMismatched(custom) === false, 'coupled match after style snap');
+
+setFighterRole(custom, 'captain');
+setFighterFightingStyle(custom, 'twin-tide-bladesman');
+assert(custom.role === 'captain' && custom.fightingStyle === 'twin-tide-bladesman', 'decoupled captain + bladesman');
+assert(isRoleStyleMismatched(custom) === true, 'captain + bladesman is mismatched');
+
+const coupleNote = coupleRoleToStyle(custom, 'doctor');
+assert(
+  coupleNote.styleChanged === false,
+  'coupled role→doctor does not auto-swap (tide-mender outside proto trio)',
+);
+assert(custom.role === 'doctor', 'role still set to doctor');
+
+forceCoupledDefaults(custom);
+assert(
+  custom.role === 'swordsman' && custom.fightingStyle === 'twin-tide-bladesman',
+  'forceCoupledDefaults snaps bladesman kit to swordsman role',
+);
+
+const navCouple = createFighter({
+  id: 'n1',
+  name: 'Nav',
+  role: 'sniper',
+  fightingStyle: 'crows-nest-marksman',
+});
+coupleRoleToStyle(navCouple, 'musician');
+assert(
+  navCouple.role === 'musician' && navCouple.fightingStyle === 'shanty-weaver',
+  'coupled musician role auto-sets shanty-weaver',
+);
+
+// --- Aiming mode state ---
+console.log('\n8) Aiming mode / ranged target filter');
+const ranger = createFighter({
+  id: 'r1',
+  name: 'Nell',
+  role: 'sniper',
+  fightingStyle: 'crows-nest-marksman',
+  position: { x: 0, y: 0, z: 0 },
+});
+const a = createEnemy({ id: 'a', name: 'A', position: { x: 0, y: 0, z: 8 } });
+const b = createEnemy({ id: 'b', name: 'B', position: { x: 5, y: 0, z: 2 } });
+const shot = getPower('pwr-flintlock-shot');
+
+const lockHits = filterRangedTargets({
+  attacker: ranger,
+  targets: [a, b],
+  power: shot,
+  aimMode: AIM_MODES.LOCK,
+  lockedTargetId: 'a',
+});
+assert(lockHits.length === 1 && lockHits[0].id === 'a', 'target-lock returns locked enemy');
+
+const freeHits = filterRangedTargets({
+  attacker: ranger,
+  targets: [a, b],
+  power: shot,
+  aimMode: AIM_MODES.FREE,
+  aimPoint: { x: 0, y: 0, z: 9 },
+});
+assert(freeHits.some((t) => t.id === 'a'), 'free-aim hits enemy along aim vector');
+assert(!freeHits.some((t) => t.id === 'b'), 'free-aim misses off-axis enemy');
+
+const noLock = filterRangedTargets({
+  attacker: ranger,
+  targets: [a, b],
+  power: shot,
+  aimMode: AIM_MODES.LOCK,
+  lockedTargetId: null,
+});
+assert(noLock.length === 0, 'target-lock with no lock returns empty');
+
+// --- Weapon reach scaling ---
+console.log('\n9) Weapon-type melee reach scaling');
+assert(WEAPON_TYPES.hand.reach < WEAPON_TYPES.sword.reach, 'hand < sword reach');
+assert(WEAPON_TYPES.sword.reach < WEAPON_TYPES.staff.reach, 'sword < staff reach');
+assert(WEAPON_TYPES.staff.reach < WEAPON_TYPES.spear.reach, 'staff < spear reach');
+assert(WEAPON_TYPES.spear.arcDegrees < WEAPON_TYPES.hand.arcDegrees, 'spear arc narrower than hand');
+
+const duelist = createFighter({
+  id: 'd2',
+  name: 'Ryo',
+  role: 'swordsman',
+  fightingStyle: 'twin-tide-bladesman',
+  position: { x: 0, y: 0, z: 0 },
+  weaponType: 'hand',
+});
+duelist.facing = 0; // +Z
+const near = createEnemy({ id: 'near', name: 'Near', position: { x: 0, y: 0, z: 1.5 } });
+const mid = createEnemy({ id: 'mid', name: 'Mid', position: { x: 0, y: 0, z: 2.6 } });
+const beyondSword = createEnemy({
+  id: 'beyond-sword',
+  name: 'BeyondSword',
+  position: { x: 0, y: 0, z: 3.0 },
+});
+const far = createEnemy({ id: 'far', name: 'Far', position: { x: 0, y: 0, z: 4.4 } });
+// ~60° off forward axis at 1.4u: inside hand arc+reach, outside spear arc
+const side = createEnemy({ id: 'side', name: 'Side', position: { x: 1.21, y: 0, z: 0.7 } });
+
+assert(
+  isInMeleeStrike({
+    attackerPos: duelist.position,
+    targetPos: near.position,
+    facingRadians: 0,
+    weaponTypeId: 'hand',
+  }),
+  'hand reaches 1.5u',
+);
+assert(
+  !isInMeleeStrike({
+    attackerPos: duelist.position,
+    targetPos: beyondSword.position,
+    facingRadians: 0,
+    weaponTypeId: 'hand',
+  }),
+  'hand misses 3.0u',
+);
+assert(
+  isInMeleeStrike({
+    attackerPos: duelist.position,
+    targetPos: mid.position,
+    facingRadians: 0,
+    weaponTypeId: 'sword',
+  }),
+  'sword reaches 2.6u',
+);
+assert(
+  !isInMeleeStrike({
+    attackerPos: duelist.position,
+    targetPos: beyondSword.position,
+    facingRadians: 0,
+    weaponTypeId: 'sword',
+  }),
+  'sword misses 3.0u (reach 2.8)',
+);
+assert(
+  isInMeleeStrike({
+    attackerPos: duelist.position,
+    targetPos: far.position,
+    facingRadians: 0,
+    weaponTypeId: 'spear',
+  }),
+  'spear reaches 4.4u',
+);
+assert(
+  !isInMeleeStrike({
+    attackerPos: duelist.position,
+    targetPos: far.position,
+    facingRadians: 0,
+    weaponTypeId: 'sword',
+  }),
+  'sword misses 4.4u',
+);
+
+const spearSide = isInMeleeStrike({
+  attackerPos: duelist.position,
+  targetPos: side.position,
+  facingRadians: 0,
+  weaponTypeId: 'spear',
+});
+const handSide = isInMeleeStrike({
+  attackerPos: duelist.position,
+  targetPos: side.position,
+  facingRadians: 0,
+  weaponTypeId: 'hand',
+});
+assert(handSide === true, 'wide hand arc catches side target');
+assert(spearSide === false, 'narrow spear thrust misses wide side target');
+
+duelist.weaponType = 'spear';
+const spearHits = filterMeleeTargets({
+  attacker: duelist,
+  targets: [near, mid, beyondSword, far, side],
+  facingRadians: 0,
+  weaponTypeId: 'spear',
+});
+assert(
+  spearHits.map((t) => t.id).join(',') === 'near,mid,beyond-sword,far',
+  'spear filter hits forward line only',
+);
+
+// Live skill uses weapon filter
+duelist.weaponType = 'hand';
+duelist.cooldowns = {};
+const handSkill = useSkill({
+  attacker: duelist,
+  targets: [near, mid, far],
+  slotKey: 'J',
+  mode: 'open-world',
+  detonationTracker: createDetonationTracker(),
+  allies: [],
+  useWeaponMelee: true,
+  weaponTypeId: 'hand',
+  facingRadians: 0,
+});
+assert(
+  handSkill.ok && handSkill.results.length === 1 && handSkill.results[0].targetId === 'near',
+  'hand basic only damages near target',
+);
+
+// --- Log formatting (no "for undefined") ---
+console.log('\n10) Combat log formatting for buffs');
+const buffLine = formatSkillLogLine('Pip', getPower('pwr-horizon-shanty'), {
+  targetId: 'crew-bladesman',
+  targetName: 'Ryo Tide',
+  heal: 10,
+  status: 'bolstered',
+  kind: 'buff',
+});
+assert(!buffLine.includes('undefined'), 'buff log has no undefined');
+assert(buffLine.includes('healed +10'), 'buff log includes heal');
+assert(buffLine.includes('bolstered'), 'buff log includes status');
+
+const dmgLine = formatSkillLogLine('Ryo', getPower('pwr-rising-slash'), {
+  targetId: 'e1',
+  targetName: 'Rusher',
+  damage: 14,
+  kind: 'damage',
+});
+assert(dmgLine.includes('for 14'), 'damage log includes amount');
 
 console.log(`\n=== Results: ${passed} passed, ${failed} failed ===\n`);
 process.exit(failed > 0 ? 1 : 0);

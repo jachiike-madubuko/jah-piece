@@ -1,5 +1,6 @@
 /**
- * Prototype game loop: scenarios, controls, mode handoff, AI, skill use.
+ * Prototype game loop: scenarios, role/style controls, aim modes,
+ * weapon reach, mode handoff, AI, skill use.
  */
 
 import {
@@ -23,6 +24,17 @@ import {
   cancelMidCharge,
   getPower,
   gainFocusEdge,
+  formatSkillLogLine,
+  coupleRoleToStyle,
+  coupleStyleToRole,
+  setFighterRole,
+  setFighterFightingStyle,
+  forceCoupledDefaults,
+  isRangedPower,
+  isMeleePower,
+  facingToward,
+  AIM_MODES,
+  WEAPON_TYPES,
 } from './combatLogic.js';
 import { createArena } from './arena.js';
 import { createHud } from './hud.js';
@@ -47,14 +59,15 @@ function enemyLayout() {
   ];
 }
 
-function buildParty(scenarioId, decoupled) {
+function buildParty(scenarioId, startDecoupled) {
   const bladesman = createFighter({
     id: 'crew-bladesman',
     name: 'Ryo Tide',
-    role: decoupled ? 'navigator' : 'swordsman',
+    role: startDecoupled ? 'navigator' : 'swordsman',
     fightingStyle: 'twin-tide-bladesman',
     position: { x: -2, y: 0, z: 2 },
     hp: 110,
+    weaponType: 'sword',
   });
   const marksman = createFighter({
     id: 'crew-marksman',
@@ -63,6 +76,7 @@ function buildParty(scenarioId, decoupled) {
     fightingStyle: 'crows-nest-marksman',
     position: { x: -4, y: 0, z: 0 },
     hp: 90,
+    weaponType: 'hand',
   });
   const shanty = createFighter({
     id: 'crew-shanty',
@@ -71,6 +85,7 @@ function buildParty(scenarioId, decoupled) {
     fightingStyle: 'shanty-weaver',
     position: { x: -3, y: 0, z: -2 },
     hp: 95,
+    weaponType: 'staff',
   });
 
   switch (scenarioId) {
@@ -96,11 +111,14 @@ export function startGame({ canvasHost, hudRoot }) {
 
   const keys = new Set();
   let scenarioId = 'trio';
-  let decoupled = false;
+  let couplingMode = 'coupled'; // 'coupled' | 'decoupled'
+  let aimMode = AIM_MODES.FREE;
+  let lockedTargetId = null;
+  let aimPoint = { x: 0, y: 0, z: 4 };
   let lastHandoff = null;
   let dodgeTimer = 0;
   let iFrames = 0;
-  let chargeState = null; // { fighterId, powerId, elapsed, required }
+  let chargeState = null;
   let anim = 0;
 
   const state = {
@@ -112,16 +130,36 @@ export function startGame({ canvasHost, hudRoot }) {
     time: 0,
     round: 1,
     turnIndex: 0,
+    aimMode,
+    couplingMode,
+    lockedTargetId,
   };
 
   function activeFighter() {
     return state.fighters[state.activeIndex] || state.fighters[0] || null;
   }
 
+  function lockedEnemy() {
+    if (!lockedTargetId) return null;
+    return state.enemies.find((e) => e.id === lockedTargetId && e.hp > 0) || null;
+  }
+
+  function refreshHud() {
+    const f = activeFighter();
+    hud.renderFighter(f, state.mode, { aimMode });
+    hud.renderSlots(f, state.mode);
+    hud.renderParty(state.fighters, f?.id);
+    hud.syncIdentityControls(f, couplingMode);
+    hud.setAimModeUI(aimMode);
+    hud.setLockReadout(lockedEnemy());
+  }
+
   function resetEncounter(nextScenario = scenarioId) {
     scenarioId = nextScenario;
-    if (nextScenario === 'decoupled') decoupled = true;
-    state.fighters = buildParty(scenarioId, decoupled);
+    const startDecoupled = nextScenario === 'decoupled';
+    couplingMode = startDecoupled ? 'decoupled' : 'coupled';
+    state.couplingMode = couplingMode;
+    state.fighters = buildParty(scenarioId, startDecoupled);
     state.enemies = enemyLayout();
     state.activeIndex = 0;
     state.mode = 'open-world';
@@ -133,19 +171,18 @@ export function startGame({ canvasHost, hudRoot }) {
     dodgeTimer = 0;
     iFrames = 0;
     lastHandoff = null;
+    lockedTargetId = null;
+    state.lockedTargetId = null;
+    aimMode = AIM_MODES.FREE;
+    state.aimMode = aimMode;
     hud.setMode(state.mode);
     hud.setActiveScenario(scenarioId);
-    hud.setDecoupleChecked(decoupled);
     hud.setHandoff(null);
-    hud.log(`Scenario: ${scenarioId}${decoupled ? ' (decoupled role/style on Twin-Tide)' : ''}`, 'system');
+    hud.log(
+      `Scenario: ${scenarioId} · coupling=${couplingMode}`,
+      'system',
+    );
     refreshHud();
-  }
-
-  function refreshHud() {
-    const f = activeFighter();
-    hud.renderFighter(f, state.mode);
-    hud.renderSlots(f, state.mode);
-    hud.renderParty(state.fighters, f?.id);
   }
 
   function nearestEnemy(from, maxRange = 99) {
@@ -162,43 +199,148 @@ export function startGame({ canvasHost, hudRoot }) {
     return best;
   }
 
+  function cycleLock(dir = 1) {
+    const living = state.enemies.filter((e) => e.hp > 0);
+    if (!living.length) {
+      lockedTargetId = null;
+      state.lockedTargetId = null;
+      refreshHud();
+      return;
+    }
+    const idx = living.findIndex((e) => e.id === lockedTargetId);
+    const next = living[(idx + dir + living.length) % living.length];
+    lockedTargetId = next.id;
+    state.lockedTargetId = lockedTargetId;
+    aimMode = AIM_MODES.LOCK;
+    state.aimMode = aimMode;
+    hud.log(`Target lock: ${next.name}`, 'system');
+    refreshHud();
+  }
+
+  function setAimMode(mode) {
+    aimMode = mode === AIM_MODES.LOCK ? AIM_MODES.LOCK : AIM_MODES.FREE;
+    state.aimMode = aimMode;
+    if (aimMode === AIM_MODES.LOCK && !lockedEnemy()) {
+      const n = nearestEnemy(activeFighter() || { position: { x: 0, z: 0 } });
+      if (n) {
+        lockedTargetId = n.id;
+        state.lockedTargetId = lockedTargetId;
+      }
+    }
+    hud.log(`Aim mode: ${aimMode === AIM_MODES.LOCK ? 'Target Lock' : 'Free Aim'}`, 'system');
+    refreshHud();
+  }
+
+  function setCouplingMode(mode) {
+    couplingMode = mode === 'decoupled' ? 'decoupled' : 'coupled';
+    state.couplingMode = couplingMode;
+    if (couplingMode === 'coupled') {
+      for (const f of state.fighters) forceCoupledDefaults(f);
+      hud.log('Coupled mode: party snapped to 1-to-1 role↔style defaults', 'system');
+    } else {
+      hud.log('Decoupled mode: role and fighting style are independent', 'system');
+    }
+    refreshHud();
+  }
+
+  function onRoleChange(role) {
+    const f = activeFighter();
+    if (!f) return;
+    if (couplingMode === 'coupled') {
+      const result = coupleRoleToStyle(f, role);
+      hud.log(
+        result.styleChanged
+          ? `${f.name}: role→${role}, style auto→${result.style}`
+          : `${f.name}: role→${role}. ${result.note}`,
+        'system',
+      );
+    } else {
+      setFighterRole(f, role);
+      hud.log(`${f.name}: role→${role} (style stays ${resolveFightingStyle(f)})`, 'system');
+    }
+    refreshHud();
+  }
+
+  function onStyleChange(style) {
+    const f = activeFighter();
+    if (!f) return;
+    if (couplingMode === 'coupled') {
+      coupleStyleToRole(f, style);
+      hud.log(`${f.name}: style→${style}, role auto→${f.role}`, 'system');
+    } else {
+      setFighterFightingStyle(f, style);
+      hud.log(`${f.name}: style→${style} (role stays ${f.role})`, 'system');
+    }
+    refreshHud();
+  }
+
+  function onWeaponChange(weaponType) {
+    const f = activeFighter();
+    if (!f || !WEAPON_TYPES[weaponType]) return;
+    f.weaponType = weaponType;
+    const w = WEAPON_TYPES[weaponType];
+    hud.log(`${f.name}: weapon→${w.label} (${w.reach}u / ${w.arcDegrees}°)`, 'system');
+    refreshHud();
+  }
+
   function onSkillResult(attacker, result) {
     if (!result?.ok) {
       if (result?.reason) hud.log(`${attacker.name}: ${result.reason}`, 'warn');
       return;
     }
-    arena.telegraphSkill(attacker, result.power, state.enemies.find((e) => e.id === result.results?.[0]?.targetId));
+    const firstId = result.results?.[0]?.targetId;
+    arena.telegraphSkill(
+      attacker,
+      result.power,
+      state.enemies.find((e) => e.id === firstId) ||
+        state.fighters.find((e) => e.id === firstId),
+    );
+
+    if (isMeleePower(result.power)) {
+      arena.flashMeleeStrike(attacker.weaponType || 'sword');
+    }
+
     for (const r of result.results || []) {
       arena.flashHit(r.targetId);
-      const bits = [`${result.power.name} → ${r.targetId} for ${r.damage}`];
-      if (r.isCrit) bits.push('CRIT');
-      if (r.detonated) bits.push('DETONATE');
-      if (r.notes?.length) bits.push(r.notes.join(', '));
-      hud.log(`${attacker.name}: ${bits.join(' · ')}`, r.detonated ? 'combo' : 'hit');
+      const line = formatSkillLogLine(attacker.name, result.power, r);
+      const kind = r.detonated ? 'combo' : r.kind === 'buff' || r.heal != null ? 'buff' : 'hit';
+      hud.log(line, kind);
     }
-    if (result.notes?.includes('riposte armed')) {
+
+    if (result.notes?.includes('riposte armed') && !(result.results || []).length) {
       hud.log(`${attacker.name}: Riposte Stance armed (braced + reaction)`, 'buff');
     }
-    if (result.notes?.includes('mark applied')) {
-      hud.log(`${attacker.name}: Hunter's Mark applied`, 'buff');
-    }
-    if (result.notes?.includes('shanty aura')) {
-      hud.log(`${attacker.name}: Horizon Shanty amplified allies`, 'buff');
-    }
     refreshHud();
+  }
+
+  function skillOptions(fighter) {
+    return {
+      aimMode,
+      aimPoint,
+      lockedTargetId,
+      facingRadians: fighter.facing ?? 0,
+      weaponTypeId: fighter.weaponType || 'sword',
+      useWeaponMelee: true,
+      useAimFilter: true,
+    };
   }
 
   function tryUseSlot(slotKey) {
     const fighter = activeFighter();
     if (!fighter || fighter.hp <= 0) return;
 
+    const kit = getKit(resolveFightingStyle(fighter));
+    const powerId = kit?.slots?.[slotKey];
+    const power = powerId ? getPower(powerId) : null;
+
+    // Face toward aim / lock / nearest before strike
+    if (aimMode === AIM_MODES.LOCK && lockedEnemy()) {
+      fighter.facing = facingToward(fighter.position, lockedEnemy().position);
+    } else if (aimPoint) {
+      fighter.facing = facingToward(fighter.position, aimPoint);
+    }
+
     if (state.mode === 'turn-based') {
-      // Spend current unit's action-like slot simply
-      const targets =
-        slotKey === 'L' && resolveFightingStyle(fighter) === 'shanty-weaver'
-          ? state.fighters
-          : [nearestEnemy(fighter)].filter(Boolean);
-      // For mark / wave need enemies
       const result = useSkill({
         attacker: fighter,
         targets: state.enemies.filter((e) => e.hp > 0),
@@ -206,18 +348,14 @@ export function startGame({ canvasHost, hudRoot }) {
         mode: 'turn-based',
         detonationTracker: state.detonationTracker,
         allies: state.fighters,
+        ...skillOptions(fighter),
+        useWeaponMelee: false,
+        useAimFilter: isRangedPower(power),
       });
       onSkillResult(fighter, result);
       if (result.ok) advanceTurnBased();
       return;
     }
-
-    // Open-world: Gilded Execution charges
-    const slots = fighter;
-    const style = resolveFightingStyle(fighter);
-    const kit = getKit(style);
-    const powerId = kit?.slots?.[slotKey];
-    const power = powerId ? getPower(powerId) : null;
 
     if (power?.openWorld?.chargeSeconds && slotKey === 'I') {
       if (chargeState) return;
@@ -226,7 +364,6 @@ export function startGame({ canvasHost, hudRoot }) {
         hud.log(`${fighter.name}: need ${cost} Focus for Execution`, 'warn');
         return;
       }
-      // Spend upfront; cancel refunds 50%
       fighter.classResource.value -= cost;
       chargeState = {
         fighterId: fighter.id,
@@ -240,14 +377,14 @@ export function startGame({ canvasHost, hudRoot }) {
       return;
     }
 
-    const targets = state.enemies.filter((e) => e.hp > 0);
     const result = useSkill({
       attacker: fighter,
-      targets,
+      targets: state.enemies.filter((e) => e.hp > 0),
       slotKey,
       mode: 'open-world',
       detonationTracker: state.detonationTracker,
       allies: state.fighters,
+      ...skillOptions(fighter),
     });
     onSkillResult(fighter, result);
   }
@@ -259,7 +396,6 @@ export function startGame({ canvasHost, hudRoot }) {
     chargeState = null;
     if (!fighter || !power) return;
     fighter.charging = null;
-    // Resource already spent; temporarily set cost 0 for resolve
     const savedCost = power.resourceCost;
     power.resourceCost = 0;
     const result = useSkill({
@@ -269,6 +405,7 @@ export function startGame({ canvasHost, hudRoot }) {
       mode: 'open-world',
       detonationTracker: state.detonationTracker,
       allies: state.fighters,
+      ...skillOptions(fighter),
     });
     power.resourceCost = savedCost;
     onSkillResult(fighter, result);
@@ -279,7 +416,11 @@ export function startGame({ canvasHost, hudRoot }) {
     const fighter = state.fighters.find((f) => f.id === chargeState.fighterId);
     const power = getPower(chargeState.powerId);
     if (fighter && power) {
-      const { refund, shortCd } = cancelMidCharge(fighter, power, chargeState.elapsed / chargeState.required);
+      const { refund, shortCd } = cancelMidCharge(
+        fighter,
+        power,
+        chargeState.elapsed / chargeState.required,
+      );
       hud.log(`${fighter.name}: charge ${reason} — refund ${refund}, CD ${shortCd}s`, 'warn');
     }
     chargeState = null;
@@ -303,16 +444,16 @@ export function startGame({ canvasHost, hudRoot }) {
   }
 
   function advanceTurnBased() {
-    // End of "action": tick statuses for current unit lightly; rotate turn index
     state.turnIndex += 1;
-    const total = state.fighters.filter((f) => f.hp > 0).length + state.enemies.filter((e) => e.hp > 0).length;
+    const total =
+      state.fighters.filter((f) => f.hp > 0).length +
+      state.enemies.filter((e) => e.hp > 0).length;
     if (state.turnIndex >= Math.max(1, total)) {
       state.turnIndex = 0;
       state.round += 1;
       state.detonationTracker.roundUsed = Object.create(null);
       for (const u of [...state.fighters, ...state.enemies]) {
         tickStatusesTurnBased(u);
-        // Tick TB cooldowns by 1
         for (const id of Object.keys(u.cooldowns || {})) {
           u.cooldowns[id] = Math.max(0, u.cooldowns[id] - 1);
           if (u.cooldowns[id] <= 0) delete u.cooldowns[id];
@@ -342,62 +483,16 @@ export function startGame({ canvasHost, hudRoot }) {
     cancelChargeIfAny('swap interrupt');
     state.activeIndex = index;
     const f = activeFighter();
-    hud.log(`Swapped to ${f.name} (${f.role} / ${getKit(resolveFightingStyle(f))?.displayName})`, 'system');
+    hud.log(
+      `Swapped to ${f.name} (${f.role} / ${getKit(resolveFightingStyle(f))?.displayName})`,
+      'system',
+    );
     refreshHud();
   }
-
-  function applyDecouple(on) {
-    decoupled = on;
-    const blades = state.fighters.find((f) => f.fightingStyle === 'twin-tide-bladesman');
-    if (blades) {
-      blades.role = on ? 'navigator' : 'swordsman';
-      // fightingStyle stays twin-tide-bladesman — proves orthogonality
-      hud.log(
-        on
-          ? `Decoupled: ${blades.name} role=navigator, fightingStyle=twin-tide-bladesman`
-          : `Recoupled: ${blades.name} role=swordsman, fightingStyle=twin-tide-bladesman`,
-        'system',
-      );
-      refreshHud();
-    }
-  }
-
-  // Input
-  window.addEventListener('keydown', (e) => {
-    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    if ([' ', 'Tab', 'Shift'].includes(e.key) || ['w', 'a', 's', 'd', 'j', 'k', 'l', 'i', '1', '2', '3'].includes(key)) {
-      e.preventDefault();
-    }
-    keys.add(e.key === ' ' ? 'space' : key);
-
-    if (key === 'tab') toggleMode();
-    if (key === 'j') tryUseSlot('J');
-    if (key === 'k') tryUseSlot('K');
-    if (key === 'l') tryUseSlot('L');
-    if (key === 'i') tryUseSlot('I');
-    if (key === '1') swapTo(0);
-    if (key === '2') swapTo(1);
-    if (key === '3') swapTo(2);
-    if (key === 'space' || e.key === 'Shift') dodge();
-  });
-
-  window.addEventListener('keyup', (e) => {
-    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    keys.delete(e.key === ' ' ? 'space' : key);
-    keys.delete('Shift');
-  });
-
-  hud.bind({
-    onScenario: (id) => resetEncounter(id),
-    onModeToggle: () => toggleMode(),
-    onReset: () => resetEncounter(scenarioId),
-    onDecouple: (on) => applyDecouple(on),
-  });
 
   function handleEnemyAttack(enemy, target, dmg) {
     if (iFrames > 0) return;
     const fighter = target;
-    // Riposte: negate once + counter
     if (fighter.classResource?.stanceActive || hasStatus(fighter, 'braced')) {
       fighter.classResource = {
         ...fighter.classResource,
@@ -425,6 +520,97 @@ export function startGame({ canvasHost, hudRoot }) {
     refreshHud();
   }
 
+  // Pointer aiming
+  function onPointerMove(e) {
+    const hit = arena.raycastGround(e.clientX, e.clientY);
+    if (hit) aimPoint = hit;
+  }
+
+  function onPointerDown(e) {
+    if (e.target !== arena.canvas) return;
+    const picked = arena.pickEnemyAt(e.clientX, e.clientY, state.enemies);
+    if (picked) {
+      lockedTargetId = picked.id;
+      state.lockedTargetId = lockedTargetId;
+      aimMode = AIM_MODES.LOCK;
+      state.aimMode = aimMode;
+      hud.log(`Clicked lock: ${picked.name}`, 'system');
+      refreshHud();
+      return;
+    }
+    const hit = arena.raycastGround(e.clientX, e.clientY);
+    if (hit) {
+      aimPoint = hit;
+      if (aimMode === AIM_MODES.FREE) {
+        const f = activeFighter();
+        if (f) f.facing = facingToward(f.position, aimPoint);
+      }
+    }
+  }
+
+  window.addEventListener('pointermove', onPointerMove);
+  arena.canvas.addEventListener('pointerdown', onPointerDown);
+
+  window.addEventListener('keydown', (e) => {
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const block = [
+      ' ',
+      'Tab',
+      'Shift',
+      'w',
+      'a',
+      's',
+      'd',
+      'j',
+      'k',
+      'l',
+      'i',
+      '1',
+      '2',
+      '3',
+      'q',
+      'e',
+      'r',
+    ];
+    if ([' ', 'Tab', 'Shift'].includes(e.key) || block.includes(key)) {
+      e.preventDefault();
+    }
+    keys.add(e.key === ' ' ? 'space' : key);
+
+    if (key === 'tab') toggleMode();
+    if (key === 'j') tryUseSlot('J');
+    if (key === 'k') tryUseSlot('K');
+    if (key === 'l') tryUseSlot('L');
+    if (key === 'i') tryUseSlot('I');
+    if (key === '1') swapTo(0);
+    if (key === '2') swapTo(1);
+    if (key === '3') swapTo(2);
+    if (key === 'q') cycleLock(-1);
+    if (key === 'e') cycleLock(1);
+    if (key === 'r') {
+      setAimMode(aimMode === AIM_MODES.FREE ? AIM_MODES.LOCK : AIM_MODES.FREE);
+    }
+    if (key === 'space' || e.key === 'Shift') dodge();
+  });
+
+  window.addEventListener('keyup', (e) => {
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    keys.delete(e.key === ' ' ? 'space' : key);
+    keys.delete('Shift');
+  });
+
+  hud.bind({
+    onScenario: (id) => resetEncounter(id),
+    onModeToggle: () => toggleMode(),
+    onReset: () => resetEncounter(scenarioId),
+    onCouplingMode: setCouplingMode,
+    onAimMode: setAimMode,
+    onRoleChange,
+    onStyleChange,
+    onWeaponChange,
+    onCycleLock: cycleLock,
+  });
+
   let last = performance.now();
   function frame(now) {
     anim = requestAnimationFrame(frame);
@@ -434,10 +620,15 @@ export function startGame({ canvasHost, hudRoot }) {
     if (iFrames > 0) iFrames = Math.max(0, iFrames - dt);
     if (dodgeTimer > 0) dodgeTimer = Math.max(0, dodgeTimer - dt);
 
+    // Clear dead lock
+    if (lockedTargetId && !lockedEnemy()) {
+      lockedTargetId = null;
+      state.lockedTargetId = null;
+    }
+
     const fighter = activeFighter();
 
     if (state.mode === 'open-world' && fighter && fighter.hp > 0) {
-      // Movement
       let mx = 0;
       let mz = 0;
       if (keys.has('w')) mz -= 1;
@@ -454,10 +645,19 @@ export function startGame({ canvasHost, hudRoot }) {
         const lim = 13;
         fighter.position.x = Math.max(-lim, Math.min(lim, fighter.position.x));
         fighter.position.z = Math.max(-lim, Math.min(lim, fighter.position.z));
+        fighter.facing = Math.atan2(mx / len, mz / len);
       }
       fighter.position.y = arena.sampleGroundHeight(fighter.position.x, fighter.position.z);
 
-      // Charge progress
+      // Face lock / aim when standing still
+      if (!moving) {
+        if (aimMode === AIM_MODES.LOCK && lockedEnemy()) {
+          fighter.facing = facingToward(fighter.position, lockedEnemy().position);
+        } else if (aimPoint) {
+          fighter.facing = facingToward(fighter.position, aimPoint);
+        }
+      }
+
       if (chargeState && chargeState.fighterId === fighter.id) {
         if (moving) {
           cancelChargeIfAny('moved');
@@ -471,7 +671,6 @@ export function startGame({ canvasHost, hudRoot }) {
         }
       }
 
-      // Resources / statuses / CDs
       for (const f of state.fighters) {
         if (f.hp <= 0) continue;
         const inactive = state.time - (f.lastSkillAt || 0);
@@ -483,12 +682,9 @@ export function startGame({ canvasHost, hudRoot }) {
         tickStatusesOpenWorld(f, dt);
         tickCooldownsOpenWorld(f, dt);
       }
-      for (const e of state.enemies) {
-        tickStatusesOpenWorld(e, dt);
-      }
+      for (const e of state.enemies) tickStatusesOpenWorld(e, dt);
       tickDetonationLockouts(state.detonationTracker, dt);
 
-      // AI companions
       for (const c of state.fighters) {
         updateCompanionAI(c, {
           dt,
@@ -512,14 +708,40 @@ export function startGame({ canvasHost, hudRoot }) {
       }
     }
 
+    const showMelee =
+      state.mode === 'open-world' &&
+      fighter &&
+      fighter.hp > 0 &&
+      getKit(resolveFightingStyle(fighter))?.engagementBand === 'melee';
+
+    const showAim =
+      state.mode === 'open-world' &&
+      fighter &&
+      fighter.hp > 0 &&
+      (aimMode === AIM_MODES.FREE || aimMode === AIM_MODES.LOCK);
+
     arena.update(
       state.fighters,
       state.enemies,
       dt,
       fighter ? fighter.position : { x: 0, y: 0, z: 0 },
+      {
+        melee: {
+          visible: Boolean(showMelee),
+          position: fighter?.position,
+          facing: fighter?.facing ?? 0,
+          weaponTypeId: fighter?.weaponType || 'sword',
+        },
+        aim: {
+          mode: aimMode,
+          aimPoint,
+          attackerPos: fighter?.position,
+          lockedEnemy: lockedEnemy(),
+          showAim: Boolean(showAim),
+        },
+      },
     );
 
-    // Soft HUD refresh ~10Hz
     if (Math.floor(state.time * 10) !== Math.floor((state.time - dt) * 10)) {
       refreshHud();
     }
@@ -528,18 +750,34 @@ export function startGame({ canvasHost, hudRoot }) {
   resetEncounter('trio');
   requestAnimationFrame(frame);
 
-  // Expose for headless verification
   const api = {
-    getState: () => state,
+    getState: () => ({
+      ...state,
+      aimMode,
+      couplingMode,
+      lockedTargetId,
+      aimPoint,
+    }),
     resetEncounter,
     toggleMode,
     tryUseSlot,
     swapTo,
-    applyDecouple,
+    setCouplingMode,
+    setAimMode,
+    cycleLock,
+    onRoleChange,
+    onStyleChange,
+    onWeaponChange,
     getLastHandoff: () => lastHandoff,
     activeFighter,
+    getAimPoint: () => aimPoint,
+    setAimPoint: (p) => {
+      aimPoint = p;
+    },
     hud,
     arena,
+    // Back-compat for older verify hooks
+    applyDecouple: (on) => setCouplingMode(on ? 'decoupled' : 'coupled'),
   };
   window.__C12_PROTO__ = api;
   return api;

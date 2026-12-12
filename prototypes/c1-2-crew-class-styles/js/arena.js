@@ -1,12 +1,30 @@
 /**
  * Low-fi Three.js combat arena: flat floor, elevated platform,
- * fighters, enemies, and readable combat telegraphs.
+ * fighters, enemies, readable telegraphs, aim reticle, melee reach preview.
  */
 
 import * as THREE from 'three';
-import { HIGH_GROUND_Y, isOnHighGround } from './combatLogic.js';
+import {
+  HIGH_GROUND_Y,
+  isOnHighGround,
+  getWeaponProfile,
+} from './combatLogic.js';
 
 const ARENA_SIZE = 28;
+
+function buildArcGeometry(reach, arcDegrees) {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0);
+  const half = ((arcDegrees * Math.PI) / 180) / 2;
+  const steps = 28;
+  for (let i = 0; i <= steps; i++) {
+    const a = -half + (2 * half * i) / steps;
+    // After rotation.x = -PI/2, shape -Y maps to world +Z (facing 0).
+    shape.lineTo(Math.sin(a) * reach, -Math.cos(a) * reach);
+  }
+  shape.lineTo(0, 0);
+  return new THREE.ShapeGeometry(shape);
+}
 
 export function createArena(container) {
   const scene = new THREE.Scene();
@@ -22,6 +40,11 @@ export function createArena(container) {
   renderer.setSize(container.clientWidth, container.clientHeight);
   renderer.shadowMap.enabled = true;
   container.appendChild(renderer.domElement);
+
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const platformPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -HIGH_GROUND_Y);
 
   // Lighting
   const hemi = new THREE.HemisphereLight(0xb8d4ff, 0x3a2a1a, 0.85);
@@ -81,7 +104,77 @@ export function createArena(container) {
   const vfxGroup = new THREE.Group();
   scene.add(vfxGroup);
 
+  const overlayGroup = new THREE.Group();
+  scene.add(overlayGroup);
+
+  // Melee reach preview (persistent, follows active fighter)
+  const meleeMat = new THREE.MeshBasicMaterial({
+    color: 0x6db3ff,
+    transparent: true,
+    opacity: 0.22,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const meleeFlashMat = new THREE.MeshBasicMaterial({
+    color: 0xffe08a,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  let meleeMesh = new THREE.Mesh(buildArcGeometry(2.8, 100), meleeMat);
+  meleeMesh.rotation.x = -Math.PI / 2;
+  meleeMesh.position.y = 0.06;
+  overlayGroup.add(meleeMesh);
+  let meleeFlash = new THREE.Mesh(buildArcGeometry(2.8, 100), meleeFlashMat);
+  meleeFlash.rotation.x = -Math.PI / 2;
+  meleeFlash.position.y = 0.07;
+  overlayGroup.add(meleeFlash);
+  let meleeFlashAge = 999;
+
+  // Free-aim reticle + aim line
+  const reticle = new THREE.Mesh(
+    new THREE.RingGeometry(0.35, 0.55, 24),
+    new THREE.MeshBasicMaterial({
+      color: 0xffe08a,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  reticle.rotation.x = -Math.PI / 2;
+  reticle.visible = false;
+  overlayGroup.add(reticle);
+
+  const aimLineGeo = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(),
+    new THREE.Vector3(),
+  ]);
+  const aimLine = new THREE.Line(
+    aimLineGeo,
+    new THREE.LineBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.85 }),
+  );
+  aimLine.visible = false;
+  overlayGroup.add(aimLine);
+
+  // Target lock ring (follows locked enemy)
+  const lockRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.75, 0.95, 32),
+    new THREE.MeshBasicMaterial({
+      color: 0xff6644,
+      transparent: true,
+      opacity: 0.95,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  lockRing.rotation.x = -Math.PI / 2;
+  lockRing.visible = false;
+  overlayGroup.add(lockRing);
+
   const meshes = new Map(); // entityId -> { root, body, ring, indicators }
+  let currentWeaponKey = 'sword:2.8:100';
 
   function resize() {
     const w = container.clientWidth;
@@ -291,9 +384,183 @@ export function createArena(container) {
     }
   }
 
-  function update(fighters, enemies, dt, cameraTarget) {
+  function rebuildMeleeMeshes(weaponTypeId) {
+    const w = getWeaponProfile(weaponTypeId);
+    const key = `${w.id}:${w.reach}:${w.arcDegrees}`;
+    if (key === currentWeaponKey) return;
+    currentWeaponKey = key;
+    const geo = buildArcGeometry(w.reach, w.arcDegrees);
+    meleeMesh.geometry.dispose();
+    meleeFlash.geometry.dispose();
+    meleeMesh.geometry = geo;
+    meleeFlash.geometry = geo.clone();
+  }
+
+  function setMeleePreview({ visible, position, facing, weaponTypeId }) {
+    if (!visible || !position) {
+      meleeMesh.visible = false;
+      meleeFlash.visible = false;
+      return;
+    }
+    rebuildMeleeMeshes(weaponTypeId || 'sword');
+    meleeMesh.visible = true;
+    meleeMesh.position.set(position.x, position.y + 0.06, position.z);
+    meleeMesh.rotation.x = -Math.PI / 2;
+    meleeMesh.rotation.z = facing || 0;
+    meleeFlash.position.copy(meleeMesh.position);
+    meleeFlash.rotation.x = -Math.PI / 2;
+    meleeFlash.rotation.z = facing || 0;
+    meleeFlash.visible = meleeFlashAge < 0.35;
+  }
+
+  function flashMeleeStrike(weaponTypeId) {
+    rebuildMeleeMeshes(weaponTypeId || 'sword');
+    meleeFlashAge = 0;
+    meleeFlash.visible = true;
+    meleeFlashMat.opacity = 0.7;
+  }
+
+  function setAimVisuals({
+    mode,
+    aimPoint,
+    attackerPos,
+    lockedEnemy,
+    showAim,
+  }) {
+    if (!showAim) {
+      reticle.visible = false;
+      aimLine.visible = false;
+      lockRing.visible = false;
+      return;
+    }
+
+    if (mode === 'free-aim' && aimPoint && attackerPos) {
+      reticle.visible = true;
+      aimLine.visible = true;
+      lockRing.visible = false;
+      const y = (aimPoint.y ?? 0) + 0.08;
+      reticle.position.set(aimPoint.x, y, aimPoint.z);
+      const positions = aimLine.geometry.attributes.position.array;
+      positions[0] = attackerPos.x;
+      positions[1] = (attackerPos.y ?? 0) + 1.1;
+      positions[2] = attackerPos.z;
+      positions[3] = aimPoint.x;
+      positions[4] = y + 0.3;
+      positions[5] = aimPoint.z;
+      aimLine.geometry.attributes.position.needsUpdate = true;
+    } else if (mode === 'target-lock' && lockedEnemy) {
+      reticle.visible = false;
+      aimLine.visible = Boolean(attackerPos);
+      lockRing.visible = true;
+      lockRing.position.set(
+        lockedEnemy.position.x,
+        (lockedEnemy.position.y ?? 0) + 0.08,
+        lockedEnemy.position.z,
+      );
+      lockRing.rotation.z += 0.02;
+      if (attackerPos) {
+        const positions = aimLine.geometry.attributes.position.array;
+        positions[0] = attackerPos.x;
+        positions[1] = (attackerPos.y ?? 0) + 1.1;
+        positions[2] = attackerPos.z;
+        positions[3] = lockedEnemy.position.x;
+        positions[4] = (lockedEnemy.position.y ?? 0) + 1.1;
+        positions[5] = lockedEnemy.position.z;
+        aimLine.geometry.attributes.position.needsUpdate = true;
+      }
+    } else {
+      reticle.visible = false;
+      aimLine.visible = false;
+      lockRing.visible = Boolean(lockedEnemy);
+      if (lockedEnemy) {
+        lockRing.position.set(
+          lockedEnemy.position.x,
+          (lockedEnemy.position.y ?? 0) + 0.08,
+          lockedEnemy.position.z,
+        );
+      }
+    }
+  }
+
+  /**
+   * Raycast mouse onto floor or platform top. Returns {x,y,z} or null.
+   */
+  function raycastGround(clientX, clientY) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+
+    const hitPlat = new THREE.Vector3();
+    const hitFloor = new THREE.Vector3();
+    const okPlat = raycaster.ray.intersectPlane(platformPlane, hitPlat);
+    const okFloor = raycaster.ray.intersectPlane(groundPlane, hitFloor);
+
+    // Prefer platform if the hit is within platform bounds
+    if (okPlat) {
+      const p = getPlatformBounds();
+      if (Math.abs(hitPlat.x - p.x) <= p.half && Math.abs(hitPlat.z - p.z) <= p.half) {
+        return { x: hitPlat.x, y: HIGH_GROUND_Y, z: hitPlat.z };
+      }
+    }
+    if (okFloor) {
+      return { x: hitFloor.x, y: 0, z: hitFloor.z };
+    }
+    return null;
+  }
+
+  function pickEnemyAt(clientX, clientY, enemies) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+    const roots = [];
+    for (const e of enemies) {
+      const entry = meshes.get(e.id);
+      if (entry && e.hp > 0) roots.push(entry.root);
+    }
+    const hits = raycaster.intersectObjects(roots, true);
+    if (!hits.length) return null;
+    let obj = hits[0].object;
+    while (obj && !meshesHasRoot(obj)) obj = obj.parent;
+    for (const [id, entry] of meshes) {
+      if (entry.root === obj || entry.root === hits[0].object.parent) {
+        return enemies.find((e) => e.id === id) || null;
+      }
+    }
+    // Walk up to find matching root
+    for (const [id, entry] of meshes) {
+      let o = hits[0].object;
+      while (o) {
+        if (o === entry.root) return enemies.find((e) => e.id === id) || null;
+        o = o.parent;
+      }
+    }
+    return null;
+  }
+
+  function meshesHasRoot(obj) {
+    for (const entry of meshes.values()) {
+      if (entry.root === obj) return true;
+    }
+    return false;
+  }
+
+  function update(fighters, enemies, dt, cameraTarget, overlay = {}) {
     ensureMeshes(fighters, enemies);
     for (const e of [...fighters, ...enemies]) syncEntityVisuals(e);
+
+    meleeFlashAge += dt;
+    if (meleeFlashAge < 0.35) {
+      meleeFlashMat.opacity = 0.7 * (1 - meleeFlashAge / 0.35);
+      meleeFlash.visible = true;
+    } else {
+      meleeFlash.visible = false;
+      meleeFlashMat.opacity = 0;
+    }
+
+    if (overlay.melee) setMeleePreview(overlay.melee);
+    if (overlay.aim) setAimVisuals(overlay.aim);
 
     // VFX age-out
     for (let i = activeVfx.length - 1; i >= 0; i--) {
@@ -356,6 +623,11 @@ export function createArena(container) {
     update,
     flashHit,
     telegraphSkill,
+    flashMeleeStrike,
+    setMeleePreview,
+    setAimVisuals,
+    raycastGround,
+    pickEnemyAt,
     sampleGroundHeight,
     getPlatformBounds,
     dispose,

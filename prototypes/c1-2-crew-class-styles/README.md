@@ -1,12 +1,19 @@
 # C1-2 Prototype: Distinct Crew Class Fighting Styles
 
-Isolated, zero-build HTML / Three.js slice for Cycle 1 issue [#2](https://github.com/jachiike-madubuko/jah-piece/issues/2). Implements the Section 9 recommendation from `docs/product/specs/crew-class-fighting-styles.md` (PR #3).
+Isolated, zero-build HTML / Three.js slice for Cycle 1 issue [#2](https://github.com/jachiike-madubuko/jah-piece/issues/2). Implements the Section 9 recommendation from `docs/product/specs/crew-class-fighting-styles.md` (PR #3), plus Jah’s Pass-1 control upgrades on PR #4.
 
 **Hard boundary:** everything lives under this folder. No changes to `src/`, `server/`, or app build config.
 
-## How to run
+## Playable hosted URL
 
-From the repo root (any static server works):
+After the branch is pushed:
+
+- Branch tip: https://raw.githack.com/jachiike-madubuko/jah-piece/cursor/c1-2-crew-class-styles-107b/prototypes/c1-2-crew-class-styles/index.html
+- Prefer the commit-SHA form on `rawcdn.githack.com` / `raw.githack.com` for a frozen demo (see PR description after each push).
+
+All asset paths are relative (`./css/...`, `./js/...`) so the slice loads from githack or GitHub Pages with no build step.
+
+## How to run locally
 
 ```bash
 npx --yes serve prototypes/c1-2-crew-class-styles -p 4173
@@ -27,7 +34,9 @@ node prototypes/c1-2-crew-class-styles/verify.mjs
 
 - Flat combat floor + one elevated platform (high-ground / range-band tests)
 - 3 melee rushers + 1 ranged officer
-- Readable telegraphs: range rings, hit pulses, parry/riposte glow, aura scale, mark/primer dots, high-ground beam
+- Telegraphs: range rings, hit pulses, riposte glow, mark/primer dots, high-ground beam, aura scale
+- **Melee reach preview** on the floor (resizes/reshapes with weapon type; flashes on strike)
+- **Free-aim reticle + aim line**, or **target-lock ring** on the locked enemy
 
 ### Three contrasting kits (fighting style, not ship role)
 
@@ -37,7 +46,35 @@ node prototypes/c1-2-crew-class-styles/verify.mjs
 | Nell Crow | `sniper` | `crows-nest-marksman` | Stillness Focus (0–100) | Long primer-finisher; weak in melee |
 | Pip Weaver | `musician` | `shanty-weaver` | Beat Track (0–8, decays) | Aura amplifier / sonic primer |
 
-HUD always shows **Role** and **Style** as separate chips. The decouple toggle forces Ryo to `role: navigator` + `fightingStyle: twin-tide-bladesman` so the fields stay orthogonal.
+Kit slots, resources, and mode handoff key strictly off `fightingStyle`. Ship `role` is preserved independently.
+
+### Role vs Fighting Style controls
+
+- **Ship Role** selector: all 8 roles (`captain` … `musician`)
+- **Fighting Style** selector: the prototype trio
+- **Coupled (1-to-1)** vs **Decoupled (custom)** segmented toggle
+  - Coupled: changing Role auto-sets its default Style when that style is in the proto trio; changing Style snaps Role to `defaultShipRole`. “Coupled” also resets the party to 1-to-1 defaults.
+  - Decoupled: any Role + Style combination
+- HUD badge **Ship job ≠ combat kit** whenever `role` differs from the style’s default ship role
+
+### Aim mode (ranged)
+
+- **Free Aim** (default): mouse raycast onto the arena/platform with a ground reticle + aim line; ranged shots hit along that vector
+- **Target Lock**: `Q` / `E` cycle, click an enemy, or HUD button; lock ring + readout; ranged shots fire at the locked target
+- Toggle with **R** or the HUD segmented control
+
+Applies to Crow’s Nest shots/mark/execution and Shanty Discordant Wave (and other ranged hit shapes).
+
+### Weapon type (open-world melee reach)
+
+| Weapon | Reach | Arc | Shape |
+| --- | --- | --- | --- |
+| Hand / Unarmed | 1.6u | 140° | wide arc |
+| Sword | 2.8u | 100° | medium arc |
+| Staff | 3.6u | 120° | broad sweep |
+| Spear | 4.6u | 40° | narrow thrust |
+
+Visible floor preview updates immediately. Open-world melee hit detection uses the same reach + arc.
 
 ### Controls
 
@@ -47,6 +84,9 @@ HUD always shows **Role** and **Style** as separate chips. The decouple toggle f
 | J / K / L / I | Basic / Sig A / Sig B / Burst for the **active fighting style** |
 | Space or Shift | Dodge (i-frames; cancels mid-charge) |
 | 1 / 2 / 3 | Swap active fighter |
+| R | Toggle Free Aim / Target Lock |
+| Q / E | Cycle target lock |
+| Click enemy | Lock that enemy |
 | Tab or UI button | Open-world ↔ Turn-based handoff |
 
 ### Scenarios
@@ -54,10 +94,10 @@ HUD always shows **Role** and **Style** as separate chips. The decouple toggle f
 - Solo Twin-Tide / Solo Crow's Nest / Solo Shanty
 - Twin-Tide + Crow's Nest duo
 - Full trio
-- Decoupled Role/Style (navigator + Twin-Tide label test)
+- Start Decoupled Trio (navigator + Twin-Tide on Ryo)
 - Reset Encounter
 
-Companion AI (open-world only) keys off style combo tags: Amplifiers buff near the player, Detonators chase primed/marked targets, Primers prefer elites / high ground.
+Companion AI (open-world only) keys off style combo tags.
 
 ## Mode handoff (§3.4)
 
@@ -69,34 +109,33 @@ Tab mid-fight converts the **same** entities between open-world and turn-based:
 - Mid-charge cancel: 50% resource refund + short CD
 - Mid-Riposte: keep `braced` + reaction available
 
-The **Mode Handoff Inspector** prints pre/post snapshots so testers can confirm zero state loss.
+The **Mode Handoff Inspector** prints pre/post snapshots.
 
 ## Prototype findings
 
 ### What worked
 
-- Kits read as three different jobs from feel alone: close counter-assassin, stillness sniper, aura buffer.
-- Crow's Nest is clearly worse in melee (soft-fail) and stronger on the platform (Focus gain + Execution auto-crit with Mark).
-- Role vs Style chips + decouple toggle make the orthogonality rule obvious without a tutorial wall.
-- Detonation lockout (once per target / 4s or TB round) stops primer spam from feeling broken in a tiny arena.
-- Handoff inspector made §3.4 regressions obvious during iteration.
+- Kits still read as three different jobs; Role/Style selectors make orthogonality obvious.
+- Free Aim vs Target Lock is a useful A/B for ranged fantasy (Crow’s Nest especially).
+- Weapon reach preview makes spear vs hand differences measurable in seconds.
+- Detonation lockout and handoff inspector remain useful regression tools.
+- Buff log lines no longer print `for undefined` (Horizon Shanty / Mark).
 
-### What felt rough / broke
+### What felt rough
 
-- Turn-based mode is a thin stub (shared 3D arena, no grid snaps / cover / full action economy UI). Fine for handoff proof, not for TB feel testing.
-- Companion AI can cluster and steal primed detonations before the player acts.
-- Beat Track decay is easy to miss unless you watch the meter; needs a stronger audio/visual beat pulse in production.
-- Gilded Execution charge cancel-on-move is correct per spec but feels harsh without a charge bar on the 3D character.
-- Solo Shanty clear is intentionally slow; with three rushers it can feel like a fail state rather than “amplifier fantasy” unless you swap.
+- Turn-based mode is still a thin stub (handoff-proof, not full BG3 economy UI).
+- Companion Detonators can still steal primed targets.
+- Free-aim beam width is generous for feel-testing; production needs tuning per power.
+- Coupled mode cannot auto-load captain/cook/etc. default styles until those kits exist in the slice (shows a note instead).
 
 ### Recommended adjustments to the C1-2 spec
 
-1. **Charge UI contract:** Require a visible charge meter / silhouette for interruptible OW bursts (Execution, Field Surgery) so §7.3 cancel rules are readable.
-2. **TB stub vs TB slice:** Split “mode handoff prototype” from “full TB kit expression.” Section 9.3’s optional TB board should list minimum TB verbs (Action/Bonus/Reaction buttons) so Proto does not under-prove BG3 DNA.
-3. **AI detonation etiquette:** Add a short player-priority window (e.g. 0.75s) before companion Detonators cash primed/marked targets.
-4. **Beat Track telegraph:** Spec a mandatory OW metronome VFX/SFX tied to Beat value; decay alone failed the “readable without tutorial” bar (H5) in this slice.
-5. **Decouple copy:** When `role !== defaultShipRole(style)`, HUD should add a one-line note (“Ship job ≠ combat kit”) so H6 stays true for players who only skim chips.
-6. **Solo amplifier expectation:** Call out a recommended encounter size for solo Shanty feel tests (1–2 fodder), or give Crescendo a slightly stronger solo floor so “slow clear” does not read as “broken kit.”
+1. Charge UI contract for interruptible OW bursts.
+2. Split “mode handoff prototype” from “full TB kit expression.”
+3. Player-priority window before companion Detonators cash primed/marked targets.
+4. Mandatory Beat Track metronome VFX/SFX.
+5. Document Free Aim vs Target Lock as a dual-mode OW aiming contract for ranged styles.
+6. Author per-weapon `openWorld.meleeProfile` on kits/weapons rather than a global tester dropdown when production lands.
 
 ## Screenshots
 
@@ -108,13 +147,13 @@ The **Mode Handoff Inspector** prints pre/post snapshots so testers can confirm 
 
 ```
 prototypes/c1-2-crew-class-styles/
-  index.html          # importmap + Three.js CDN
+  index.html          # importmap + Three.js CDN (relative assets)
   css/styles.css
-  js/kits.js          # powers + class kits
-  js/combatLogic.js   # pure role/style, resources, detonation, handoff
-  js/arena.js         # Three.js arena + telegraphs
+  js/kits.js          # powers, class kits, roles, weapons, aim constants
+  js/combatLogic.js   # pure role/style, resources, aim/melee filters, handoff
+  js/arena.js         # Three.js arena + telegraphs + aim/melee overlays
   js/ai.js            # companion + enemy AI
-  js/hud.js           # HUD / inspector / scenarios
+  js/hud.js           # HUD / inspectors / selectors
   js/game.js          # loop, controls, wiring
   js/main.js          # bootstrap
   verify.mjs          # node logic tests

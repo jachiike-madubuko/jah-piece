@@ -163,6 +163,101 @@ body {
   color: #9ec5ff;
 }
 
+.chip.mismatch {
+  border-color: rgba(232, 168, 56, 0.55);
+  color: var(--warn);
+}
+
+.chip.ok {
+  border-color: rgba(93, 206, 162, 0.35);
+  color: var(--ok);
+}
+
+.identity-panel .field {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  gap: 8px;
+  align-items: center;
+  margin: 6px 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.identity-panel select {
+  width: 100%;
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--text);
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 0.75rem;
+}
+
+.seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.seg-btn {
+  appearance: none;
+  border: 1px solid var(--panel-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.seg-btn.active {
+  background: rgba(61, 139, 253, 0.25);
+  border-color: rgba(61, 139, 253, 0.6);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.panel-title.tight {
+  margin-top: 10px;
+}
+
+.mismatch-badge {
+  margin: 6px 0 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(232, 168, 56, 0.12);
+  border: 1px solid rgba(232, 168, 56, 0.4);
+  color: var(--warn);
+  font-size: 0.72rem;
+}
+
+.mismatch-badge.hidden {
+  display: none;
+}
+
+.aim-actions {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.btn-mini {
+  margin-top: 0;
+  padding: 6px 8px;
+  font-size: 0.72rem;
+}
+
+.lock-readout,
+.weapon-reach {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
 .meter-row {
   display: grid;
   grid-template-columns: 72px 1fr 52px;
