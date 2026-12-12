@@ -6,13 +6,39 @@ _Initial draft, December 11, 2026. Repository: `jachiike-madubuko/jah-piece` (sh
 
 Jah-Piece is a 3D browser game set in a One Piece-inspired world. It is built primarily in Google AI Studio on React 19, Three.js (React Three Fiber and drei), Zustand, Neon Postgres with Drizzle ORM, Neon Functions, and S3-compatible Neon Object Storage.
 
-The product is guided by five pillars:
+### Endgame fantasy
 
-1. **One Piece world setting.** A grand-sea archipelago of distinct islands, pirate crews and rival fleets, a pursuing Navy, bounties and wanted levels, Devil Fruit-style powers, willpower abilities, and ancient lore such as Poneglyph-style clues and hidden sea routes.
-2. **D&D-like tactical combat.** Turn-based, grid-light tactical encounters with d20 to-hit rolls, damage dice, initiative, movement range, cover, height advantage, reactions, status effects, and area-of-effect powers.
+The player lives in the One Piece world: they build a crew, go on treasure hunts, and fight rival pirates. After defeating a rival, the player can choose to destroy them or recruit them onto the crew. As the game escalates in difficulty, the player moves on to fight the World Government and the Navy.
+
+### Progression and RPG loop
+
+The core loop is adventuring and completing quests, and finding and unlocking rare items and gear that grant stat boosts and buffs. Progression feeds crew growth, ship upgrades, and access to harder content.
+
+### Game modes within the same world
+
+All modes take place in one shared world and connect through story arcs:
+
+1. **D&D-style tactical combat.** Turn-based encounters with dice rolls, positioning, and tactical choices.
+2. **Open-world free-roam combat.** Real-time fighting while exploring the world.
+3. **Boss arenas.** Dedicated encounters against major bosses.
+4. **Escape modes.** Strategic running through an island to get back to the ship and set sail.
+5. **Assassin's Creed: Black Flag-style ship building and naval battles.** Upgrading the ship and fighting at sea.
+
+### Core pillars
+
+1. **One Piece world setting.** A grand-sea archipelago of distinct islands, pirate crews and rival fleets, a pursuing Navy and World Government, bounties and wanted levels, Devil Fruit-style powers, willpower abilities, treasure hunts, and ancient lore such as Poneglyph-style clues and hidden sea routes.
+2. **D&D-like tactical combat.** Turn-based tactical encounters with d20 to-hit rolls, damage dice, initiative, movement range, cover, height advantage, reactions, status effects, and area-of-effect powers.
 3. **Assassin's Creed: Black Flag ship building and naval combat.** A player ship that can be upgraded at a shipyard, weighty sailing with wind and waves, directional broadsides (bow, port, starboard, stern, mortar), ramming, disabling and boarding enemy ships, fleet capture, and escalation through wanted levels and pirate hunters.
-4. **Mode-switching across story arcs.** Story arcs move the player between island exploration, open-sea naval play, and major boss encounters, with clean transitions and state handoffs between those modes.
+4. **Mode-switching across story arcs.** Story arcs move the player between island exploration, naval play, boss arenas, and escape sequences, with clean transitions and state handoffs between those modes.
 5. **Distinct crew-member class fighting styles.** Each crew role (captain, swordsman, navigator, cook, shipwright, doctor, sniper, musician) should feel mechanically different in combat, on the ship, and in exploration, and the player should be able to switch control between crew members.
+6. **Crew building and rival outcomes.** Recruiting and growing a crew, including the choice to destroy or recruit defeated rival pirates.
+7. **Progression and rare gear.** Quests and adventuring that reward rare items and gear with stat boosts and buffs.
+
+### Ongoing R&D track: One Piece lore to game mechanics
+
+Alongside feature cycles, Jah-Piece runs a continuous research stream, owned by `Jah-Piece Researcher`, into One Piece story and lore elements that can be turned into concrete game mechanics. Examples of areas to investigate include Devil Fruits and willpower abilities, treasure maps and poneglyphs, bounties and wanted posters, rival crews and alliances, and the Navy and World Government hierarchy.
+
+This track produces research notes and mechanic proposals rather than direct implementation. Promising proposals are scoped by Jah-Piece PM into roadmap issues and then follow the normal cycle workflow. R&D work does not consume a feature cycle unless a proposal is selected as that cycle's issue.
 
 ## 2. Current Baseline (Verified from Repo)
 
@@ -55,6 +81,10 @@ This section only describes what was read on `main` at commit `034ba2a` ("refact
 - Crew roles exist in data, but fighting styles overlap because powers are shared. Distinct class identities are a clear gap against pillar 5.
 - Mode transitions exist in the store (for example open-world to turn-based combat, boarding to deck combat, post-boss pursuit into escape), but there is no single documented mode-transition contract across exploration, naval, and boss play.
 - The Saga II content is currently a preview island rather than a full saga.
+- **Endgame fantasy gaps.** One rival crew exists (Crimson Wake Fleet, led by Captain Redwake), and tests indicate that rivalry win/loss memory persists. No mechanic was found that lets the player choose to destroy or recruit a defeated rival pirate onto the crew. The Navy is well represented (patrols, the wanted level, Commander Vane, Vice Admiral Garrick), but no World Government faction or content was found in the story or enemy data.
+- **Treasure hunts.** The item data includes two items categorized as treasure (Spiced Maritime Rum and Refined Suncrest Sugar), and the world has chests and Poneglyph clues. No dedicated treasure-hunt system was found, and the word "treasure" does not appear in `src/data/story.json`.
+- **Rare items and gear.** Items are categorized as material, ship-part, fuse, food, or treasure, and weapons have damage dice, range, attack bonus, and a fuse slot. No item rarity tiers, equippable gear slots, or gear-based stat boosts were found in the item or weapon data.
+- **Game modes.** D&D-style tactical combat, open-world free-roam combat, multi-phase boss fights, Escape the Island, and Black Flag-style open-sea naval combat and shipyard upgrades are all present in the codebase, as described above.
 
 ## 3. Cycle Workflow
 
@@ -66,6 +96,8 @@ Each cycle handles one scoped issue at a time:
 4. **Jah-Piece PM** assembles and verifies the final Google AI Studio prompt at `docs/product/prompts/<slug>-aistudio.md`, next to the spec.
 5. **Jah** builds the change in Google AI Studio, and the result is reviewed against the spec before the next cycle starts.
 
+Separately, the ongoing R&D track (see section 1) feeds lore-derived mechanic proposals into the roadmap for future cycles.
+
 Bot-to-bot handoffs are limited to one pass per bot per cycle. Changes to the repository go through feature branches and pull requests, and nothing is merged without Jah's approval.
 
 ## 4. Phased Roadmap
@@ -74,38 +106,51 @@ Bot-to-bot handoffs are limited to one pass per bot per cycle. Changes to the re
 
 - Establish this roadmap and the cycle workflow.
 - Confirm which naval system is canonical for campaign play and document the current mode-transition map across exploration, combat, naval, escape, and boss encounters.
+- Start the ongoing One Piece lore-to-mechanics R&D track with Jah-Piece Researcher.
 - Confirm whether Linear will be used for issues. A read-only check found only the unrelated "Weaver" team in Linear, so tracking stays in this repository for now.
 
 ### Phase 1: Mode-switching foundation and crew class identity
 
-- Define and implement a single, explicit mode-transition contract so story arcs move cleanly between island exploration, naval play, and boss encounters, preserving position, party, ship, and story state.
+- Define and implement a single, explicit mode-transition contract so story arcs move cleanly between island exploration, naval play, boss arenas, and escape sequences, preserving position, party, ship, and story state.
 - Give each crew role a distinct fighting style in both open-world and turn-based combat, with role-specific moves, resources, and tactical roles, and make crew swapping feel intentional.
 - Validate control schemes for mode transitions and crew styles with prototypes where needed.
 
-### Phase 2: Tactical combat depth
+### Phase 2: Combat modes depth (tactical, free-roam, and escape)
 
 - Deepen D&D-like tactical play: action economy, positioning, terrain and cover interactions, status synergies, and crew-class abilities that matter in turn-based encounters.
+- Deepen open-world free-roam combat so crew classes and gear feel distinct in real time.
 - Make the relationship between open-world and turn-based combat clear to the player, including when and why a fight switches modes.
+- Refine escape modes so running strategically through an island to reach the ship and set sail is tense, readable, and tied to crew roles.
 
-### Phase 3: Black Flag ship building and naval combat depth
+### Phase 3: Progression loop, rare gear, and treasure hunts
+
+- Build out the adventuring and quest loop so it reliably rewards rare items and gear.
+- Introduce rarity tiers and equippable gear with stat boosts and buffs, building on the existing items, weapons, and weapon fusing.
+- Add treasure hunts as a repeatable activity that uses maps, clues, Poneglyph-style hints, and exploration, feeding rare gear and crew growth.
+
+### Phase 4: Black Flag ship building and naval combat depth
 
 - Consolidate naval play around the canonical system.
 - Deepen shipyard progression, ship customization, crew stations, boarding, fleet management, and wanted-level escalation.
-- Tie naval outcomes into story arcs, island control, and crew progression.
+- Tie naval outcomes into story arcs, island control, treasure hunts, and crew progression.
 
-### Phase 4: Major boss encounters and story arc flow
+### Phase 5: Boss arenas, rival pirates, and story arc flow
 
-- Turn major boss fights into a distinct, polished encounter mode with phases, telegraphs, crew roles, and story consequences, building on the existing boss archetypes.
-- Complete the Saga I arc flow with reliable transitions into and out of boss encounters.
+- Turn major boss fights into distinct, polished boss arenas with phases, telegraphs, crew roles, and story consequences, building on the existing boss archetypes.
+- Expand rival pirate encounters and add the choice to destroy a defeated rival or recruit them onto the crew, with consequences for crew composition and loyalty.
+- Complete the Saga I arc flow with reliable transitions into and out of boss arenas and escape sequences.
 
-### Phase 5: Saga expansion and world breadth
+### Phase 6: Escalation to the World Government and the Navy, and saga expansion
 
-- Expand beyond the Saga II preview into additional sagas, islands, rival crews, and crew recruitment arcs, reusing the mode-switching, class, tactical, naval, and boss foundations from earlier phases.
+- Add higher-difficulty escalation in which the player confronts the World Government and stronger Navy forces, building on the existing wanted level, Navy patrols, and Vice Admiral encounters.
+- Expand beyond the Saga II preview into additional sagas, islands, rival crews, and crew recruitment arcs, reusing the mode, class, tactical, progression, naval, and boss foundations from earlier phases.
 - Strengthen cloud persistence, content packs, and world events as content grows.
 
 ## 5. Candidate Cycle 1 Issues
 
 These are candidates for Jah to choose from. Only one should enter a cycle at a time.
+
+The ongoing lore-to-mechanics R&D track runs in parallel and is not itself a cycle issue. Candidate issues that touch endgame elements, such as rival recruitment, treasure hunts, rare gear, and the World Government, are planned for later phases once the mode and class foundations are settled.
 
 ### C1-1: Mode-transition audit and contract
 
