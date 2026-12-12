@@ -6,10 +6,10 @@ Isolated, zero-build HTML / Three.js slice for Cycle 1 issue [#2](https://github
 
 ## Playable hosted URL
 
-After the branch is pushed:
+Verified in headless Chromium (Three.js canvas renders; Role/Style/Aim/Weapon controls present; zero app console errors). Note: rawgit.hack may show a one-time “Open the page” interstitial before the prototype loads.
 
-- Branch tip: https://raw.githack.com/jachiike-madubuko/jah-piece/cursor/c1-2-crew-class-styles-107b/prototypes/c1-2-crew-class-styles/index.html
-- Prefer the commit-SHA form on `rawcdn.githack.com` / `raw.githack.com` for a frozen demo (see PR description after each push).
+- **Pinned commit (preferred):** https://rawcdn.githack.com/jachiike-madubuko/jah-piece/e0047974756c737906351c8c266b0345ee4d8949/prototypes/c1-2-crew-class-styles/index.html
+- **Branch tip:** https://raw.githack.com/jachiike-madubuko/jah-piece/cursor/c1-2-crew-class-styles-107b/prototypes/c1-2-crew-class-styles/index.html
 
 All asset paths are relative (`./css/...`, `./js/...`) so the slice loads from githack or GitHub Pages with no build step.
 
@@ -139,9 +139,11 @@ The **Mode Handoff Inspector** prints pre/post snapshots.
 
 ## Screenshots
 
-![Open-world view with Crow's Nest on high ground](./assets/open-world.png)
+![Open-world view with upgraded controls](./assets/open-world.png)
 
 ![Turn-based mode handoff inspector](./assets/turn-based-handoff.png)
+
+![Hosted rawcdn.githack.com load](./assets/hosted-githack.png)
 
 ## File map
 
