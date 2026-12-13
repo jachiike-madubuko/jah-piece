@@ -17,11 +17,21 @@ export interface InputSnapshot {
   power1JustPressed: boolean; // K: Power Slot 1
   power2JustPressed: boolean; // L: Power Slot 2
   teamComboJustPressed: boolean; // I: Coordinated Team Combo
+  power1Held: boolean; // K held: preview K strike geometry
+  power2Held: boolean; // L held: preview L strike geometry
+  teamComboHeld: boolean; // I held: preview I strike geometry
+  aimToggleJustPressed: boolean; // R (on-foot fight): toggle Free Aim / Target Lock
+  targetCyclePrevJustPressed: boolean; // Q (Target Lock fight): cycle previous target
+  targetCycleNextJustPressed: boolean; // E (Target Lock fight): cycle next target
   swapCrewIndexJustPressed: number | null; // 1-4: Instant Crew Swap
   orbitDeltaX: number;
   orbitDeltaY: number;
-  cameraRotateX: number; // -1 (Q = rotate left) to +1 (E = rotate right)
+  cameraRotateX: number; // -1 (Q or [) to +1 (E or ])
+  bracketRotateX: number; // -1 ([) to +1 (]) always available even when Q/E cycle lock targets
   zoomDelta: number;
+  pointerNdcX: number;
+  pointerNdcY: number;
+  pointerOverCanvas: boolean;
   // Black Flag Seamless Open-Sea Naval Controls
   sailUpJustPressed: boolean;
   sailDownJustPressed: boolean;
@@ -44,6 +54,9 @@ class InputController {
   private canvasPrimaryClickPending = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
+  private pointerNdcX = 0;
+  private pointerNdcY = 0;
+  private pointerOverCanvas = false;
   private orbitDeltaX = 0;
   private orbitDeltaY = 0;
   private zoomDelta = 0;
@@ -104,6 +117,7 @@ class InputController {
       | 'KeyI'
       | 'KeyU'
       | 'KeyQ'
+      | 'KeyR'
       | 'KeyM'
       | 'KeyB'
       | 'KeyT'
@@ -167,6 +181,16 @@ class InputController {
   };
 
   private onPointerMove = (e: PointerEvent) => {
+    if (e.target instanceof HTMLCanvasElement) {
+      const rect = e.target.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        this.pointerNdcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        this.pointerNdcY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+        this.pointerOverCanvas = true;
+      }
+    } else {
+      this.pointerOverCanvas = false;
+    }
     if (!this.pointerDragging) return;
     const dx = e.clientX - this.lastPointerX;
     const dy = e.clientY - this.lastPointerY;
@@ -186,6 +210,17 @@ class InputController {
     this.pointerDragging = false;
   };
 
+  /** Non-consuming held-key checks for live 3D melee floor preview wedge */
+  public isPower1Held(): boolean {
+    return this.held.has('KeyK');
+  }
+  public isPower2Held(): boolean {
+    return this.held.has('KeyL');
+  }
+  public isTeamComboHeld(): boolean {
+    return this.held.has('KeyI');
+  }
+
   /** Poll combined keyboard + touch + standard Gamepad input and consume one-shot edges */
   public sampleAndConsume(dt: number): InputSnapshot {
     let mx = this.virtualMoveX;
@@ -197,9 +232,12 @@ class InputController {
     if (this.held.has('KeyS') || this.held.has('ArrowDown')) mz += 1;
 
     // Manual camera rotation via Q (rotate left) / E (rotate right) + bracket keys fallback
-    let cameraRotateX = 0;
-    if (this.held.has('KeyQ') || this.held.has('BracketLeft')) cameraRotateX -= 1;
-    if (this.held.has('KeyE') || this.held.has('BracketRight')) cameraRotateX += 1;
+    let bracketRotateX = 0;
+    if (this.held.has('BracketLeft')) bracketRotateX -= 1;
+    if (this.held.has('BracketRight')) bracketRotateX += 1;
+    let cameraRotateX = bracketRotateX;
+    if (this.held.has('KeyQ')) cameraRotateX = Math.max(-1, cameraRotateX - 1);
+    if (this.held.has('KeyE')) cameraRotateX = Math.min(1, cameraRotateX + 1);
 
     let gpSprint = false;
     let gpJump = false;
@@ -250,11 +288,21 @@ class InputController {
       power1JustPressed: this.justPressed.has('KeyK'),
       power2JustPressed: this.justPressed.has('KeyL'),
       teamComboJustPressed: this.justPressed.has('KeyI'),
+      power1Held: this.held.has('KeyK'),
+      power2Held: this.held.has('KeyL'),
+      teamComboHeld: this.held.has('KeyI'),
+      aimToggleJustPressed: this.justPressed.has('KeyR'),
+      targetCyclePrevJustPressed: this.justPressed.has('KeyQ'),
+      targetCycleNextJustPressed: this.justPressed.has('KeyE'),
       swapCrewIndexJustPressed,
       orbitDeltaX: this.orbitDeltaX,
       orbitDeltaY: this.orbitDeltaY,
       cameraRotateX,
+      bracketRotateX,
       zoomDelta: this.zoomDelta,
+      pointerNdcX: this.pointerNdcX,
+      pointerNdcY: this.pointerNdcY,
+      pointerOverCanvas: this.pointerOverCanvas,
       sailUpJustPressed: this.justPressed.has('KeyW') || this.justPressed.has('ArrowUp'),
       sailDownJustPressed: this.justPressed.has('KeyS') || this.justPressed.has('ArrowDown'),
       navalAimHeld: this.rightMouseHeld || this.held.has('KeyR'),

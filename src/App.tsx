@@ -60,6 +60,15 @@ export default function App() {
       } else if (e.code === 'Tab' && st.phase === 'playing') {
         e.preventDefault();
         st.toggleTargetLock();
+      } else if (
+        e.code === 'KeyR' &&
+        !e.repeat &&
+        st.phase === 'playing' &&
+        !st.isSailing &&
+        st.openWorldFight &&
+        !st.activePanel
+      ) {
+        st.toggleTargetLock();
       }
     };
 

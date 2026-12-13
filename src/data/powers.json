@@ -1,138 +1,881 @@
 [
   {
-    "id": "pwr-gale-palm",
-    "name": "Tempest Fruit: Gale Palm",
-    "category": "fruit",
+    "id": "pwr-cutlass-gale-cut",
+    "name": "Cutlass Gale-Cut",
+    "category": "weapon-technique",
     "actionType": "action",
-    "range": 6.5,
-    "aoeRadius": 3.6,
-    "staminaCost": 18,
-    "damageDice": "2d6+4",
-    "scalingStat": "powerMastery",
-    "statusEffect": "stunned",
-    "description": "Unleash a compressed cyclonic blast (3.6m AoE) that batters all foes in the zone and can stun."
+    "range": 2.8,
+    "staminaCost": 0,
+    "damageDice": "1d8+2",
+    "scalingStat": "strength",
+    "requiredFightingStyle": "gale-oathblade",
+    "kitSlot": "basic",
+    "openWorld": {
+      "hitShape": "melee-arc",
+      "strikeShape": "wide",
+      "cooldownSeconds": 0.72,
+      "resourceGain": 12
+    },
+    "turnBased": {
+      "cooldownTurns": 0,
+      "resourceGain": 15
+    },
+    "description": "Sweeping wind-sheared cutlass arc that builds Command Meter on impact."
   },
   {
-    "id": "pwr-squall-bolt",
-    "name": "Sky-Chart Fruit: Squall Bolt",
+    "id": "pwr-gale-palm",
+    "name": "Gale Palm Burst",
     "category": "fruit",
     "actionType": "action",
-    "range": 8.5,
+    "range": 6,
     "aoeRadius": 3.4,
-    "staminaCost": 20,
+    "staminaCost": 8,
     "damageDice": "2d6+3",
     "scalingStat": "powerMastery",
-    "statusEffect": "stunned",
-    "description": "Call down a barometric lightning burst (3.4m AoE), bypassing low cover across a cluster."
+    "statusEffect": "primed",
+    "requiredRole": "captain",
+    "requiredFightingStyle": "gale-oathblade",
+    "kitSlot": "sigA",
+    "comboTag": "primer",
+    "openWorld": {
+      "hitShape": "cone",
+      "strikeShape": "wide",
+      "coneArcDeg": 100,
+      "cooldownSeconds": 3.4,
+      "resourceGain": 18
+    },
+    "turnBased": {
+      "cooldownTurns": 2,
+      "resourceGain": 20
+    },
+    "description": "Unleash a compressed wind cone that knocks foes off balance and leaves them Primed."
   },
   {
-    "id": "pwr-iron-will",
-    "name": "Iron Will: Guard Surge",
+    "id": "pwr-order-iron-horizon",
+    "name": "Order: Iron Horizon",
     "category": "willpower",
     "actionType": "bonus",
-    "range": 0,
-    "staminaCost": 14,
+    "range": 10,
+    "aoeRadius": 6,
+    "staminaCost": 8,
     "damageDice": "0d0",
     "scalingStat": "willpower",
-    "statusEffect": "guarded",
-    "description": "Harden your stance with sheer willpower, granting +3 Defense and Guarded until next turn."
-  },
-  {
-    "id": "pwr-foresight-step",
-    "name": "Sense Will: Horizon Sight",
-    "category": "willpower",
-    "actionType": "bonus",
-    "range": 0,
-    "staminaCost": 12,
-    "damageDice": "0d0",
-    "scalingStat": "willpower",
+    "healAmount": 6,
     "statusEffect": "bolstered",
-    "description": "Read enemy footing seconds ahead, granting +3 Attack Roll bonus (Bolstered)."
+    "requiredFightingStyle": "gale-oathblade",
+    "kitSlot": "sigB",
+    "comboTag": "amplifier",
+    "openWorld": {
+      "hitShape": "aura",
+      "radius": 8,
+      "cooldownSeconds": 8.0,
+      "resourceCost": 20
+    },
+    "turnBased": {
+      "cooldownTurns": 3,
+      "resourceCost": 20
+    },
+    "description": "Command the crew to hold formation, Bolstering allies and restoring grit."
+  },
+  {
+    "id": "pwr-twin-tide-volley",
+    "name": "Twin Tide Volley",
+    "category": "crew-combo",
+    "actionType": "action",
+    "range": 7.0,
+    "aoeRadius": 3.5,
+    "staminaCost": 14,
+    "damageDice": "3d8+4",
+    "scalingStat": "powerMastery",
+    "requiredFightingStyle": "gale-oathblade",
+    "kitSlot": "burst",
+    "comboTag": "amplifier",
+    "detonatesStatuses": ["primed", "marked"],
+    "openWorld": {
+      "hitShape": "cone",
+      "strikeShape": "wide",
+      "coneArcDeg": 115,
+      "dashDistance": 2.4,
+      "cooldownSeconds": 10.0,
+      "resourceCost": 50
+    },
+    "turnBased": {
+      "cooldownTurns": 4,
+      "resourceCost": 50,
+      "scalesWithAllies": true
+    },
+    "description": "Synchronized captain-led barrage that detonates Primed or Marked foes and scales with standing allies."
+  },
+  {
+    "id": "pwr-twin-sabre-string",
+    "name": "Twin Sabre String",
+    "category": "weapon-technique",
+    "actionType": "action",
+    "range": 2.8,
+    "staminaCost": 0,
+    "damageDice": "2d6+2",
+    "scalingStat": "strength",
+    "requiredFightingStyle": "twin-tide-bladesman",
+    "kitSlot": "basic",
+    "openWorld": {
+      "hitShape": "melee-arc",
+      "strikeShape": "wide",
+      "cooldownSeconds": 0.65,
+      "resourceGain": 1
+    },
+    "turnBased": {
+      "cooldownTurns": 0,
+      "resourceGain": 1
+    },
+    "description": "Fluid paired-blade cross-slash that builds Focus Edge on connect."
   },
   {
     "id": "pwr-rising-slash",
-    "name": "Two-Tide Rising Slash",
+    "name": "Rising Tide Slash",
     "category": "weapon-technique",
     "actionType": "action",
     "range": 3.4,
-    "staminaCost": 16,
+    "staminaCost": 9,
     "damageDice": "2d8+3",
     "scalingStat": "strength",
     "statusEffect": "bleeding",
-    "description": "A fierce upward crescent arc that cleaves shields and inflicts Bleeding."
+    "requiredRole": "swordsman",
+    "requiredFightingStyle": "twin-tide-bladesman",
+    "kitSlot": "sigA",
+    "comboTag": "detonator",
+    "detonatesStatuses": ["primed", "marked"],
+    "openWorld": {
+      "hitShape": "melee-arc",
+      "strikeShape": "wide",
+      "dashDistance": 2.2,
+      "cooldownSeconds": 3.5,
+      "resourceGain": 1
+    },
+    "turnBased": {
+      "cooldownTurns": 2,
+      "resourceGain": 1
+    },
+    "description": "Lunge 2.2m forward in a wide upward crescent that detonates Primed or Marked foes."
   },
   {
-    "id": "pwr-pinpoint-shot",
-    "name": "Crow's Nest Pinpoint Shot",
+    "id": "pwr-riposte-stance",
+    "name": "Riposte Stance",
+    "category": "willpower",
+    "actionType": "bonus",
+    "range": 0,
+    "staminaCost": 7,
+    "damageDice": "0d0",
+    "scalingStat": "willpower",
+    "statusEffect": "braced",
+    "requiredFightingStyle": "twin-tide-bladesman",
+    "kitSlot": "sigB",
+    "comboTag": "enabler",
+    "openWorld": {
+      "hitShape": "self-buff",
+      "cooldownSeconds": 7.0,
+      "grantsRiposte": true
+    },
+    "turnBased": {
+      "cooldownTurns": 3,
+      "grantsRiposte": true
+    },
+    "description": "Enter a Braced duelist guard that negates the next incoming hit, counters immediately, and grants Focus Edge."
+  },
+  {
+    "id": "pwr-twin-eclipse",
+    "name": "Twin Eclipse",
+    "category": "crew-combo",
+    "actionType": "action",
+    "range": 4.8,
+    "staminaCost": 14,
+    "damageDice": "3d10+4",
+    "scalingStat": "strength",
+    "requiredFightingStyle": "twin-tide-bladesman",
+    "kitSlot": "burst",
+    "comboTag": "detonator",
+    "detonatesStatuses": ["primed", "marked"],
+    "openWorld": {
+      "hitShape": "melee-arc",
+      "strikeShape": "narrow",
+      "dashDistance": 4.0,
+      "cooldownSeconds": 9.5,
+      "resourceCost": 3
+    },
+    "turnBased": {
+      "cooldownTurns": 4,
+      "resourceCost": 3
+    },
+    "description": "4m razor-narrow dash bisecting the target; spends 3 Focus Edge and crits on 19-20 when armed with Riposte."
+  },
+  {
+    "id": "pwr-staff-arc",
+    "name": "Staff Arc",
     "category": "weapon-technique",
     "actionType": "action",
-    "range": 10.5,
-    "staminaCost": 16,
-    "damageDice": "2d6+4",
+    "range": 12,
+    "staminaCost": 0,
+    "damageDice": "1d8+2",
+    "scalingStat": "powerMastery",
+    "requiredFightingStyle": "weather-mage",
+    "kitSlot": "basic",
+    "openWorld": {
+      "hitShape": "projectile",
+      "aim": { "beamHalfWidth": 0.6 },
+      "cooldownSeconds": 0.9,
+      "resourceGain": 1
+    },
+    "turnBased": {
+      "cooldownTurns": 0,
+      "resourceGain": 1
+    },
+    "description": "Whip a crackling barometric bolt along a narrow line to charge the Barometer."
+  },
+  {
+    "id": "pwr-squall-bolt",
+    "name": "Squall Bolt",
+    "category": "fruit",
+    "actionType": "action",
+    "range": 14,
+    "aoeRadius": 2.4,
+    "staminaCost": 10,
+    "damageDice": "2d8+2",
+    "scalingStat": "powerMastery",
+    "statusEffect": "primed",
+    "requiredRole": "navigator",
+    "requiredFightingStyle": "weather-mage",
+    "kitSlot": "sigA",
+    "comboTag": "primer",
+    "openWorld": {
+      "hitShape": "projectile",
+      "aim": { "beamHalfWidth": 0.6, "minRange": 2.0 },
+      "cooldownSeconds": 3.6,
+      "resourceCost": 1
+    },
+    "turnBased": {
+      "cooldownTurns": 2,
+      "resourceCost": 1
+    },
+    "description": "Call down a crackling squall that Primes targets; interrupted if an enemy crowds within 2m."
+  },
+  {
+    "id": "pwr-foresight-step",
+    "name": "Foresight Step",
+    "category": "willpower",
+    "actionType": "bonus",
+    "range": 0,
+    "staminaCost": 6,
+    "damageDice": "0d0",
     "scalingStat": "speed",
-    "description": "Precision flintlock shot with extended reach and deadly accuracy from elevation."
+    "statusEffect": "bolstered",
+    "requiredFightingStyle": "weather-mage",
+    "kitSlot": "sigB",
+    "comboTag": "enabler",
+    "openWorld": {
+      "hitShape": "self-buff",
+      "dashDistance": 4.0,
+      "cooldownSeconds": 6.5,
+      "resourceGain": 1
+    },
+    "turnBased": {
+      "cooldownTurns": 3,
+      "movementBonus": 4,
+      "resourceGain": 1
+    },
+    "description": "4m barometric sidestep that Bolsters accuracy and grants +4m tactical movement."
+  },
+  {
+    "id": "pwr-charted-tempest",
+    "name": "Charted Tempest",
+    "category": "crew-combo",
+    "actionType": "action",
+    "range": 13,
+    "aoeRadius": 4.5,
+    "staminaCost": 14,
+    "damageDice": "3d6+3",
+    "scalingStat": "powerMastery",
+    "statusEffect": "primed",
+    "requiredFightingStyle": "weather-mage",
+    "kitSlot": "burst",
+    "comboTag": "primer",
+    "openWorld": {
+      "hitShape": "zone",
+      "radius": 4.5,
+      "zoneDurationSeconds": 6.0,
+      "cooldownSeconds": 11.0,
+      "resourceCost": 3
+    },
+    "turnBased": {
+      "cooldownTurns": 4,
+      "resourceCost": 3
+    },
+    "description": "Summon a raging storm zone that batters enemies and leaves everyone inside Primed."
+  },
+  {
+    "id": "pwr-pan-iron-jab",
+    "name": "Pan-Iron Jab",
+    "category": "weapon-technique",
+    "actionType": "action",
+    "range": 1.79,
+    "staminaCost": 0,
+    "damageDice": "1d8+2",
+    "scalingStat": "strength",
+    "requiredFightingStyle": "hearth-striker",
+    "kitSlot": "basic",
+    "openWorld": {
+      "hitShape": "melee-arc",
+      "strikeShape": "narrow",
+      "cooldownSeconds": 0.6,
+      "resourceGain": 8
+    },
+    "turnBased": {
+      "cooldownTurns": 0,
+      "resourceGain": 12
+    },
+    "description": "Tight straight iron-knuckle jab that builds +8 Heat on impact."
   },
   {
     "id": "pwr-ember-kick",
-    "name": "Hearth-Flame Heel Kick",
+    "name": "Blaze-Boot Ember Kick",
     "category": "weapon-technique",
     "actionType": "action",
-    "range": 3.0,
-    "staminaCost": 16,
-    "damageDice": "2d6+4",
+    "range": 2.4,
+    "staminaCost": 8,
+    "damageDice": "2d6+3",
     "scalingStat": "speed",
     "statusEffect": "burning",
-    "description": "Blazing spinning kick that ignites foes with Burning."
-  },
-  {
-    "id": "pwr-hull-breaker",
-    "name": "Keel-Splitter Slam",
-    "category": "weapon-technique",
-    "actionType": "action",
-    "range": 3.6,
-    "aoeRadius": 3.0,
-    "staminaCost": 20,
-    "damageDice": "2d8+5",
-    "scalingStat": "strength",
-    "statusEffect": "stunned",
-    "description": "Crushing shipwright shockwave (3.0m AoE) capable of staggering armored officers."
+    "requiredRole": "cook",
+    "requiredFightingStyle": "hearth-striker",
+    "kitSlot": "sigA",
+    "comboTag": "primer",
+    "openWorld": {
+      "hitShape": "melee-arc",
+      "strikeShape": "wide",
+      "dashDistance": 1.6,
+      "cooldownSeconds": 3.4,
+      "resourceGain": 15
+    },
+    "turnBased": {
+      "cooldownTurns": 2,
+      "resourceGain": 18
+    },
+    "description": "Wide spinning flaming kick that ignites Burning, Primes foes, and builds +15 Heat."
   },
   {
     "id": "pwr-galley-tonic",
-    "name": "Field Galley Remedy",
+    "name": "Galley Tonic",
     "category": "willpower",
     "actionType": "bonus",
-    "range": 5.0,
-    "staminaCost": 15,
+    "range": 6,
+    "staminaCost": 6,
     "damageDice": "0d0",
     "scalingStat": "willpower",
     "healAmount": 18,
-    "description": "Restore 18 HP to yourself or an adjacent crewmate."
+    "requiredFightingStyle": "hearth-striker",
+    "kitSlot": "sigB",
+    "comboTag": "enabler",
+    "openWorld": {
+      "hitShape": "aura",
+      "radius": 6,
+      "cooldownSeconds": 7.0,
+      "resourceCost": 20
+    },
+    "turnBased": {
+      "cooldownTurns": 3,
+      "resourceCost": 20
+    },
+    "description": "Spend 20 Heat to serve a piping-hot restorative broth healing 18 HP (no status cleanse)."
   },
   {
-    "id": "pwr-shanty-rally",
-    "name": "Horizon Shanty Rally",
+    "id": "pwr-banquet-break",
+    "name": "Banquet Break",
     "category": "crew-combo",
+    "actionType": "action",
+    "range": 3.8,
+    "aoeRadius": 3.8,
+    "staminaCost": 14,
+    "damageDice": "3d6+4",
+    "scalingStat": "strength",
+    "healAmount": 8,
+    "statusEffect": "burning",
+    "requiredFightingStyle": "hearth-striker",
+    "kitSlot": "burst",
+    "comboTag": "primer",
+    "openWorld": {
+      "hitShape": "melee-arc",
+      "strikeShape": "wide",
+      "radius": 3.8,
+      "cooldownSeconds": 10.5,
+      "resourceCost": 60
+    },
+    "turnBased": {
+      "cooldownTurns": 4,
+      "resourceCost": 60
+    },
+    "description": "Spend 60 Heat for a scorching wide-arc platter sweep that burns foes and heals allies for 8 HP."
+  },
+  {
+    "id": "pwr-halberd-drive",
+    "name": "Halberd Drive",
+    "category": "weapon-technique",
+    "actionType": "action",
+    "range": 5.15,
+    "staminaCost": 0,
+    "damageDice": "1d12+2",
+    "scalingStat": "strength",
+    "requiredFightingStyle": "keel-bulwark",
+    "kitSlot": "basic",
+    "openWorld": {
+      "hitShape": "melee-arc",
+      "strikeShape": "narrow",
+      "cooldownSeconds": 0.85,
+      "resourceGain": 12
+    },
+    "turnBased": {
+      "cooldownTurns": 0,
+      "resourceGain": 15
+    },
+    "description": "Long-reach narrow spear thrust that keeps foes at bay and builds Brace Integrity."
+  },
+  {
+    "id": "pwr-hull-breaker",
+    "name": "Hull-Breaker Slam",
+    "category": "weapon-technique",
+    "actionType": "action",
+    "range": 4.6,
+    "aoeRadius": 3.6,
+    "staminaCost": 10,
+    "damageDice": "2d8+4",
+    "scalingStat": "strength",
+    "statusEffect": "stunned",
+    "requiredRole": "shipwright",
+    "requiredFightingStyle": "keel-bulwark",
+    "kitSlot": "sigA",
+    "comboTag": "enabler",
+    "openWorld": {
+      "hitShape": "melee-arc",
+      "strikeShape": "wide",
+      "radius": 4.6,
+      "cooldownSeconds": 4.2,
+      "resourceGain": 15
+    },
+    "turnBased": {
+      "cooldownTurns": 3,
+      "resourceGain": 18
+    },
+    "description": "Wide ground-shaking polearm sweep that Stuns nearby enemies and builds Brace Integrity."
+  },
+  {
+    "id": "pwr-brace-plate",
+    "name": "Brace Plate",
+    "category": "willpower",
     "actionType": "bonus",
-    "range": 8.0,
-    "staminaCost": 16,
+    "range": 0,
+    "staminaCost": 8,
     "damageDice": "0d0",
     "scalingStat": "willpower",
+    "statusEffect": "braced",
+    "requiredFightingStyle": "keel-bulwark",
+    "kitSlot": "sigB",
+    "comboTag": "enabler",
+    "openWorld": {
+      "hitShape": "self-buff",
+      "tauntRadius": 7.5,
+      "cooldownSeconds": 7.5,
+      "resourceGain": 20
+    },
+    "turnBased": {
+      "cooldownTurns": 3,
+      "damageReductionPct": 30,
+      "resourceGain": 20
+    },
+    "description": "Plant keel-iron plating for Guarded + Braced defense and taunt nearby foes in open-world combat."
+  },
+  {
+    "id": "pwr-drydock-barricade",
+    "name": "Drydock Barricade",
+    "category": "crew-combo",
+    "actionType": "action",
+    "range": 5,
+    "aoeRadius": 4.2,
+    "staminaCost": 12,
+    "damageDice": "1d8+3",
+    "scalingStat": "strength",
+    "statusEffect": "guarded",
+    "requiredFightingStyle": "keel-bulwark",
+    "kitSlot": "burst",
+    "comboTag": "enabler",
+    "openWorld": {
+      "hitShape": "zone",
+      "radius": 4.2,
+      "zoneDurationSeconds": 8.0,
+      "spawnsCover": true,
+      "cooldownSeconds": 11.0,
+      "resourceCost": 80
+    },
+    "turnBased": {
+      "cooldownTurns": 4,
+      "spawnsCover": true,
+      "resourceCost": 80
+    },
+    "description": "Spend 80 Brace Integrity to raise fortified timber cover that shields the crew and bolsters lines."
+  },
+  {
+    "id": "pwr-scalpel-shot",
+    "name": "Scalpel Shot",
+    "category": "weapon-technique",
+    "actionType": "action",
+    "range": 12,
+    "staminaCost": 0,
+    "damageDice": "1d6+2",
+    "scalingStat": "powerMastery",
+    "requiredFightingStyle": "tide-mender",
+    "kitSlot": "basic",
+    "openWorld": {
+      "hitShape": "projectile",
+      "aim": { "beamHalfWidth": 0.5 },
+      "cooldownSeconds": 0.85,
+      "resourceGain": 1
+    },
+    "turnBased": {
+      "cooldownTurns": 0,
+      "resourceGain": 1
+    },
+    "description": "Precision surgical dart that pierces weak points and banks +1 Triage Charge."
+  },
+  {
+    "id": "pwr-triage-dart",
+    "name": "Triage Restorative Dart",
+    "category": "willpower",
+    "actionType": "bonus",
+    "range": 12,
+    "staminaCost": 7,
+    "damageDice": "0d0",
+    "scalingStat": "willpower",
+    "healAmount": 12,
     "statusEffect": "bolstered",
+    "requiredRole": "doctor",
+    "requiredFightingStyle": "tide-mender",
+    "kitSlot": "sigA",
+    "comboTag": "enabler",
+    "openWorld": {
+      "hitShape": "aura",
+      "radius": 12,
+      "cooldownSeconds": 4.0,
+      "resourceCost": 1,
+      "cleanseStatuses": ["burning", "bleeding"]
+    },
+    "turnBased": {
+      "cooldownTurns": 2,
+      "resourceCost": 1,
+      "cleanseStatuses": ["burning", "bleeding"]
+    },
+    "description": "Spend 1 Triage Charge to heal 12 HP and cleanse Burning and Bleeding from an ally."
+  },
+  {
+    "id": "pwr-nerve-pinch",
+    "name": "Nerve Pinch",
+    "category": "weapon-technique",
+    "actionType": "action",
+    "range": 1.79,
+    "staminaCost": 8,
+    "damageDice": "1d8+2",
+    "scalingStat": "speed",
+    "statusEffect": "stunned",
+    "requiredFightingStyle": "tide-mender",
+    "kitSlot": "sigB",
+    "comboTag": "enabler",
+    "openWorld": {
+      "hitShape": "melee-arc",
+      "strikeShape": "narrow",
+      "cooldownSeconds": 6.0,
+      "resourceGain": 1
+    },
+    "turnBased": {
+      "cooldownTurns": 3,
+      "resourceGain": 1
+    },
+    "description": "Narrow close-range anatomical strike that Stuns an aggressor and recovers +1 Triage Charge."
+  },
+  {
+    "id": "pwr-field-surgery",
+    "name": "Field Surgery Protocol",
+    "category": "crew-combo",
+    "actionType": "action",
+    "range": 12,
+    "aoeRadius": 8,
+    "staminaCost": 14,
+    "damageDice": "0d0",
+    "scalingStat": "willpower",
+    "healAmount": 36,
+    "statusEffect": "bolstered",
+    "requiredFightingStyle": "tide-mender",
+    "kitSlot": "burst",
+    "comboTag": "enabler",
+    "openWorld": {
+      "hitShape": "aura",
+      "radius": 10,
+      "chargeSeconds": 1.4,
+      "cancelOnMove": false,
+      "cooldownSeconds": 12.0,
+      "resourceCost": 3,
+      "cleanseStatuses": ["burning", "bleeding", "stunned", "primed", "marked"]
+    },
+    "turnBased": {
+      "cooldownTurns": 4,
+      "resourceCost": 3,
+      "cleanseStatuses": ["burning", "bleeding", "stunned", "primed", "marked"]
+    },
+    "description": "1.4s charged emergency triage spending 3 Charges: restores a 36 HP party pool, full cleanse, and Bolsters all allies."
+  },
+  {
+    "id": "pwr-flintlock-shot",
+    "name": "Flintlock Shot",
+    "category": "weapon-technique",
+    "actionType": "action",
+    "range": 16,
+    "staminaCost": 0,
+    "damageDice": "1d10+2",
+    "scalingStat": "speed",
+    "requiredFightingStyle": "crows-nest-marksman",
+    "kitSlot": "basic",
+    "openWorld": {
+      "hitShape": "projectile",
+      "aim": { "beamHalfWidth": 0.5, "minRange": 3.0 },
+      "cooldownSeconds": 0.9,
+      "resourceGain": 8
+    },
+    "turnBased": {
+      "cooldownTurns": 0,
+      "resourceGain": 12
+    },
+    "description": "Long-barrel crack shot; soft-fails inside 3m melee pressure."
+  },
+  {
+    "id": "pwr-pinpoint-shot",
+    "name": "Crow's-Nest Pinpoint Shot",
+    "category": "weapon-technique",
+    "actionType": "action",
+    "range": 18,
+    "staminaCost": 9,
+    "damageDice": "2d10+3",
+    "scalingStat": "speed",
+    "requiredRole": "sniper",
+    "requiredFightingStyle": "crows-nest-marksman",
+    "kitSlot": "sigA",
+    "comboTag": "detonator",
+    "detonatesStatuses": ["primed", "marked"],
+    "openWorld": {
+      "hitShape": "projectile",
+      "aim": { "beamHalfWidth": 0.35, "minRange": 3.0 },
+      "cooldownSeconds": 3.8,
+      "resourceGain": 10
+    },
+    "turnBased": {
+      "cooldownTurns": 2,
+      "resourceGain": 12
+    },
+    "description": "Razor-narrow high-ground rifle shot that detonates Primed or Marked foes."
+  },
+  {
+    "id": "pwr-hunters-mark",
+    "name": "Hunter's Mark",
+    "category": "willpower",
+    "actionType": "bonus",
+    "range": 20,
+    "staminaCost": 6,
+    "damageDice": "1d4",
+    "scalingStat": "speed",
+    "statusEffect": "marked",
+    "requiredFightingStyle": "crows-nest-marksman",
+    "kitSlot": "sigB",
+    "comboTag": "primer",
+    "openWorld": {
+      "hitShape": "projectile",
+      "aim": { "beamHalfWidth": 0.65 },
+      "cooldownSeconds": 6.0,
+      "resourceGain": 15
+    },
+    "turnBased": {
+      "cooldownTurns": 3,
+      "uniqueMark": true,
+      "allyHitBonus": 2,
+      "resourceGain": 15
+    },
+    "description": "Designate one active quarry with Marked (unique concentration); allies gain +2 to hit."
+  },
+  {
+    "id": "pwr-gilded-execution",
+    "name": "Gilded Execution",
+    "category": "crew-combo",
+    "actionType": "action",
+    "range": 22,
+    "staminaCost": 15,
+    "damageDice": "3d10+5",
+    "scalingStat": "speed",
+    "requiredFightingStyle": "crows-nest-marksman",
+    "kitSlot": "burst",
+    "comboTag": "detonator",
+    "detonatesStatuses": ["primed", "marked"],
+    "openWorld": {
+      "hitShape": "beam",
+      "aim": { "beamHalfWidth": 0.6, "minRange": 3.0 },
+      "chargeSeconds": 1.2,
+      "cancelOnMove": true,
+      "cooldownSeconds": 11.0,
+      "resourceCost": 80
+    },
+    "turnBased": {
+      "cooldownTurns": 4,
+      "resourceCost": 80,
+      "autoCritIfMarkedAndHighGround": true
+    },
+    "description": "1.2s charged piercing beam (cancels on move) spending 80 Stillness Focus; auto-crits Marked foes from high ground."
+  },
+  {
+    "id": "pwr-concertina-bash",
+    "name": "Concertina Bash",
+    "category": "weapon-technique",
+    "actionType": "action",
+    "range": 3.6,
+    "staminaCost": 0,
+    "damageDice": "1d8+2",
+    "scalingStat": "willpower",
+    "requiredFightingStyle": "shanty-weaver",
+    "kitSlot": "basic",
+    "openWorld": {
+      "hitShape": "melee-arc",
+      "strikeShape": "wide",
+      "cooldownSeconds": 0.75,
+      "resourceGain": 1
+    },
+    "turnBased": {
+      "cooldownTurns": 0,
+      "resourceGain": 1
+    },
+    "description": "Wide resonant staff swing that adds +1 Beat to your cadence track."
+  },
+  {
+    "id": "pwr-discordant-wave",
+    "name": "Discordant Wave",
+    "category": "willpower",
+    "actionType": "action",
+    "range": 6.5,
+    "aoeRadius": 3.2,
+    "staminaCost": 8,
+    "damageDice": "2d6+2",
+    "scalingStat": "willpower",
+    "statusEffect": "primed",
+    "requiredFightingStyle": "shanty-weaver",
+    "kitSlot": "sigA",
+    "comboTag": "primer",
+    "openWorld": {
+      "hitShape": "cone",
+      "strikeShape": "wide",
+      "coneArcDeg": 95,
+      "cooldownSeconds": 3.6,
+      "resourceGain": 2
+    },
+    "turnBased": {
+      "cooldownTurns": 2,
+      "resourceGain": 2
+    },
+    "description": "Blast a sonic cone that rattles foes into Primed and adds +2 Beat."
+  },
+  {
+    "id": "pwr-horizon-shanty",
+    "name": "Horizon Battle Shanty",
+    "category": "willpower",
+    "actionType": "bonus",
+    "range": 10,
+    "aoeRadius": 8,
+    "staminaCost": 8,
+    "damageDice": "0d0",
+    "scalingStat": "willpower",
     "healAmount": 10,
-    "description": "Inspiring concertina chord that heals and bolsters the active fighter."
+    "statusEffect": "bolstered",
+    "requiredRole": "musician",
+    "requiredFightingStyle": "shanty-weaver",
+    "kitSlot": "sigB",
+    "comboTag": "amplifier",
+    "openWorld": {
+      "hitShape": "aura",
+      "radius": 8,
+      "cooldownSeconds": 7.5,
+      "resourceCost": 3
+    },
+    "turnBased": {
+      "cooldownTurns": 3,
+      "resourceCost": 3
+    },
+    "description": "Spend 3 Beat to rally allies with a 10 HP aura heal and Bolstered precision."
+  },
+  {
+    "id": "pwr-crescendo-chain",
+    "name": "Crescendo Chain",
+    "category": "crew-combo",
+    "actionType": "action",
+    "range": 9,
+    "aoeRadius": 4.8,
+    "staminaCost": 14,
+    "damageDice": "3d6+4",
+    "scalingStat": "willpower",
+    "statusEffect": "resonating",
+    "requiredFightingStyle": "shanty-weaver",
+    "kitSlot": "burst",
+    "comboTag": "amplifier",
+    "detonatesStatuses": ["primed", "marked"],
+    "openWorld": {
+      "hitShape": "aura",
+      "radius": 6.5,
+      "cooldownSeconds": 10.5,
+      "resourceCost": 6
+    },
+    "turnBased": {
+      "cooldownTurns": 4,
+      "resourceCost": 6,
+      "scalesWithAllies": true
+    },
+    "description": "Spend 6 Beat for a harmonic crescendo that scales with standing allies and leaves targets Resonating."
+  },
+  {
+    "id": "pwr-iron-will",
+    "name": "Iron Will Guard",
+    "category": "willpower",
+    "actionType": "bonus",
+    "range": 0,
+    "staminaCost": 6,
+    "damageDice": "0d0",
+    "scalingStat": "willpower",
+    "statusEffect": "guarded",
+    "openWorld": {
+      "hitShape": "self-buff",
+      "cooldownSeconds": 6.5
+    },
+    "turnBased": {
+      "cooldownTurns": 3
+    },
+    "description": "Legacy willpower stance granting Guarded defense for 2 turns."
   },
   {
     "id": "pwr-broadside-sync",
-    "name": "Crew Combo: Twin Tide Volley",
+    "name": "Crew Broadside Sync",
     "category": "crew-combo",
     "actionType": "action",
-    "range": 7.5,
-    "aoeRadius": 4.2,
-    "staminaCost": 26,
-    "damageDice": "3d6+5",
+    "range": 10,
+    "aoeRadius": 3.5,
+    "staminaCost": 14,
+    "damageDice": "3d8+4",
     "scalingStat": "powerMastery",
-    "statusEffect": "burning",
-    "description": "Coordinated Captain + Crew barrage (4.2m AoE) combining gale force and steel across an area."
+    "openWorld": {
+      "hitShape": "cone",
+      "strikeShape": "wide",
+      "coneArcDeg": 100,
+      "cooldownSeconds": 10.0
+    },
+    "turnBased": {
+      "cooldownTurns": 4,
+      "scalesWithAllies": true
+    },
+    "description": "Legacy coordinated crew combo barrage."
   }
 ]

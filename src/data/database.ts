@@ -9,10 +9,12 @@ import powersJson from './powers.json';
 import questsJson from './quests.json';
 import bountiesJson from './bounties.json';
 import buildablesJson from './buildables.json';
+import classKitsJson from './classKits.json';
 import storyJson from './story.json';
 import {
   BuildableBlueprint,
   BountyTierData,
+  ClassKitData,
   CrewMemberData,
   EncounterData,
   EnemyData,
@@ -48,6 +50,7 @@ export function createSeedDatabase(): GameDatabase {
     bounties: bountiesJson as BountyTierData[],
     buildables: buildablesJson.buildables as BuildableBlueprint[],
     shipUpgrades: buildablesJson.shipUpgrades as ShipUpgradeData[],
+    classKits: classKitsJson as ClassKitData[],
     story: storyJson as unknown as StoryDatabase,
   });
 }
@@ -71,6 +74,9 @@ export function importGameDatabaseJson(
         ...result.data,
         buildables: Array.isArray(result.data.buildables) ? result.data.buildables : seed.buildables,
         shipUpgrades: Array.isArray(result.data.shipUpgrades) ? result.data.shipUpgrades : seed.shipUpgrades,
+        classKits: Array.isArray(result.data.classKits) && result.data.classKits.length > 0
+          ? result.data.classKits
+          : seed.classKits,
         story: result.data.story ?? seed.story,
       },
     };

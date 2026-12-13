@@ -16,45 +16,45 @@
         "id": "wc-harbor-quay",
         "name": "Blossom Harbor Quay",
         "offsetX": 0,
-        "offsetZ": 48,
-        "radius": 32,
+        "offsetZ": 70,
+        "radius": 44,
         "season": "spring",
         "stealthRisk": "low",
         "temptationTags": ["feast", "gold"],
-        "description": "Petal-drifted docks, fishing skiffs under Navy brass seals, and the bustling Driftwood Tavern."
+        "description": "Petal-drifted docks, fishing skiffs under Navy brass seals, and the bustling Driftwood Tavern beneath Windward Creek."
       },
       {
         "id": "wc-tavern-quarter",
         "name": "Driftwood Market Row",
-        "offsetX": -28,
-        "offsetZ": 19,
-        "radius": 30,
+        "offsetX": -40,
+        "offsetZ": 28,
+        "radius": 42,
         "season": "spring",
         "stealthRisk": "medium",
         "temptationTags": ["gold", "contraband", "feast"],
-        "description": "Spring-bloom lanes where tavern whispers, smuggled ledger boxes, and guild smithies meet."
+        "description": "Spring-bloom foothills where tavern whispers, smuggled ledger boxes, and guild smithies hug the western valley slope."
       },
       {
         "id": "wc-amber-divide",
-        "name": "Wind-Turn Amber Divide",
-        "offsetX": 25,
-        "offsetZ": -8,
-        "radius": 30,
+        "name": "Suncrest Plateau & Amber Divide",
+        "offsetX": 50,
+        "offsetZ": 8,
+        "radius": 44,
         "season": "autumn",
         "stealthRisk": "medium",
         "temptationTags": ["lore", "relic"],
-        "description": "The crisp micro-climate border where warm spring sea-breezes snap into golden autumn gales."
+        "description": "An elevated eastern sandstone plateau across the Windward Creek footbridge where spring breezes snap into amber autumn gales."
       },
       {
         "id": "wc-beacon-heights",
-        "name": "Beacon Ridge & Levy Camp",
-        "offsetX": -19,
-        "offsetZ": -33,
-        "radius": 32,
+        "name": "Amber Crest Peak & Levy Camp",
+        "offsetX": -34,
+        "offsetZ": -44,
+        "radius": 46,
         "season": "autumn",
         "stealthRisk": "high",
         "temptationTags": ["duel", "gold", "relic"],
-        "description": "Crimson-leaf heights surrounding Windward Beacon Lighthouse where Levy Captain Marrow stores seized tribute."
+        "description": "Towering crimson-leaf mountain ridges surrounding the Beacon Citadel Terrace where Levy Captain Marrow stores seized tribute."
       }
     ],
     "dangerLevel": 1,
@@ -63,22 +63,22 @@
     "reputation": 25,
     "taxRate": 5,
     "seed": 1047,
-    "radius": 74,
-    "maxElevation": 15.0,
+    "radius": 108,
+    "maxElevation": 32.0,
     "travelPosition": { "x": 0, "y": 0, "z": 0 },
-    "dockOffset": { "x": 0, "z": 71, "yaw": 0 },
-    "landingZoneOffset": { "x": 0, "z": 54 },
+    "dockOffset": { "x": 0, "z": 102, "yaw": 0 },
+    "landingZoneOffset": { "x": 0, "z": 76 },
     "hasCraftingBench": true,
-    "craftingOffset": { "x": -16, "z": 30 },
+    "craftingOffset": { "x": -22, "z": 46 },
     "hasCookingPot": true,
-    "cookingOffset": { "x": 16, "z": 30 },
+    "cookingOffset": { "x": -8, "z": 52 },
     "hasBuildZone": true,
-    "buildZoneOffset": { "x": 32, "z": 14, "radius": 13 },
+    "buildZoneOffset": { "x": 54, "z": 20, "radius": 14 },
     "recruitableCrewId": "kaelen-voss",
-    "recruitOffset": { "x": -22, "z": 38 },
+    "recruitOffset": { "x": -32, "z": 56 },
     "encounterId": "enc-windward-skirmish",
-    "enemySpawnOffset": { "x": -30, "z": -24 },
-    "description": "A sprawling split-season island where blossom-swept southern docks rise into wide amber autumn ridges beneath the tall Windward Beacon.",
+    "enemySpawnOffset": { "x": -36, "z": -24 },
+    "description": "A sprawling split-season island with soaring Amber Crest mountain peaks, an eastern overlook plateau, and a sparkling cascade river cutting down to blossom-swept southern docks.",
     "palette": {
       "sand": "#e6cf98",
       "grass": "#4e9a51",
@@ -91,32 +91,32 @@
         "id": "lm-windward-beacon",
         "name": "Windward Beacon Lighthouse",
         "type": "lighthouse",
-        "description": "An octagonal brass-topped coastal lighthouse towering over the Spring/Autumn divide.",
-        "offsetX": 0,
-        "offsetZ": -19,
+        "description": "An octagonal brass-topped coastal lighthouse perched atop the elevated Beacon Citadel Terrace.",
+        "offsetX": -2,
+        "offsetZ": -30,
         "xpReward": 60
       }
     ],
     "buildings": [
-      { "id": "b-wc-tavern", "name": "Driftwood Tavern", "kind": "tavern", "offsetX": -30, "offsetZ": 24, "rotationY": 0.4 },
-      { "id": "b-wc-workshop", "name": "Harbor Smithy", "kind": "workshop", "offsetX": -19, "offsetZ": 15, "rotationY": 0.2 },
-      { "id": "b-wc-cottage", "name": "Keeper Cottage", "kind": "house", "offsetX": 24, "offsetZ": 25, "rotationY": -0.5 },
-      { "id": "b-wc-market", "name": "Blossom Quay Stalls", "kind": "market", "offsetX": 20, "offsetZ": -11, "rotationY": -0.35 },
-      { "id": "b-wc-barracks", "name": "Levy Checkpoint", "kind": "barracks", "offsetX": -19, "offsetZ": -35, "rotationY": 0.65 }
+      { "id": "b-wc-tavern", "name": "Driftwood Tavern", "kind": "tavern", "offsetX": -44, "offsetZ": 34, "rotationY": 0.4 },
+      { "id": "b-wc-workshop", "name": "Harbor Smithy", "kind": "workshop", "offsetX": -28, "offsetZ": 22, "rotationY": 0.2 },
+      { "id": "b-wc-cottage", "name": "Plateau Keeper Cottage", "kind": "house", "offsetX": 48, "offsetZ": 32, "rotationY": -0.5 },
+      { "id": "b-wc-market", "name": "Amber Terrace Stalls", "kind": "market", "offsetX": 44, "offsetZ": -10, "rotationY": -0.35 },
+      { "id": "b-wc-barracks", "name": "Levy Checkpoint", "kind": "barracks", "offsetX": -26, "offsetZ": -50, "rotationY": 0.65 }
     ],
     "resources": [
-      { "id": "res-wc-wood-1", "itemId": "driftwood", "label": "Seasoned Driftwood", "offsetX": 28, "offsetZ": 38, "yieldQty": 3 },
-      { "id": "res-wc-ore-1", "itemId": "iron-ore", "label": "Coastal Iron Vein", "offsetX": -36, "offsetZ": 6, "yieldQty": 2 },
-      { "id": "res-wc-herb-1", "itemId": "sea-herb", "label": "Suncrest Sea Herbs", "offsetX": 22, "offsetZ": -28, "yieldQty": 3 },
-      { "id": "res-wc-fish-1", "itemId": "sea-bass", "label": "Tidepool Catch", "offsetX": 42, "offsetZ": 30, "yieldQty": 2 },
-      { "id": "res-wc-flame-1", "itemId": "flame-stone", "label": "Amber Ridge Ember Pebble", "offsetX": -11, "offsetZ": -44, "yieldQty": 1 }
+      { "id": "res-wc-wood-1", "itemId": "driftwood", "label": "Riverbank Driftwood", "offsetX": 42, "offsetZ": 54, "yieldQty": 3 },
+      { "id": "res-wc-ore-1", "itemId": "iron-ore", "label": "Amber Mountain Iron Vein", "offsetX": -56, "offsetZ": 8, "yieldQty": 2 },
+      { "id": "res-wc-herb-1", "itemId": "sea-herb", "label": "Creek Valley Herbs", "offsetX": 38, "offsetZ": -32, "yieldQty": 3 },
+      { "id": "res-wc-fish-1", "itemId": "sea-bass", "label": "Estuary Tidepool Catch", "offsetX": 58, "offsetZ": 44, "yieldQty": 2 },
+      { "id": "res-wc-flame-1", "itemId": "flame-stone", "label": "Highland Ridge Ember Pebble", "offsetX": -18, "offsetZ": -68, "yieldQty": 1 }
     ],
     "chests": [
       {
         "id": "chest-wc-1",
         "name": "Lighthouse Keeper's Strongbox",
-        "offsetX": 12,
-        "offsetZ": -28,
+        "offsetX": 10,
+        "offsetZ": -38,
         "loot": [
           { "itemId": "sailcloth", "qty": 2 },
           { "itemId": "shock-coil", "qty": 1 }
@@ -126,8 +126,8 @@
       {
         "id": "chest-wc-2",
         "name": "Marrow's Impounded Levy Coffer",
-        "offsetX": -32,
-        "offsetZ": -38,
+        "offsetX": -46,
+        "offsetZ": -54,
         "loot": [
           { "itemId": "iron-ore", "qty": 2 }
         ],
@@ -152,9 +152,9 @@
       {
         "id": "ss-frost-harbor",
         "name": "Rime-Spire Landing",
-        "offsetX": -46,
-        "offsetZ": 24,
-        "radius": 32,
+        "offsetX": -66,
+        "offsetZ": 34,
+        "radius": 44,
         "season": "winter",
         "stealthRisk": "medium",
         "temptationTags": ["lore", "contraband"],
@@ -162,36 +162,36 @@
       },
       {
         "id": "ss-glacier-ridge",
-        "name": "Frostbite Watch Ridge",
-        "offsetX": -25,
-        "offsetZ": -28,
-        "radius": 32,
+        "name": "Frostbite Spire & Observatory",
+        "offsetX": -40,
+        "offsetZ": -38,
+        "radius": 46,
         "season": "winter",
         "stealthRisk": "high",
         "temptationTags": ["lore", "relic"],
-        "description": "Ice-sheathed cliffs concealing the charred ruin of the Solis Observatory and ancient sea-stone rubbings."
+        "description": "Jagged snow-capped alpine cliffs overlooking the Solis Frost Shelf and ancient sea-stone rubbings."
       },
       {
         "id": "ss-thermal-seam",
-        "name": "Steam-Crack Divide",
-        "offsetX": 6,
+        "name": "Steam-Crack Geothermal Gorge",
+        "offsetX": 8,
         "offsetZ": 6,
-        "radius": 28,
+        "radius": 38,
         "season": "summer",
         "stealthRisk": "medium",
         "temptationTags": ["duel", "relic"],
-        "description": "A dramatic geothermal rift where icy winter squalls collide with blazing summer updrafts."
+        "description": "A deep canyon and steaming thermal river slicing the entire island between icy winter spires and sun-baked mesas."
       },
       {
         "id": "ss-sun-garrison",
-        "name": "Sun-Baked Levy Garrison",
-        "offsetX": 33,
-        "offsetZ": -16,
-        "radius": 34,
+        "name": "Sun-Basalt Garrison Mesa",
+        "offsetX": 52,
+        "offsetZ": -24,
+        "radius": 46,
         "season": "summer",
         "stealthRisk": "high",
         "temptationTags": ["gold", "duel", "contraband"],
-        "description": "Scorched basalt terraces housing the Navy paymasters, signal tower, and impounded gold chests."
+        "description": "Stepped basalt plateaus housing the Navy paymasters, signal tower, and impounded gold chests."
       }
     ],
     "dangerLevel": 2,
@@ -200,20 +200,20 @@
     "reputation": -10,
     "taxRate": 18,
     "seed": 2089,
-    "radius": 80,
-    "maxElevation": 19.5,
-    "travelPosition": { "x": 310, "y": 0, "z": -168 },
-    "dockOffset": { "x": -69, "z": 36, "yaw": -1.1 },
-    "landingZoneOffset": { "x": -52, "z": 27 },
+    "radius": 116,
+    "maxElevation": 38.0,
+    "travelPosition": { "x": 430, "y": 0, "z": -230 },
+    "dockOffset": { "x": -102, "z": 48, "yaw": -1.1 },
+    "landingZoneOffset": { "x": -74, "z": 36 },
     "hasCraftingBench": true,
-    "craftingOffset": { "x": -25, "z": 22 },
+    "craftingOffset": { "x": -38, "z": 32 },
     "hasBuildZone": true,
-    "buildZoneOffset": { "x": 19, "z": 27, "radius": 13 },
+    "buildZoneOffset": { "x": 32, "z": 38, "radius": 14 },
     "recruitableCrewId": "mira-solis",
-    "recruitOffset": { "x": -36, "z": 14 },
+    "recruitOffset": { "x": -52, "z": 20 },
     "encounterId": "enc-saltspire-garrison",
-    "enemySpawnOffset": { "x": 22, "z": -14 },
-    "description": "A towering half-winter, half-summer basalt sea-stack where snowbound observatories stare across a steaming divide at sun-baked Navy battlements.",
+    "enemySpawnOffset": { "x": 44, "z": -18 },
+    "description": "A dramatic twin-peaked basalt sea-stack cloven in two by a steaming geothermal river canyon, with snowbound alpine spires facing stepped sun-baked Navy mesas.",
     "palette": {
       "sand": "#d3c49d",
       "grass": "#5a8248",
@@ -226,29 +226,29 @@
         "id": "lm-saltspire-tower",
         "name": "Saltspire Signal Tower",
         "type": "watchtower",
-        "description": "A towering stone-and-timber Navy watchtower straddling the frost-and-sun divide.",
-        "offsetX": 14,
-        "offsetZ": -19,
+        "description": "A towering stone-and-timber Navy watchtower crowning the Sun-Basalt Garrison Mesa.",
+        "offsetX": 34,
+        "offsetZ": -28,
         "xpReward": 90
       }
     ],
     "buildings": [
-      { "id": "b-ss-barracks", "name": "Navy Levy Barracks", "kind": "barracks", "offsetX": 30, "offsetZ": -6, "rotationY": -0.7 },
-      { "id": "b-ss-house", "name": "Frost-Smoker Hut", "kind": "house", "offsetX": -30, "offsetZ": 8, "rotationY": 0.9 },
-      { "id": "b-ss-observatory", "name": "Solis Chart-House", "kind": "workshop", "offsetX": -25, "offsetZ": -25, "rotationY": 0.35 },
-      { "id": "b-ss-market", "name": "Salt-Traders Depot", "kind": "market", "offsetX": 19, "offsetZ": 16, "rotationY": -0.45 }
+      { "id": "b-ss-barracks", "name": "Navy Levy Barracks", "kind": "barracks", "offsetX": 54, "offsetZ": -14, "rotationY": -0.7 },
+      { "id": "b-ss-house", "name": "Frost-Smoker Hut", "kind": "house", "offsetX": -44, "offsetZ": 12, "rotationY": 0.9 },
+      { "id": "b-ss-observatory", "name": "Solis Chart-House", "kind": "workshop", "offsetX": -36, "offsetZ": -24, "rotationY": 0.35 },
+      { "id": "b-ss-market", "name": "Salt-Traders Depot", "kind": "market", "offsetX": 32, "offsetZ": 18, "rotationY": -0.45 }
     ],
     "resources": [
-      { "id": "res-ss-ore-1", "itemId": "iron-ore", "label": "Saltspire Iron Seam", "offsetX": -16, "offsetZ": -36, "yieldQty": 3 },
-      { "id": "res-ss-wood-1", "itemId": "driftwood", "label": "Storm-Cast Timbers", "offsetX": 38, "offsetZ": 19, "yieldQty": 3 },
-      { "id": "res-ss-coil-1", "itemId": "shock-coil", "label": "Salvaged Signal Coil", "offsetX": 33, "offsetZ": -30, "yieldQty": 1 }
+      { "id": "res-ss-ore-1", "itemId": "iron-ore", "label": "Saltspire Alpine Iron Seam", "offsetX": -26, "offsetZ": -56, "yieldQty": 3 },
+      { "id": "res-ss-wood-1", "itemId": "driftwood", "label": "Storm-Cast Timbers", "offsetX": 62, "offsetZ": 26, "yieldQty": 3 },
+      { "id": "res-ss-coil-1", "itemId": "shock-coil", "label": "Mesa Signal Coil", "offsetX": 56, "offsetZ": -42, "yieldQty": 1 }
     ],
     "chests": [
       {
         "id": "chest-ss-1",
         "name": "Garrison Pay Chest",
-        "offsetX": 36,
-        "offsetZ": -19,
+        "offsetX": 62,
+        "offsetZ": -26,
         "loot": [
           { "itemId": "iron-ore", "qty": 3 },
           { "itemId": "flame-stone", "qty": 1 }
@@ -258,8 +258,8 @@
       {
         "id": "chest-ss-2",
         "name": "Frozen Observatory Cache",
-        "offsetX": -33,
-        "offsetZ": -30,
+        "offsetX": -50,
+        "offsetZ": -40,
         "loot": [
           { "itemId": "shock-coil", "qty": 1 },
           { "itemId": "sailcloth", "qty": 2 }
@@ -283,46 +283,46 @@
       {
         "id": "ch-sun-pier",
         "name": "Turquoise Trade Pier",
-        "offsetX": 47,
-        "offsetZ": 27,
-        "radius": 32,
+        "offsetX": 66,
+        "offsetZ": 36,
+        "radius": 44,
         "season": "summer",
         "stealthRisk": "low",
         "temptationTags": ["gold", "feast"],
-        "description": "Sun-drenched merchant quays stacked with spice sacks and fresh reef catch."
+        "description": "Sun-drenched merchant quays stacked with spice sacks overlooking the curved atoll bay."
       },
       {
         "id": "ch-bazaar-ring",
-        "name": "Sun-Sail Grand Bazaar",
-        "offsetX": 14,
-        "offsetZ": -11,
-        "radius": 32,
+        "name": "Sun-Sail Bazaar Terrace",
+        "offsetX": 44,
+        "offsetZ": -18,
+        "radius": 44,
         "season": "summer",
         "stealthRisk": "medium",
         "temptationTags": ["gold", "contraband", "feast"],
-        "description": "Canvas-shaded merchant alleys brimming with gold scales, exotic spices, and black-market charts."
+        "description": "Elevated limestone bazaar plateaus brimming with gold scales, exotic spices, and charts overlooking the interior lagoon."
       },
       {
         "id": "ch-drydock-basin",
-        "name": "Grand Coral Drydock",
-        "offsetX": -14,
-        "offsetZ": -22,
-        "radius": 32,
+        "name": "Grand Coral Lagoon & Drydock",
+        "offsetX": -10,
+        "offsetZ": -46,
+        "radius": 44,
         "season": "summer",
         "stealthRisk": "low",
         "temptationTags": ["relic", "lore"],
-        "description": "Twin timber gantries where shipwrights refit free-sea vessels."
+        "description": "Twin timber gantries beside the sheltered Turquoise Pearl Lagoon and its rushing spring tideway."
       },
       {
         "id": "ch-kettle-grove",
         "name": "Coral Kettle Spice Grove",
-        "offsetX": -33,
-        "offsetZ": 22,
-        "radius": 30,
+        "offsetX": -48,
+        "offsetZ": 34,
+        "radius": 42,
         "season": "summer",
         "stealthRisk": "low",
         "temptationTags": ["feast", "lore"],
-        "description": "A lush palm oasis around Tomas Kettle's outdoor galley and herbalist gardens."
+        "description": "A lush palm valley tucked beneath Spice-Wind Bluff around Tomas Kettle's outdoor galley."
       }
     ],
     "dangerLevel": 1,
@@ -331,18 +331,18 @@
     "reputation": 65,
     "taxRate": 3,
     "seed": 3119,
-    "radius": 78,
-    "maxElevation": 13.0,
-    "travelPosition": { "x": -305, "y": 0, "z": -178 },
-    "dockOffset": { "x": 67, "z": 36, "yaw": 1.05 },
-    "landingZoneOffset": { "x": 47, "z": 27 },
+    "radius": 112,
+    "maxElevation": 26.0,
+    "travelPosition": { "x": -425, "y": 0, "z": -240 },
+    "dockOffset": { "x": 96, "z": 48, "yaw": 1.05 },
+    "landingZoneOffset": { "x": 68, "z": 36 },
     "hasCraftingBench": true,
-    "craftingOffset": { "x": 25, "z": 11 },
+    "craftingOffset": { "x": 38, "z": 18 },
     "hasCookingPot": true,
-    "cookingOffset": { "x": 11, "z": 25 },
+    "cookingOffset": { "x": 18, "z": 40 },
     "recruitableCrewId": "tomas-galley",
-    "recruitOffset": { "x": -11, "z": 25 },
-    "description": "An expansive perpetual-summer lagoon bustling with spice merchants, drydock gantries, and glittering bazaars across wide turquoise coves.",
+    "recruitOffset": { "x": -18, "z": 42 },
+    "description": "An expansive ring-shaped summer atoll encircling a gleaming interior Turquoise Pearl Lagoon, framed by stepped palm mesas, a winding spring river, and coral bluffs.",
     "palette": {
       "sand": "#f2dfb5",
       "grass": "#4ea86d",
@@ -355,29 +355,29 @@
         "id": "lm-coral-drydock",
         "name": "Grand Coral Drydock",
         "type": "drydock",
-        "description": "Twin timber gantries that refit hulls for every free merchant of the Suncrest Sea.",
-        "offsetX": -8,
-        "offsetZ": -16,
+        "description": "Twin timber gantries set beside the Turquoise Pearl Lagoon to refit free-sea vessels.",
+        "offsetX": -10,
+        "offsetZ": -44,
         "xpReward": 75
       }
     ],
     "buildings": [
-      { "id": "b-ch-market", "name": "Sun-Sail Bazaar", "kind": "market", "offsetX": 16, "offsetZ": -11, "rotationY": -0.3 },
-      { "id": "b-ch-tavern", "name": "The Coral Kettle", "kind": "tavern", "offsetX": -25, "offsetZ": 19, "rotationY": 0.6 },
-      { "id": "b-ch-workshop", "name": "Lagoon Sail-Loft", "kind": "workshop", "offsetX": -19, "offsetZ": -30, "rotationY": 0.25 },
-      { "id": "b-ch-house", "name": "Apothecary Villa", "kind": "house", "offsetX": -36, "offsetZ": -6, "rotationY": 0.9 }
+      { "id": "b-ch-market", "name": "Sun-Sail Bazaar", "kind": "market", "offsetX": 42, "offsetZ": -18, "rotationY": -0.3 },
+      { "id": "b-ch-tavern", "name": "The Coral Kettle", "kind": "tavern", "offsetX": -34, "offsetZ": 34, "rotationY": 0.6 },
+      { "id": "b-ch-workshop", "name": "Lagoon Sail-Loft", "kind": "workshop", "offsetX": -34, "offsetZ": -46, "rotationY": 0.25 },
+      { "id": "b-ch-house", "name": "Apothecary Mesa Villa", "kind": "house", "offsetX": -56, "offsetZ": -14, "rotationY": 0.9 }
     ],
     "resources": [
-      { "id": "res-ch-spice-1", "itemId": "sea-herb", "label": "Lagoon Spice Bush", "offsetX": -33, "offsetZ": -16, "yieldQty": 3 },
-      { "id": "res-ch-sail-1", "itemId": "sailcloth", "label": "Woven Flax Bale", "offsetX": 33, "offsetZ": -25, "yieldQty": 2 },
-      { "id": "res-ch-fish-1", "itemId": "sea-bass", "label": "Reef Snapper Shoal", "offsetX": -39, "offsetZ": 33, "yieldQty": 3 }
+      { "id": "res-ch-spice-1", "itemId": "sea-herb", "label": "Plateau Spice Bush", "offsetX": -56, "offsetZ": -26, "yieldQty": 3 },
+      { "id": "res-ch-sail-1", "itemId": "sailcloth", "label": "Woven Flax Bale", "offsetX": 54, "offsetZ": -34, "yieldQty": 2 },
+      { "id": "res-ch-fish-1", "itemId": "sea-bass", "label": "Reef Snapper Shoal", "offsetX": -52, "offsetZ": 54, "yieldQty": 3 }
     ],
     "chests": [
       {
         "id": "chest-ch-1",
         "name": "Merchant Guild Gift Crate",
-        "offsetX": -28,
-        "offsetZ": -28,
+        "offsetX": -46,
+        "offsetZ": -36,
         "loot": [
           { "itemId": "sailcloth", "qty": 2 },
           { "itemId": "driftwood", "qty": 4 }
@@ -397,52 +397,52 @@
       "primarySeason": "winter",
       "secondarySeason": "summer",
       "splitAxisAngle": -0.25,
-      "label": "Ash-Glacier South / Volcanic Summer North"
+      "label": "Ash-Glacier South / Volcanic Caldera North"
     },
     "zones": [
       {
         "id": "cw-glacier-dock",
         "name": "Black-Ice Smuggler Shelf",
-        "offsetX": 25,
-        "offsetZ": 50,
-        "radius": 34,
+        "offsetX": 34,
+        "offsetZ": 72,
+        "radius": 46,
         "season": "winter",
         "stealthRisk": "medium",
         "temptationTags": ["contraband", "relic"],
-        "description": "A surreal frost-locked shelf where cold deep-sea currents freeze volcanic spray into jagged ice."
+        "description": "A frost-locked coastal shelf where cold deep-sea currents freeze volcanic spray into jagged black-ice cliffs."
       },
       {
         "id": "cw-cinder-den",
-        "name": "Cinder Den & Forge Yards",
-        "offsetX": -28,
-        "offsetZ": 19,
-        "radius": 34,
+        "name": "Cinder Den Tableland",
+        "offsetX": -44,
+        "offsetZ": 28,
+        "radius": 46,
         "season": "winter",
         "stealthRisk": "high",
         "temptationTags": ["duel", "gold", "contraband"],
-        "description": "Crimson Wake's fortified pirate tavern overlooking the frozen southern cove."
+        "description": "Crimson Wake's fortified pirate plateau overlooking the frozen southern cove and basalt crags."
       },
       {
         "id": "cw-obsidian-arch",
-        "name": "Obsidian Magma Arch",
-        "offsetX": 0,
-        "offsetZ": -25,
-        "radius": 36,
+        "name": "Mount Cinderwake Caldera",
+        "offsetX": -10,
+        "offsetZ": -34,
+        "radius": 50,
         "season": "summer",
         "stealthRisk": "high",
         "temptationTags": ["relic", "duel", "lore"],
-        "description": "Scorching ember-veined arches where Captain Redwake guards plundered flame stones."
+        "description": "A towering volcanic crater rim glowing with ember fissures and a molten magma river breaching down the eastern ravine."
       },
       {
         "id": "cw-plunder-caldera",
-        "name": "Redwake Plunder Caldera",
-        "offsetX": 33,
-        "offsetZ": -30,
-        "radius": 32,
+        "name": "Redwake Plunder Terrace",
+        "offsetX": 52,
+        "offsetZ": -38,
+        "radius": 44,
         "season": "summer",
         "stealthRisk": "high",
         "temptationTags": ["gold", "relic"],
-        "description": "Sun-seared basalt terraces hiding the Crimson Wake treasury and rare volcanic timber."
+        "description": "Sun-seared basalt plateaus beneath Basalt Fang Spire hiding the Crimson Wake treasury."
       }
     ],
     "dangerLevel": 3,
@@ -451,16 +451,16 @@
     "reputation": -25,
     "taxRate": 12,
     "seed": 4217,
-    "radius": 84,
-    "maxElevation": 22.5,
-    "travelPosition": { "x": -225, "y": 0, "z": -490 },
-    "dockOffset": { "x": 34, "z": 75, "yaw": 0.4 },
-    "landingZoneOffset": { "x": 22, "z": 53 },
+    "radius": 120,
+    "maxElevation": 42.0,
+    "travelPosition": { "x": -315, "y": 0, "z": -670 },
+    "dockOffset": { "x": 48, "z": 108, "yaw": 0.4 },
+    "landingZoneOffset": { "x": 32, "z": 76 },
     "recruitableCrewId": "orrin-keel",
-    "recruitOffset": { "x": 30, "z": 31 },
+    "recruitOffset": { "x": 42, "z": 46 },
     "encounterId": "enc-cinderwake-raiders",
-    "enemySpawnOffset": { "x": -14, "z": -8 },
-    "description": "A fierce Grand-Line style fire-and-ice reef: frozen black-ice docks to the south colliding with a vast smoldering volcanic caldera claimed by the Crimson Wake.",
+    "enemySpawnOffset": { "x": -22, "z": 4 },
+    "description": "A colossal fire-and-ice volcanic island dominated by Mount Cinderwake's sunken caldera, a molten magma river gorge, black-ice ash plateaus, and jagged basalt spires.",
     "palette": {
       "sand": "#70625a",
       "grass": "#6d5b42",
@@ -471,29 +471,29 @@
     "landmarks": [
       {
         "id": "lm-obsidian-arch",
-        "name": "Obsidian Sea-Arch",
+        "name": "Obsidian Caldera Arch",
         "type": "obsidian-arch",
-        "description": "A towering arch of cooled lava glowing faintly with trapped ember veins.",
-        "offsetX": 0,
-        "offsetZ": -25,
+        "description": "A towering arch of cooled lava perched inside Mount Cinderwake's glowing caldera bowl.",
+        "offsetX": -10,
+        "offsetZ": -34,
         "xpReward": 110
       }
     ],
     "buildings": [
-      { "id": "b-cw-tavern", "name": "Cinder Den", "kind": "tavern", "offsetX": -30, "offsetZ": 22, "rotationY": 0.8 },
-      { "id": "b-cw-workshop", "name": "Volcanic Forge Shack", "kind": "workshop", "offsetX": 30, "offsetZ": -6, "rotationY": -0.6 },
-      { "id": "b-cw-barracks", "name": "Raider Watchpost", "kind": "barracks", "offsetX": -25, "offsetZ": -28, "rotationY": 0.45 }
+      { "id": "b-cw-tavern", "name": "Cinder Den", "kind": "tavern", "offsetX": -44, "offsetZ": 30, "rotationY": 0.8 },
+      { "id": "b-cw-workshop", "name": "Volcanic Forge Shack", "kind": "workshop", "offsetX": 46, "offsetZ": -24, "rotationY": -0.6 },
+      { "id": "b-cw-barracks", "name": "Caldera Rim Watchpost", "kind": "barracks", "offsetX": -46, "offsetZ": -32, "rotationY": 0.45 }
     ],
     "resources": [
-      { "id": "res-cw-flame-1", "itemId": "flame-stone", "label": "Ember Crystal Cluster", "offsetX": -30, "offsetZ": -33, "yieldQty": 2 },
-      { "id": "res-cw-ore-1", "itemId": "iron-ore", "label": "Basalt Iron Lode", "offsetX": 36, "offsetZ": -28, "yieldQty": 3 }
+      { "id": "res-cw-flame-1", "itemId": "flame-stone", "label": "Caldera Ember Cluster", "offsetX": -44, "offsetZ": -52, "yieldQty": 2 },
+      { "id": "res-cw-ore-1", "itemId": "iron-ore", "label": "Basalt Iron Lode", "offsetX": 58, "offsetZ": -38, "yieldQty": 3 }
     ],
     "chests": [
       {
         "id": "chest-cw-1",
         "name": "Crimson Wake Plunder Trunk",
-        "offsetX": 6,
-        "offsetZ": -39,
+        "offsetX": 14,
+        "offsetZ": -60,
         "loot": [
           { "itemId": "flame-stone", "qty": 2 },
           { "itemId": "iron-spike", "qty": 2 }
@@ -517,46 +517,46 @@
       {
         "id": "bs-chain-basin",
         "name": "Frozen Chain-Gate Basin",
-        "offsetX": -36,
-        "offsetZ": 55,
-        "radius": 34,
+        "offsetX": -48,
+        "offsetZ": 76,
+        "radius": 46,
         "season": "winter",
         "stealthRisk": "high",
         "temptationTags": ["contraband", "duel"],
-        "description": "Snow-dusted outer sea walls where harbor winch houses control the Iron Sea-Gate."
+        "description": "Snow-dusted outer limestone terraces where harbor winch houses overlook the Glacial River mouth."
       },
       {
         "id": "bs-west-quartermaster",
-        "name": "West Quartermaster Yard",
-        "offsetX": -33,
-        "offsetZ": 0,
-        "radius": 34,
+        "name": "West Quartermaster Plateau",
+        "offsetX": -54,
+        "offsetZ": 4,
+        "radius": 46,
         "season": "winter",
         "stealthRisk": "high",
         "temptationTags": ["gold", "contraband"],
-        "description": "Heavily patrolled supply yards holding confiscated pirate treasure and storm capacitors."
+        "description": "A stepped western mesa holding confiscated pirate treasure and storm capacitors across the glacial gorge."
       },
       {
         "id": "bs-east-garrison",
-        "name": "East Garrison Battlements",
-        "offsetX": 36,
-        "offsetZ": 6,
-        "radius": 34,
+        "name": "East Garrison Cannon Mesa",
+        "offsetX": 54,
+        "offsetZ": 10,
+        "radius": 46,
         "season": "winter",
         "stealthRisk": "high",
         "temptationTags": ["duel", "relic"],
-        "description": "Rime-slick cannon terraces overlooking the eastern Suncrest straits."
+        "description": "Rime-slick terraced cannon plateaus overlooking the eastern Suncrest straits."
       },
       {
         "id": "bs-citadel-summit",
-        "name": "Grand Sea-Gate Citadel",
+        "name": "Grand Sea-Gate Citadel Plateau",
         "offsetX": 0,
-        "offsetZ": -33,
-        "radius": 36,
+        "offsetZ": -42,
+        "radius": 50,
         "season": "winter",
         "stealthRisk": "high",
         "temptationTags": ["duel", "lore", "gold"],
-        "description": "Commander Vane's frost-crowned fortress summit guarding the Admiral's Vault and Ancient Horizon Stone."
+        "description": "Commander Vane's towering upper fortress plateau flanked by twin alpine peaks guarding the Admiral's Vault."
       }
     ],
     "dangerLevel": 4,
@@ -565,14 +565,14 @@
     "reputation": -55,
     "taxRate": 25,
     "seed": 5303,
-    "radius": 88,
-    "maxElevation": 24.0,
-    "travelPosition": { "x": 255, "y": 0, "z": -505 },
-    "dockOffset": { "x": -41, "z": 77, "yaw": -0.5 },
-    "landingZoneOffset": { "x": -33, "z": 58 },
+    "radius": 124,
+    "maxElevation": 40.0,
+    "travelPosition": { "x": 355, "y": 0, "z": -690 },
+    "dockOffset": { "x": -58, "z": 110, "yaw": -0.5 },
+    "landingZoneOffset": { "x": -46, "z": 82 },
     "encounterId": "enc-bastion-commander",
-    "enemySpawnOffset": { "x": 8, "z": -16 },
-    "description": "The Grand Navy's massive snow-swept white-limestone regional citadel. Vast fortified terraces, winch yards, and Commander Vane's elite winter guard.",
+    "enemySpawnOffset": { "x": 14, "z": -18 },
+    "description": "The Grand Navy's colossal three-tiered winter limestone citadel, carved by a glacial meltwater gorge and crowned by soaring twin alpine peaks and fortified cliff mesas.",
     "palette": {
       "sand": "#dfd7c3",
       "grass": "#5c8c58",
@@ -585,27 +585,27 @@
         "id": "lm-bastion-gate",
         "name": "Grand Sea-Gate Citadel",
         "type": "sea-gate",
-        "description": "Twin limestone bastions bearing the gilded anchor crest of the Grand Navy.",
+        "description": "Twin limestone bastions crowning the highest fortress mesa of Bastion Shoal.",
         "offsetX": 0,
-        "offsetZ": -28,
+        "offsetZ": -42,
         "xpReward": 150
       }
     ],
     "buildings": [
-      { "id": "b-bs-barracks-1", "name": "East Garrison Hall", "kind": "barracks", "offsetX": 36, "offsetZ": 6, "rotationY": -0.8 },
-      { "id": "b-bs-barracks-2", "name": "West Quartermaster", "kind": "barracks", "offsetX": -36, "offsetZ": 0, "rotationY": 0.8 },
-      { "id": "b-bs-workshop", "name": "Winch-House Armory", "kind": "workshop", "offsetX": -22, "offsetZ": 33, "rotationY": 0.35 }
+      { "id": "b-bs-barracks-1", "name": "East Garrison Hall", "kind": "barracks", "offsetX": 54, "offsetZ": 10, "rotationY": -0.8 },
+      { "id": "b-bs-barracks-2", "name": "West Quartermaster", "kind": "barracks", "offsetX": -54, "offsetZ": 4, "rotationY": 0.8 },
+      { "id": "b-bs-workshop", "name": "Winch-House Armory", "kind": "workshop", "offsetX": -34, "offsetZ": 46, "rotationY": 0.35 }
     ],
     "resources": [
-      { "id": "res-bs-ore-1", "itemId": "iron-ore", "label": "Fortress Munitions Crate", "offsetX": -38, "offsetZ": -28, "yieldQty": 4 },
-      { "id": "res-bs-coil-1", "itemId": "shock-coil", "label": "Storm Capacitor", "offsetX": 38, "offsetZ": -28, "yieldQty": 2 }
+      { "id": "res-bs-ore-1", "itemId": "iron-ore", "label": "Fortress Munitions Crate", "offsetX": -54, "offsetZ": -34, "yieldQty": 4 },
+      { "id": "res-bs-coil-1", "itemId": "shock-coil", "label": "Storm Capacitor", "offsetX": 54, "offsetZ": -34, "yieldQty": 2 }
     ],
     "chests": [
       {
         "id": "chest-bs-1",
         "name": "Admiral's Sealed Vault",
         "offsetX": 0,
-        "offsetZ": -46,
+        "offsetZ": -64,
         "loot": [
           { "itemId": "shock-coil", "qty": 2 },
           { "itemId": "flame-stone", "qty": 2 }

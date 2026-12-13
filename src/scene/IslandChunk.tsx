@@ -1,11 +1,17 @@
-import React, { useLayoutEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { CrewMemberData, IslandData } from '../data/schema';
 import {
+  IslandRiverGeometryData,
   generateIslandPropPlacements,
+  getIslandCoastRadiusAtAngle,
+  getIslandGeologyProfile,
   getIslandLocalHeight,
+  getIslandLocalSlope,
+  getIslandRiverGeometries,
   getIslandSeasonBlend,
   getSeasonPalette,
+  sampleIslandRiver,
 } from '../game/worldMath';
 import {
   BuildingMesh,
@@ -36,10 +42,165 @@ interface IslandChunkProps {
   isTinyIslet?: boolean;
 }
 
+/** Build a custom organic surf/foam ribbon hugging the warped coastline of an island */
+function buildCoastFoamGeometry(island: IslandData): THREE.BufferGeometry {
+  const segs = island.radius < 26 ? 36 : 72;
+  const positions = new Float32Array((segs + 1) * 2 * 3);
+  const indices: number[] = [];
+
+  for (let i = 0; i <= segs; i++) {
+    const angle = (i / segs) * Math.PI * 2;
+    const coastR = getIslandCoastRadiusAtAngle(island, angle);
+    const innerR = coastR * 0.91;
+    const outerR = coastR * 1.08;
+    const ca = Math.cos(angle);
+    const sa = Math.sin(angle);
+
+    const v0 = i * 2;
+    positions[v0 * 3] = ca * innerR;
+    positions[v0 * 3 + 1] = 0.09;
+    positions[v0 * 3 + 2] = sa * innerR;
+
+    const v1 = v0 + 1;
+    positions[v1 * 3] = ca * outerR;
+    positions[v1 * 3 + 1] = 0.07;
+    positions[v1 * 3 + 2] = sa * outerR;
+
+    if (i < segs) {
+      const n0 = (i + 1) * 2;
+      const n1 = n0 + 1;
+      indices.push(v0, v1, n0, v1, n1, n0);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Build a continuous vertex-colored 3D river/waterfall/lava ribbon mesh along the island's spline */
+function buildRiverRibbonGeometry(river: IslandRiverGeometryData): THREE.BufferGeometry {
+  const samples = river.samples;
+  const count = samples.length;
+  const positions = new Float32Array(count * 2 * 3);
+  const colors = new Float32Array(count * 2 * 3);
+  const indices: number[] = [];
+
+  const calmCol = new THREE.Color(river.isLava ? '#ff5b1c' : '#1b9dc4');
+  const fastCol = new THREE.Color(river.isLava ? '#ffcf48' : '#ccf7ff');
+  const bankCol = new THREE.Color(river.isLava ? '#b82510' : '#35cad4');
+  const tmp = new THREE.Color();
+
+  for (let i = 0; i < count; i++) {
+    const s = samples[i];
+    const perpX = -s.tangentZ;
+    const perpZ = s.tangentX;
+    const halfW = s.width * 0.54;
+    // Above sea level lift slightly clear of low-poly riverbed triangles; below sea level submerge cleanly under ocean
+    const ySurf = s.waterY > 0.02 ? s.waterY + (s.isWaterfall ? 0.24 : 0.16) : s.waterY;
+
+    const vL = i * 2;
+    const vR = vL + 1;
+
+    positions[vL * 3] = s.x - perpX * halfW;
+    positions[vL * 3 + 1] = ySurf;
+    positions[vL * 3 + 2] = s.z - perpZ * halfW;
+
+    positions[vR * 3] = s.x + perpX * halfW;
+    positions[vR * 3 + 1] = ySurf;
+    positions[vR * 3 + 2] = s.z + perpZ * halfW;
+
+    if (s.isWaterfall) {
+      tmp.copy(fastCol);
+    } else {
+      tmp.copy(calmCol).lerp(bankCol, 0.22 + s.progress * 0.28);
+    }
+
+    colors[vL * 3] = tmp.r;
+    colors[vL * 3 + 1] = tmp.g;
+    colors[vL * 3 + 2] = tmp.b;
+
+    colors[vR * 3] = tmp.r;
+    colors[vR * 3 + 1] = tmp.g;
+    colors[vR * 3 + 2] = tmp.b;
+
+    if (i < count - 1) {
+      const nL = (i + 1) * 2;
+      const nR = nL + 1;
+      indices.push(vL, nL, vR, vR, nL, nR);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Composite timber & stone footbridge spanning an island river valley */
+function RiverFootbridgeMesh({
+  span,
+  isLava,
+  woodBump,
+}: {
+  span: number;
+  isLava: boolean;
+  woodBump: THREE.CanvasTexture;
+}) {
+  const deckColor = isLava ? '#574e4d' : '#855832';
+  const postColor = isLava ? '#3a3438' : '#57361b';
+  const halfSpan = span * 0.45;
+  return (
+    <group>
+      {/* Main Timber/Basalt Deck */}
+      <mesh position={[0, 0.14, 0]} castShadow receiveShadow>
+        <boxGeometry args={[3.4, 0.28, span]} />
+        <meshStandardMaterial color={deckColor} bumpMap={woodBump} bumpScale={0.04} roughness={0.85} />
+      </mesh>
+      {/* Twin Guardrails */}
+      {[-1.55, 1.55].map((rx) => (
+        <mesh key={`rail-${rx}`} position={[rx, 0.88, 0]} castShadow>
+          <boxGeometry args={[0.16, 0.14, span]} />
+          <meshStandardMaterial color={postColor} roughness={0.88} />
+        </mesh>
+      ))}
+      {/* Support Pilings & Rail Posts */}
+      {[-1.55, 1.55].map((px) =>
+        [-halfSpan, 0, halfSpan].map((pz) => (
+          <group key={`post-${px}-${pz}`} position={[px, 0, pz]}>
+            <mesh position={[0, 0.45, 0]} castShadow>
+              <cylinderGeometry args={[0.14, 0.16, 1.1, 6]} />
+              <meshStandardMaterial color={postColor} roughness={0.88} />
+            </mesh>
+            <mesh position={[0, -0.85, 0]} castShadow>
+              <cylinderGeometry args={[0.18, 0.22, 1.8, 6]} />
+              <meshStandardMaterial color={postColor} roughness={0.92} />
+            </mesh>
+          </group>
+        )),
+      )}
+      {/* Warm Bridge Lanterns */}
+      <mesh position={[1.55, 1.2, halfSpan]}>
+        <sphereGeometry args={[0.2, 7, 7]} />
+        <meshStandardMaterial color="#ffe38a" emissive="#ffaa30" emissiveIntensity={1.5} />
+      </mesh>
+      <mesh position={[-1.55, 1.2, -halfSpan]}>
+        <sphereGeometry args={[0.2, 7, 7]} />
+        <meshStandardMaterial color="#ffe38a" emissive="#ffaa30" emissiveIntensity={1.5} />
+      </mesh>
+    </group>
+  );
+}
+
 /**
- * Chunked stylized low-poly island with vertex-colored seasonal & split-season procedural terrain,
- * timber dock, clear landing zone, instanced seasonal trees & rocks, split-season border markers,
- * buildings, landmarks, resource nodes, chests, build zone, and faction control banner.
+ * Chunked stylized low-poly island with geological mountains, plateaus, valleys,
+ * volcanic calderas, coral lagoons, winding 3D rivers & waterfalls, footbridges,
+ * slope-aware cliff rock strata, instanced seasonal trees, rocks & cliff outcrops,
+ * buildings, landmarks, resource nodes, chests, and faction control banner.
  */
 export const IslandChunk = React.memo(function IslandChunk({
   island,
@@ -56,13 +217,17 @@ export const IslandChunk = React.memo(function IslandChunk({
   const trunkInstRef = useRef<THREE.InstancedMesh>(null);
   const crownInstRef = useRef<THREE.InstancedMesh>(null);
   const rockInstRef = useRef<THREE.InstancedMesh>(null);
+  const cliffInstRef = useRef<THREE.InstancedMesh>(null);
   const seamInstRef = useRef<THREE.InstancedMesh>(null);
   const woodBump = useMemo(() => getWoodBumpTexture(), []);
 
-  // Build vertex-colored procedural terrain BufferGeometry once per island (supports split-season blending!)
+  const geology = useMemo(() => getIslandGeologyProfile(island), [island]);
+  const riversData = useMemo(() => getIslandRiverGeometries(island), [island]);
+
+  // Build vertex-colored procedural terrain BufferGeometry with geological & slope coloring
   const terrainGeo = useMemo(() => {
-    const size = island.radius * 2.35;
-    const segs = isTinyIslet || island.radius < 26 ? 22 : island.radius >= 70 ? 48 : 40;
+    const size = island.radius * 2.48;
+    const segs = isTinyIslet || island.radius < 26 ? 24 : island.radius >= 95 ? 84 : 60;
     const geo = new THREE.PlaneGeometry(size, size, segs, segs);
     geo.rotateX(-Math.PI / 2);
 
@@ -73,6 +238,13 @@ export const IslandChunk = React.memo(function IslandChunk({
     const baseGrass = new THREE.Color(island.palette.grass);
     const baseRock = new THREE.Color(island.palette.rock);
     const pathCol = new THREE.Color('#c8b48c');
+    const snowCol = new THREE.Color('#eef6fc');
+    const volcanicPeakCol = new THREE.Color('#2a2226');
+    const emberCol = new THREE.Color('#e8531e');
+    const riverBedCol = new THREE.Color('#5a6d6c');
+    const wetBankCol = new THREE.Color('#3e7b52');
+    const strataDarkCol = new THREE.Color('#474548');
+    const lagoonSandCol = new THREE.Color('#6ad0c8');
 
     const sandA = new THREE.Color();
     const grassA = new THREE.Color();
@@ -99,6 +271,8 @@ export const IslandChunk = React.memo(function IslandChunk({
       rockB.set(palB.rock);
     }
 
+    const isVolcanic = island.biome === 'volcanic-reef';
+
     for (let i = 0; i < pos.count; i++) {
       const lx = pos.getX(i);
       const lz = pos.getZ(i);
@@ -116,20 +290,66 @@ export const IslandChunk = React.memo(function IslandChunk({
         rockCol.copy(baseRock);
       }
 
-      // Blend biome vertex colors by elevation + landing road tint
+      const slope = h > -1.2 ? getIslandLocalSlope(island, lx, lz) : 0;
+      const river = h > -1.4 ? sampleIslandRiver(island, lx, lz) : null;
       const landDist = Math.hypot(lx - island.landingZoneOffset.x, lz - island.landingZoneOffset.z);
-      if (h < 0.85) {
+
+      // Elevation & biome base tint
+      if (h < 1.05) {
         c.copy(sandCol);
-      } else if (h < island.maxElevation * 0.62) {
-        const t = Math.min(1, (h - 0.85) / 2.6);
+        // Coral lagoon turquoise sandy floor
+        if (geology.lagoon && h < 0.2) {
+          const ld = Math.hypot((lx - geology.lagoon.x) / geology.lagoon.rx, (lz - geology.lagoon.z) / geology.lagoon.rz);
+          if (ld < 1.25) c.lerp(lagoonSandCol, 0.55);
+        }
+      } else if (h < island.maxElevation * 0.54) {
+        const t = Math.min(1, (h - 1.05) / 2.8);
         c.copy(sandCol).lerp(grassCol, t);
       } else {
-        const t = Math.min(1, (h - island.maxElevation * 0.62) / 3.4);
+        const t = Math.min(1, (h - island.maxElevation * 0.54) / Math.max(3.5, island.maxElevation * 0.24));
         c.copy(grassCol).lerp(rockCol, t);
       }
 
-      if (landDist < 6.8 && h > 0.35) {
-        c.lerp(pathCol, 0.45);
+      // Exposed cliff walls & sedimentary strata bands on steep slopes (plateaus, gorges, mountains!)
+      if (slope > 0.44 && h > 0.6) {
+        const cliffT = Math.min(1, (slope - 0.44) / 0.48);
+        c.lerp(rockCol, cliffT * 0.88);
+        const strataWave = 0.5 + 0.5 * Math.sin(h * 1.42 + lx * 0.04);
+        c.lerp(strataDarkCol, cliffT * strataWave * 0.28);
+      }
+
+      // High mountain alpine snowcaps OR glowing volcanic caldera rims
+      if (h > island.maxElevation * 0.72) {
+        const summitT = Math.min(1, (h - island.maxElevation * 0.72) / Math.max(3.2, island.maxElevation * 0.22));
+        if (isVolcanic) {
+          c.lerp(volcanicPeakCol, summitT * 0.78);
+        } else {
+          c.lerp(snowCol, summitT * 0.82);
+        }
+      }
+
+      // Volcanic caldera inner ember glow
+      if (geology.caldera) {
+        const cd = Math.hypot(lx - geology.caldera.x, lz - geology.caldera.z);
+        if (cd < geology.caldera.rimRadius * 0.72) {
+          const glowT = 1 - cd / (geology.caldera.rimRadius * 0.72);
+          c.lerp(emberCol, glowT * 0.52);
+        }
+      }
+
+      // Carved riverbed & lush alluvial riverbank tinting (or scorched magma channel)
+      if (river && river.bankFactor > 0.02) {
+        if (river.isLava) {
+          c.lerp(volcanicPeakCol, river.bankFactor * 0.68);
+          c.lerp(emberCol, river.channelFactor * 0.75);
+        } else {
+          c.lerp(wetBankCol, river.bankFactor * 0.42);
+          c.lerp(riverBedCol, river.channelFactor * 0.75);
+        }
+      }
+
+      if (landDist < 7.5 && h > 0.35) {
+        c.lerp(pathCol, 0.42);
       }
 
       colors[i * 3] = c.r;
@@ -140,11 +360,42 @@ export const IslandChunk = React.memo(function IslandChunk({
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
     return geo;
-  }, [island]);
+  }, [island, isTinyIslet, geology]);
+
+  const coastFoamGeo = useMemo(() => buildCoastFoamGeometry(island), [island]);
+  const riverRibbons = useMemo(
+    () =>
+      riversData.map((r) => ({
+        data: r,
+        geo: buildRiverRibbonGeometry(r),
+      })),
+    [riversData],
+  );
+
+  // Dispose custom procedural BufferGeometries cleanly on unmount or island change
+  useEffect(() => {
+    return () => {
+      terrainGeo.dispose();
+    };
+  }, [terrainGeo]);
+
+  useEffect(() => {
+    return () => {
+      coastFoamGeo.dispose();
+    };
+  }, [coastFoamGeo]);
+
+  useEffect(() => {
+    return () => {
+      for (const r of riverRibbons) {
+        r.geo.dispose();
+      }
+    };
+  }, [riverRibbons]);
 
   const propsData = useMemo(() => generateIslandPropPlacements(island), [island]);
 
-  // Populate InstancedMesh transforms & seasonal color tints for trees, rocks, and split-season seam markers
+  // Populate InstancedMesh transforms & seasonal color tints for trees, rocks, cliff outcrops, and seam markers
   useLayoutEffect(() => {
     const dummy = new THREE.Object3D();
     const tmpCol = new THREE.Color();
@@ -195,6 +446,22 @@ export const IslandChunk = React.memo(function IslandChunk({
       rockInstRef.current.computeBoundingSphere();
     }
 
+    if (cliffInstRef.current && propsData.cliffOutcrops.length > 0) {
+      propsData.cliffOutcrops.forEach((cOut, idx) => {
+        dummy.position.set(cOut.x, cOut.y + 0.35 * cOut.scale, cOut.z);
+        dummy.rotation.set(cOut.tint * 1.1, cOut.rotY, -cOut.tint * 0.9);
+        dummy.scale.set(cOut.scale * 1.62, cOut.scale * 0.88, cOut.scale * 1.32);
+        dummy.updateMatrix();
+        cliffInstRef.current!.setMatrixAt(idx, dummy.matrix);
+        const pal = hasSeason ? getSeasonPalette(cOut.season, island.biome) : null;
+        tmpCol.set(pal ? pal.rock : island.palette.rock).offsetHSL(0, 0, cOut.tint * 0.35 - 0.06);
+        cliffInstRef.current!.setColorAt(idx, tmpCol);
+      });
+      cliffInstRef.current.instanceMatrix.needsUpdate = true;
+      if (cliffInstRef.current.instanceColor) cliffInstRef.current.instanceColor.needsUpdate = true;
+      cliffInstRef.current.computeBoundingSphere();
+    }
+
     if (seamInstRef.current && propsData.seamMarkers.length > 0) {
       propsData.seamMarkers.forEach((m, idx) => {
         dummy.position.set(m.x, m.y + 1.05 * m.scale, m.z);
@@ -216,16 +483,83 @@ export const IslandChunk = React.memo(function IslandChunk({
 
   return (
     <group position={[island.travelPosition.x, 0, island.travelPosition.z]}>
-      {/* Procedural Low-Poly Terrain */}
+      {/* Procedural Low-Poly Geological Terrain (Mountains, Plateaus, Valleys, Cliffs, Riverbeds) */}
       <mesh geometry={terrainGeo} receiveShadow castShadow>
         <meshStandardMaterial vertexColors flatShading roughness={0.88} metalness={0.02} />
       </mesh>
 
-      {/* Shallow turquoise coastal foam ring */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.08, 0]}>
-        <ringGeometry args={[island.radius * 0.9, island.radius * 1.07, 48]} />
-        <meshBasicMaterial color="#7ce3d6" transparent opacity={0.32} depthWrite={false} />
+      {/* Organic Coastline Surf Foam Ribbon */}
+      <mesh geometry={coastFoamGeo}>
+        <meshBasicMaterial color="#7ce3d6" transparent opacity={0.34} depthWrite={false} side={THREE.DoubleSide} />
       </mesh>
+
+      {/* Interior Coral Atoll Turquoise Lagoon Surface (e.g., Coralhaven Atoll) */}
+      {geology.lagoon && (
+        <mesh
+          position={[geology.lagoon.x, 0.14, geology.lagoon.z]}
+          rotation={[-Math.PI / 2, 0, geology.lagoon.rotation]}
+          scale={[geology.lagoon.rx * 1.04, geology.lagoon.rz * 1.04, 1]}
+        >
+          <circleGeometry args={[1, 28]} />
+          <meshStandardMaterial
+            color="#36cfc7"
+            roughness={0.18}
+            metalness={0.14}
+            transparent
+            opacity={0.86}
+            polygonOffset
+            polygonOffsetFactor={-1}
+          />
+        </mesh>
+      )}
+
+      {/* 3D Winding Rivers, Waterfall Cascades, Highland Spring Tarns & Scenic Footbridges */}
+      {riverRibbons.map(({ data, geo }) => (
+        <group key={data.id}>
+          <mesh geometry={geo} receiveShadow>
+            <meshStandardMaterial
+              vertexColors
+              flatShading
+              roughness={data.isLava ? 0.35 : 0.18}
+              metalness={data.isLava ? 0.08 : 0.16}
+              emissive={data.isLava ? '#ff4a12' : '#125a70'}
+              emissiveIntensity={data.isLava ? 0.85 : 0.12}
+              transparent={!data.isLava}
+              opacity={data.isLava ? 1 : 0.88}
+              polygonOffset
+              polygonOffsetFactor={-1}
+              polygonOffsetUnits={-1}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+          {/* Highland Spring Tarn / Caldera Magma Pool */}
+          {data.springPool && (
+            <mesh
+              position={[data.springPool.x, data.springPool.y, data.springPool.z]}
+              rotation={[-Math.PI / 2, 0, 0]}
+            >
+              <circleGeometry args={[data.springPool.radius, 18]} />
+              <meshStandardMaterial
+                color={data.isLava ? '#ff7426' : '#32c7d4'}
+                emissive={data.isLava ? '#ff4508' : '#166b7d'}
+                emissiveIntensity={data.isLava ? 0.95 : 0.16}
+                roughness={0.2}
+                metalness={0.12}
+                transparent={!data.isLava}
+                opacity={data.isLava ? 1 : 0.9}
+                polygonOffset
+                polygonOffsetFactor={-1}
+              />
+            </mesh>
+          )}
+          {/* Composite Footbridge Crossing */}
+          {data.bridge && (
+            <group position={[data.bridge.x, data.bridge.y, data.bridge.z]} rotation={[0, data.bridge.rotY, 0]}>
+              <RiverFootbridgeMesh span={data.bridge.span} isLava={data.isLava} woodBump={woodBump} />
+            </group>
+          )}
+        </group>
+      ))}
 
       {/* Timber Dock Pier (compact landing skiff jetty on tiny intermediate islets) */}
       <group
@@ -284,7 +618,7 @@ export const IslandChunk = React.memo(function IslandChunk({
         <meshStandardMaterial flatShading roughness={0.78} />
       </instancedMesh>
 
-      {/* Instanced Coastal & Ridge Rocks */}
+      {/* Instanced Coastal, Riverbank & Ridge Boulders */}
       <instancedMesh
         ref={rockInstRef}
         args={[undefined, undefined, propsData.rocks.length]}
@@ -294,6 +628,19 @@ export const IslandChunk = React.memo(function IslandChunk({
         <dodecahedronGeometry args={[0.92, 0]} />
         <meshStandardMaterial flatShading roughness={0.88} />
       </instancedMesh>
+
+      {/* Instanced Geological Cliff Outcrops & Craggy Mountain Buttresses */}
+      {propsData.cliffOutcrops.length > 0 && (
+        <instancedMesh
+          ref={cliffInstRef}
+          args={[undefined, undefined, propsData.cliffOutcrops.length]}
+          castShadow
+          receiveShadow
+        >
+          <dodecahedronGeometry args={[1.38, 0]} />
+          <meshStandardMaterial flatShading roughness={0.92} metalness={0.04} />
+        </instancedMesh>
+      )}
 
       {/* Split-Season Micro-Climate Divide Spires (Frost Crystals / Amber Totems / Magma Shards) */}
       {propsData.seamMarkers.length > 0 && (
@@ -401,7 +748,7 @@ export const IslandChunk = React.memo(function IslandChunk({
         <group
           position={[
             island.buildZoneOffset.x,
-            groundY(island.buildZoneOffset.x, island.buildZoneOffset.z) + 0.06,
+            groundY(island.buildZoneOffset.x, island.buildZoneOffset.z) + 0.08,
             island.buildZoneOffset.z,
           ]}
         >

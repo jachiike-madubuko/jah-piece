@@ -29,10 +29,15 @@ import {
   useGameStore,
 } from '../game/store';
 import { simWorld } from '../game/simState';
-import { computeDodgeProfile } from '../game/openWorldCombat';
+import { computeDodgeProfile, getClassKitForFighter } from '../game/openWorldCombat';
+import { ClassStyleIdentityRow } from './ClassStyleWidgets';
 import { evaluateRouteGate, validateStoryReferences } from '../game/storyEngine';
 import { SAGA2_BIOMES, createSaga2PreviewIsland } from '../game/variations';
-import { TINY_INTERMEDIATE_ISLETS } from '../game/worldMath';
+import {
+  TINY_INTERMEDIATE_ISLETS,
+  getIslandCoastRadiusAtAngle,
+  getIslandGeologyProfile,
+} from '../game/worldMath';
 import {
   OCEAN_CURRENT_LANES,
   computeCrewNavalAssists,
@@ -392,7 +397,7 @@ export function ManagementDrawers() {
                               <span className="text-[11px] font-sans text-[#d4a24c]">“{member.epithet}”</span>
                             </div>
                             <div className="text-[11px] text-[#9ec7d8] uppercase tracking-wider">
-                              {member.role} · Lv.{member.level} · Loyalty {member.loyalty}% · XP {member.xp}
+                              Lv.{member.level} · Loyalty {member.loyalty}% · XP {member.xp}
                             </div>
                           </div>
                           <span
@@ -405,6 +410,21 @@ export function ManagementDrawers() {
                             {member.recruited ? 'Recruited' : home?.name ?? 'At Sea'}
                           </span>
                         </div>
+
+                        {(() => {
+                          const kit = getClassKitForFighter(member, db.classKits);
+                          return (
+                            <div className="mt-1.5 space-y-1">
+                              <ClassStyleIdentityRow role={member.role} kit={kit} compact />
+                              <div className="text-[10.5px] text-[#b4c8d8]">
+                                <span className="text-[#f4c96b] font-semibold">{kit.resource.label}</span>
+                                {' · '}
+                                {kit.tagline}
+                              </div>
+                            </div>
+                          );
+                        })()}
+
                         <p className="text-[11px] text-[#c7d6e3] mt-1.5">{member.bio}</p>
 
                         {/* One Piece / RPG Stat Block */}
@@ -764,7 +784,7 @@ export function ManagementDrawers() {
               <div className="lg:col-span-2 nautical-card rounded-lg p-3 flex flex-col items-center self-start">
                 <svg
                   data-testid="world-map-svg"
-                  viewBox="-425 -615 1035 760"
+                  viewBox="-600 -845 1470 1050"
                   className="w-full max-w-[380px] h-auto rounded bg-[#0c2135] border border-[#d4a24c]/35"
                 >
                   <defs>
@@ -781,11 +801,11 @@ export function ManagementDrawers() {
                     </marker>
                   </defs>
                   {/* Chart latitude/longitude grid */}
-                  {[-320, -160, 0, 160, 320, 480].map((x) => (
-                    <line key={`vx-${x}`} x1={x} y1="-615" x2={x} y2="145" stroke="rgba(212,162,76,0.12)" strokeWidth="2" />
+                  {[-480, -240, 0, 240, 480, 720].map((x) => (
+                    <line key={`vx-${x}`} x1={x} y1="-845" x2={x} y2="205" stroke="rgba(212,162,76,0.12)" strokeWidth="2.5" />
                   ))}
-                  {[-540, -400, -260, -120, 20].map((y) => (
-                    <line key={`hy-${y}`} x1="-425" y1={y} x2="610" y2={y} stroke="rgba(212,162,76,0.12)" strokeWidth="2" />
+                  {[-720, -520, -320, -120, 80].map((y) => (
+                    <line key={`hy-${y}`} x1="-600" y1={y} x2="870" y2={y} stroke="rgba(212,162,76,0.12)" strokeWidth="2.5" />
                   ))}
 
                   {/* Navigator Chart Upgrade: Sea Current Jetstreams & Wind Vane */}
@@ -797,17 +817,17 @@ export function ManagementDrawers() {
                             points={lane.points.map((p) => `${p.x},${p.z}`).join(' ')}
                             fill="none"
                             stroke="#38e8ff"
-                            strokeWidth="7"
+                            strokeWidth="8.5"
                             strokeOpacity="0.62"
-                            strokeDasharray="16 10"
+                            strokeDasharray="20 12"
                             markerEnd="url(#sea-current-arrow)"
                           />
                           <text
                             x={lane.points[1]?.x ?? lane.points[0].x}
-                            y={(lane.points[1]?.z ?? lane.points[0].z) - 14}
+                            y={(lane.points[1]?.z ?? lane.points[0].z) - 18}
                             textAnchor="middle"
                             fill="#7ef4ff"
-                            fontSize="16"
+                            fontSize="21"
                             fontWeight="700"
                           >
                             +{lane.speedBonusKnots}kn
@@ -815,31 +835,31 @@ export function ManagementDrawers() {
                         </g>
                       ))}
                       {/* Live Trade Wind Compass Box */}
-                      <g transform="translate(418, 22)">
+                      <g transform="translate(615, 48)">
                         <rect
                           x="-24"
-                          y="-26"
-                          width="174"
-                          height="92"
-                          rx="12"
+                          y="-28"
+                          width="235"
+                          height="118"
+                          rx="14"
                           fill="#091a2a"
                           fillOpacity="0.9"
                           stroke="#38e8ff"
-                          strokeWidth="2.5"
+                          strokeWidth="3"
                         />
-                        <text x="63" y="-2" textAnchor="middle" fill="#7ef4ff" fontSize="16" fontWeight="700">
+                        <text x="94" y="2" textAnchor="middle" fill="#7ef4ff" fontSize="22" fontWeight="700">
                           WIND {mapWind.windCardinal}
                         </text>
-                        <text x="63" y="24" textAnchor="middle" fill="#f5ebd6" fontSize="19" fontWeight="700">
+                        <text x="94" y="36" textAnchor="middle" fill="#f5ebd6" fontSize="25" fontWeight="700">
                           {mapWind.windSpeedKnots} kn
                         </text>
                         <line
-                          x1={63 - Math.sin(mapWind.windDirRad) * 20}
-                          y1={44 - Math.cos(mapWind.windDirRad) * 12}
-                          x2={63 + Math.sin(mapWind.windDirRad) * 20}
-                          y2={44 + Math.cos(mapWind.windDirRad) * 12}
+                          x1={94 - Math.sin(mapWind.windDirRad) * 26}
+                          y1={64 - Math.cos(mapWind.windDirRad) * 15}
+                          x2={94 + Math.sin(mapWind.windDirRad) * 26}
+                          y2={64 + Math.cos(mapWind.windDirRad) * 15}
                           stroke="#38e8ff"
-                          strokeWidth="3.5"
+                          strokeWidth="4.5"
                           markerEnd="url(#sea-current-arrow)"
                         />
                       </g>
@@ -861,8 +881,8 @@ export function ManagementDrawers() {
                         y2={toIsl.travelPosition.z}
                         stroke={open ? '#4fd1c5' : '#d4a24c'}
                         strokeOpacity={open ? 0.6 : 0.35}
-                        strokeWidth={open ? 4.5 : 3.2}
-                        strokeDasharray={open ? undefined : '10 10'}
+                        strokeWidth={open ? 5.5 : 4}
+                        strokeDasharray={open ? undefined : '14 14'}
                       />
                     );
                   })}
@@ -874,18 +894,18 @@ export function ManagementDrawers() {
                         <circle
                           cx={islet.travelPosition.x}
                           cy={islet.travelPosition.z}
-                          r={Math.max(10, Math.round(islet.radius * 0.58))}
+                          r={Math.max(14, Math.round(islet.radius * 0.72))}
                           fill="#d8c38d"
                           fillOpacity="0.82"
                           stroke="#0b1724"
-                          strokeWidth="2.5"
+                          strokeWidth="3"
                         />
                         <text
                           x={islet.travelPosition.x}
-                          y={islet.travelPosition.z + 27}
+                          y={islet.travelPosition.z + 36}
                           textAnchor="middle"
                           fill="#cbdbe6"
-                          fontSize="15"
+                          fontSize="20"
                           fontWeight="600"
                         >
                           {islet.name}
@@ -894,12 +914,13 @@ export function ManagementDrawers() {
                     ))}
                   </g>
 
-                  {/* Base 5 Enlarged Islands + 6th Saga II Frontier Preview Island */}
+                  {/* Base 5 Enlarged Geological Islands + 6th Saga II Frontier Preview Island */}
                   {[...db.islands, createSaga2PreviewIsland(saga2Biome)].map((isl) => {
                     const isPreview = isl.id === 'stormspire-reach';
                     const unlocked = isPreview || unlockedIslands.includes(isl.id);
-                    const chartR = Math.round(isl.radius * 0.44);
+                    const chartScale = 0.64;
                     const chartLabel = isPreview ? isl.name.replace(/\s*\([^)]*\)/, '') : isl.name;
+                    const geo = getIslandGeologyProfile(isl);
                     const col = isPreview
                       ? SAGA2_BIOMES[saga2Biome].palette.accent
                       : isl.factionControl === 'pirate-held'
@@ -911,24 +932,89 @@ export function ManagementDrawers() {
                             : isl.factionControl === 'contested'
                               ? '#e38c2b'
                               : '#d4a24c';
+
+                    // Sample irregular multi-lobed coastline & inner highland contour polygon
+                    const coastPts: string[] = [];
+                    const contourPts: string[] = [];
+                    const steps = 20;
+                    for (let i = 0; i < steps; i++) {
+                      const a = (i / steps) * Math.PI * 2;
+                      const cr = getIslandCoastRadiusAtAngle(isl, a) * chartScale;
+                      coastPts.push(
+                        `${(isl.travelPosition.x + Math.cos(a) * cr).toFixed(1)},${(isl.travelPosition.z + Math.sin(a) * cr).toFixed(1)}`,
+                      );
+                      contourPts.push(
+                        `${(isl.travelPosition.x + Math.cos(a) * cr * 0.58).toFixed(1)},${(isl.travelPosition.z + Math.sin(a) * cr * 0.58).toFixed(1)}`,
+                      );
+                    }
+                    const labelOffsetY = Math.round(isl.radius * chartScale) + 32;
+
                     return (
                       <g key={isl.id}>
-                        <circle
-                          cx={isl.travelPosition.x}
-                          cy={isl.travelPosition.z}
-                          r={chartR}
+                        <polygon
+                          points={coastPts.join(' ')}
                           fill={col}
-                          fillOpacity={unlocked ? 0.92 : 0.48}
+                          fillOpacity={unlocked ? 0.9 : 0.48}
                           stroke={isl.id === currentIslandId ? '#ffffff' : isPreview ? '#4fd1c5' : '#0b1724'}
-                          strokeWidth={isl.id === currentIslandId ? 5.5 : 3}
-                          strokeDasharray={isPreview ? '8 5' : undefined}
+                          strokeWidth={isl.id === currentIslandId ? 6.5 : 3.5}
+                          strokeDasharray={isPreview ? '10 6' : undefined}
                         />
+                        {/* Topographic elevation contour ring */}
+                        <polygon
+                          points={contourPts.join(' ')}
+                          fill="none"
+                          stroke="rgba(12,26,39,0.38)"
+                          strokeWidth="2.5"
+                        />
+                        {/* Interior Atoll Lagoon */}
+                        {geo.lagoon && (
+                          <ellipse
+                            cx={isl.travelPosition.x + geo.lagoon.x * chartScale}
+                            cy={isl.travelPosition.z + geo.lagoon.z * chartScale}
+                            rx={geo.lagoon.rx * chartScale}
+                            ry={geo.lagoon.rz * chartScale}
+                            fill="#2bc7c9"
+                            fillOpacity="0.85"
+                          />
+                        )}
+                        {/* Island Rivers & Magma Streams */}
+                        {geo.rivers.map((rv) => (
+                          <polyline
+                            key={rv.id}
+                            points={rv.points
+                              .map(
+                                (p) =>
+                                  `${(isl.travelPosition.x + p.x * chartScale).toFixed(1)},${(isl.travelPosition.z + p.z * chartScale).toFixed(1)}`,
+                              )
+                              .join(' ')}
+                            fill="none"
+                            stroke={rv.isLava ? '#ff6f28' : '#7ef4ff'}
+                            strokeWidth="4.2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        ))}
+                        {/* Mountain Peak Triangles */}
+                        {geo.mountains.slice(0, 2).map((m) => {
+                          const mx = isl.travelPosition.x + m.x * chartScale;
+                          const mz = isl.travelPosition.z + m.z * chartScale;
+                          return (
+                            <polygon
+                              key={m.name}
+                              points={`${mx},${mz - 9} ${mx + 8},${mz + 6} ${mx - 8},${mz + 6}`}
+                              fill="#f5ebd6"
+                              fillOpacity="0.85"
+                              stroke="#0b1724"
+                              strokeWidth="1.8"
+                            />
+                          );
+                        })}
                         <text
                           x={isl.travelPosition.x}
-                          y={isl.travelPosition.z + chartR + 24}
+                          y={isl.travelPosition.z + labelOffsetY}
                           textAnchor="middle"
                           fill="#f5ebd6"
-                          fontSize="20"
+                          fontSize="26"
                           fontWeight="700"
                         >
                           {chartLabel}

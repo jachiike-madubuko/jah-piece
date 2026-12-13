@@ -77,7 +77,7 @@ export function TitleOverlay() {
             letterSpacing="2"
             fontFamily="Cinzel, Georgia, serif"
           >
-            AZURE HORIZON
+            JAH PIECE : GPT
           </text>
 
           {/* Subtitle Rule & Tagline */}
@@ -91,7 +91,7 @@ export function TitleOverlay() {
             letterSpacing="3.6"
             fontFamily="Cinzel, Georgia, serif"
           >
-            GRAND SEA CHRONICLES
+            GANGSTA PIRATE TALES
           </text>
           <text
             x="98"

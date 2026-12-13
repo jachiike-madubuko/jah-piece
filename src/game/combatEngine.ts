@@ -1,19 +1,76 @@
+import classKitsJson from '../data/classKits.json';
 import {
+  ClassKitData,
+  ClassResourceRuntime,
   CrewMemberData,
   EncounterData,
   EnemyAIArchetype,
   EnemyData,
+  FightingStyleId,
   ItemData,
   PowerData,
   StatusEffectId,
   WeaponData,
+  resolveFightingStyle,
 } from '../data/schema';
+
+const DEFAULT_CLASS_KITS = classKitsJson as ClassKitData[];
+
+export const TURN_BASED_STATUS_TURNS: Record<StatusEffectId, number> = {
+  burning: 2,
+  stunned: 1,
+  bolstered: 2,
+  guarded: 2,
+  bleeding: 2,
+  primed: 2,
+  marked: 2,
+  resonating: 2,
+  braced: 2,
+};
+
+function findKitForStyle(styleId: FightingStyleId, kitsDb?: ClassKitData[]): ClassKitData {
+  const list = kitsDb && kitsDb.length > 0 ? kitsDb : DEFAULT_CLASS_KITS;
+  return list.find((k) => k.id === styleId) ?? list[0];
+}
+
+function makeInitialResource(kit: ClassKitData): ClassResourceRuntime {
+  return {
+    id: kit.resource.id,
+    label: kit.resource.label,
+    kind: kit.resource.kind,
+    value: Math.max(0, Math.min(kit.resource.max, kit.resource.start)),
+    max: kit.resource.max,
+    color: kit.resource.color,
+    lastBeatTime: 0,
+    decaying: false,
+  };
+}
+
+function adjustResource(res: ClassResourceRuntime | undefined, delta: number): ClassResourceRuntime | undefined {
+  if (!res) return undefined;
+  return {
+    ...res,
+    value: Math.max(0, Math.min(res.max, Math.round((res.value + delta) * 100) / 100)),
+  };
+}
 
 export interface CombatCoverPoint {
   x: number;
   y: number;
   z: number;
   radius: number;
+  label: string;
+}
+
+export interface CombatZone {
+  id: string;
+  kind: 'storm' | 'barricade';
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  turnsLeft: number;
+  ownerId: string;
   label: string;
 }
 
@@ -24,6 +81,12 @@ export interface Combatant {
   team: 'party' | 'enemy';
   archetype?: EnemyAIArchetype;
   role?: string;
+  fightingStyle?: FightingStyleId;
+  classKitId?: FightingStyleId;
+  classResource?: ClassResourceRuntime;
+  powerCooldowns?: Record<string, number>;
+  riposteArmed?: boolean;
+  markedTargetId?: string | null;
   hp: number;
   maxHp: number;
   stamina: number;
@@ -130,6 +193,10 @@ export interface CombatState {
   aoeHoverPoint?: { x: number; z: number } | null;
   moveMode: boolean;
   diceFeed: DiceRollEntry[];
+  detonatedThisRound?: Record<string, boolean>;
+  activeZones?: CombatZone[];
+  tauntActorId?: string | null;
+  tauntTurnsLeft?: number;
   outcome: 'ongoing' | 'victory' | 'defeat';
   victorySummary?: {
     xpGained: number;
@@ -265,6 +332,7 @@ export function createCombatState(params: {
   party: CrewMemberData[];
   enemiesDb: EnemyData[];
   weaponsDb: WeaponData[];
+  classKitsDb?: ClassKitData[];
   arenaCenter: { x: number; y: number; z: number };
   coverPoints: CombatCoverPoint[];
   getGroundHeight: (x: number, z: number) => number;
@@ -338,12 +406,22 @@ export function createCombatState(params: {
     const initMod = statToModifier(member.stats.speed) + partyInitBonus;
     const initTotal = initRoll + initMod;
 
+    const styleId = resolveFightingStyle(member);
+    const kit = findKitForStyle(styleId, params.classKitsDb);
+    const kitSkills = [kit.basicPowerId, ...kit.signaturePowerIds, kit.burstPowerId];
+
     const c: Combatant = {
       id: `party-${member.id}`,
       sourceId: member.id,
       name: member.name,
       team: 'party',
       role: member.role,
+      fightingStyle: styleId,
+      classKitId: kit.id,
+      classResource: makeInitialResource(kit),
+      powerCooldowns: {},
+      riposteArmed: false,
+      markedTargetId: null,
       hp: Math.max(1, member.stats.hp),
       maxHp: member.stats.maxHp,
       stamina: member.stats.stamina,
@@ -363,7 +441,7 @@ export function createCombatState(params: {
       weaponId: member.weaponId,
       attackDice: weapon?.damageDice ?? '1d8+2',
       attackRange: weapon?.range ?? 3.2,
-      skills: [...member.skills],
+      skills: kitSkills,
       statuses: [],
       coatColor: member.appearance.coatColor,
       accentColor: member.appearance.accentColor,
@@ -503,6 +581,10 @@ export function createCombatState(params: {
     selectedPowerId: null,
     moveMode: false,
     diceFeed: feed.slice(-14),
+    detonatedThisRound: {},
+    activeZones: [],
+    tauntActorId: null,
+    tauntTurnsLeft: 0,
     outcome: 'ongoing',
   };
 }
@@ -638,7 +720,12 @@ export function executeCombatAction(params: {
   const rng = params.rng ?? Math.random;
   if (state.outcome !== 'ongoing') return state;
 
-  const combatants = state.combatants.map((c) => ({ ...c, statuses: [...c.statuses] }));
+  const combatants = state.combatants.map((c) => ({
+    ...c,
+    statuses: [...c.statuses],
+    powerCooldowns: { ...(c.powerCooldowns ?? {}) },
+    classResource: c.classResource ? { ...c.classResource } : undefined,
+  }));
   const actor = combatants[state.turnIndex];
   const target = combatants.find((c) => c.id === targetId);
   if (!actor || actor.hp <= 0 || !target) return state;
@@ -647,27 +734,197 @@ export function executeCombatAction(params: {
   if (isBonus && !actor.bonusAvailable) return state;
   if (!isBonus && !actor.actionAvailable) return state;
 
+  const feed = [...state.diceFeed];
+
+  // Enforce per-power turn-based cooldowns
+  if (power) {
+    const cdLeft = actor.powerCooldowns?.[power.id] ?? 0;
+    if (cdLeft > 0) {
+      feed.push({
+        id: `roll-${rollSeq++}`,
+        timestamp: Date.now(),
+        actorName: actor.name,
+        label: power.name,
+        total: cdLeft,
+        detail: `${power.name} is on cooldown (${cdLeft} turn${cdLeft === 1 ? '' : 's'} left).`,
+      });
+      return { ...state, diceFeed: feed.slice(-16) };
+    }
+  }
+
+  // Enforce class resource cost
+  const resCost = power?.turnBased?.resourceCost ?? 0;
+  if (power && resCost > 0 && actor.classResource && actor.classResource.value < resCost) {
+    feed.push({
+      id: `roll-${rollSeq++}`,
+      timestamp: Date.now(),
+      actorName: actor.name,
+      label: power.name,
+      total: Math.floor(actor.classResource.value),
+      detail: `Needs ${resCost} ${actor.classResource.label} (have ${Math.floor(actor.classResource.value)}).`,
+    });
+    return { ...state, diceFeed: feed.slice(-16) };
+  }
+
   const staminaCost = power ? power.staminaCost : weapon?.staminaCost ?? 0;
   if (actor.stamina < staminaCost) return state;
 
-  const feed = [...state.diceFeed];
+  let nextCoverPoints = [...state.coverPoints];
+  let nextZones = [...(state.activeZones ?? [])];
+  const nextDetonated = { ...(state.detonatedThisRound ?? {}) };
+  let nextTauntActorId = state.tauntActorId ?? null;
+  let nextTauntTurnsLeft = state.tauntTurnsLeft ?? 0;
 
-  // Self-buff or heal power
-  if (power && (power.healAmount || power.damageDice === '0d0')) {
+  const spendPowerCosts = () => {
     actor.stamina = Math.max(0, actor.stamina - staminaCost);
     if (isBonus) actor.bonusAvailable = false;
     else actor.actionAvailable = false;
-
-    const recipient = target.team === actor.team ? target : actor;
-    const details: string[] = [];
-    if (power.healAmount) {
-      recipient.hp = Math.min(recipient.maxHp, recipient.hp + power.healAmount);
-      details.push(`Healed +${power.healAmount} HP`);
+    if (power) {
+      if (resCost > 0 && actor.classResource) {
+        actor.classResource = adjustResource(actor.classResource, -resCost);
+      }
+      const cd = power.turnBased?.cooldownTurns ?? 0;
+      if (cd > 0) {
+        actor.powerCooldowns = { ...(actor.powerCooldowns ?? {}), [power.id]: cd };
+      }
     }
-    if (power.statusEffect) {
-      recipient.statuses = recipient.statuses.filter((s) => s.id !== power.statusEffect);
-      recipient.statuses.push({ id: power.statusEffect, turnsLeft: 2 });
-      details.push(`Applied ${power.statusEffect.toUpperCase()}`);
+  };
+
+  // Self-buff, utility, heal, barricade deployable, or unique mark power
+  if (
+    power &&
+    (power.damageDice === '0d0' ||
+      power.id === 'pwr-drydock-barricade' ||
+      power.id === 'pwr-hunters-mark')
+  ) {
+    spendPowerCosts();
+    const resGain = power.turnBased?.resourceGain ?? 0;
+    if (resGain > 0 && actor.classResource) {
+      actor.classResource = adjustResource(actor.classResource, resGain);
+    }
+
+    const details: string[] = [];
+
+    if (power.id === 'pwr-hunters-mark') {
+      // Unique concentration: clear previous mark from this actor before marking new target
+      if (actor.markedTargetId) {
+        const prev = combatants.find((c) => c.id === actor.markedTargetId);
+        if (prev) {
+          prev.statuses = prev.statuses.filter((s) => s.id !== 'marked');
+        }
+      }
+      const markTarget =
+        target.team !== actor.team && target.hp > 0
+          ? target
+          : combatants.find((c) => c.team !== actor.team && c.hp > 0) ?? target;
+      markTarget.statuses = markTarget.statuses.filter((s) => s.id !== 'marked');
+      markTarget.statuses.push({ id: 'marked', turnsLeft: TURN_BASED_STATUS_TURNS.marked });
+      actor.markedTargetId = markTarget.id;
+      details.push(`Marked ${markTarget.name} (+2 ally hit, unique concentration)`);
+    } else if (power.id === 'pwr-riposte-stance') {
+      actor.riposteArmed = true;
+      actor.statuses = actor.statuses.filter((s) => s.id !== 'braced');
+      actor.statuses.push({ id: 'braced', turnsLeft: TURN_BASED_STATUS_TURNS.braced });
+      details.push('Riposte Armed (negates next incoming hit & counters) · BRACED');
+    } else if (power.id === 'pwr-foresight-step') {
+      actor.movementLeft += 4;
+      actor.statuses = actor.statuses.filter((s) => s.id !== 'bolstered');
+      actor.statuses.push({ id: 'bolstered', turnsLeft: TURN_BASED_STATUS_TURNS.bolstered });
+      details.push('+4m tactical movement · BOLSTERED');
+    } else if (power.id === 'pwr-brace-plate') {
+      actor.statuses = actor.statuses.filter((s) => s.id !== 'guarded' && s.id !== 'braced');
+      actor.statuses.push({ id: 'guarded', turnsLeft: TURN_BASED_STATUS_TURNS.guarded });
+      actor.statuses.push({ id: 'braced', turnsLeft: TURN_BASED_STATUS_TURNS.braced });
+      details.push('GUARDED (+3 AC) · BRACED (-30% dmg)');
+    } else if (power.id === 'pwr-drydock-barricade') {
+      const coverPt: CombatCoverPoint = {
+        x: actor.position.x,
+        y: actor.position.y,
+        z: actor.position.z,
+        radius: 2.2,
+        label: 'Drydock Barricade',
+      };
+      nextCoverPoints = [...nextCoverPoints, coverPt];
+      nextZones = [
+        ...nextZones,
+        {
+          id: `zone-barricade-${Date.now()}`,
+          kind: 'barricade',
+          x: coverPt.x,
+          y: coverPt.y,
+          z: coverPt.z,
+          radius: 2.2,
+          turnsLeft: 3,
+          ownerId: actor.id,
+          label: 'Drydock Barricade',
+        },
+      ];
+      for (const c of combatants) {
+        c.inCover = isPositionInCover(c.position, nextCoverPoints);
+        if (c.team === actor.team && c.hp > 0 && Math.hypot(c.position.x - coverPt.x, c.position.z - coverPt.z) <= 3.2) {
+          c.statuses = c.statuses.filter((s) => s.id !== 'braced' && s.id !== 'guarded');
+          c.statuses.push({ id: 'braced', turnsLeft: TURN_BASED_STATUS_TURNS.braced });
+          c.statuses.push({ id: 'guarded', turnsLeft: TURN_BASED_STATUS_TURNS.guarded });
+        }
+      }
+      details.push('Deployed Drydock Barricade cover (+3 AC, BRACED allies)');
+    } else if (power.id === 'pwr-field-surgery') {
+      const livingParty = combatants.filter((c) => c.team === actor.team && c.hp > 0);
+      const pool = power.healAmount ?? 36;
+      const perAlly = Math.max(8, Math.round(pool / Math.max(1, livingParty.length)));
+      for (const ally of livingParty) {
+        ally.hp = Math.min(ally.maxHp, ally.hp + perAlly);
+        ally.statuses = ally.statuses.filter(
+          (s) => s.id !== 'burning' && s.id !== 'bleeding' && s.id !== 'stunned',
+        );
+        ally.statuses = ally.statuses.filter((s) => s.id !== 'bolstered');
+        ally.statuses.push({ id: 'bolstered', turnsLeft: TURN_BASED_STATUS_TURNS.bolstered });
+      }
+      details.push(`Party healed (+${perAlly} HP each, pool ${pool}), cleansed Burning/Bleeding/Stunned · BOLSTERED`);
+    } else if (power.id === 'pwr-horizon-shanty') {
+      const livingParty = combatants.filter((c) => c.team === actor.team && c.hp > 0);
+      for (const ally of livingParty) {
+        if (power.healAmount) {
+          ally.hp = Math.min(ally.maxHp, ally.hp + power.healAmount);
+        }
+        ally.statuses = ally.statuses.filter((s) => s.id !== 'guarded' && s.id !== 'bolstered');
+        ally.statuses.push({ id: 'guarded', turnsLeft: TURN_BASED_STATUS_TURNS.guarded });
+        ally.statuses.push({ id: 'bolstered', turnsLeft: TURN_BASED_STATUS_TURNS.bolstered });
+      }
+      details.push(`Party fortified: +${power.healAmount ?? 10} HP · GUARDED + BOLSTERED`);
+    } else if (power.id === 'pwr-order-iron-horizon') {
+      const livingParty = combatants.filter((c) => c.team === actor.team && c.hp > 0);
+      for (const ally of livingParty) {
+        if (power.healAmount) {
+          ally.hp = Math.min(ally.maxHp, ally.hp + power.healAmount);
+        }
+        ally.statuses = ally.statuses.filter((s) => s.id !== 'bolstered');
+        ally.statuses.push({ id: 'bolstered', turnsLeft: TURN_BASED_STATUS_TURNS.bolstered });
+      }
+      details.push(`Formation Hold: +${power.healAmount ?? 6} HP & BOLSTERED (+3 hit)`);
+    } else {
+      // Standard heal / triage / tonic / buff
+      const livingAllies = combatants.filter((c) => c.team === actor.team && c.hp > 0);
+      const lowestAlly = [...livingAllies].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0] ?? actor;
+      const recipient = target.team === actor.team && target.hp > 0 ? target : lowestAlly;
+      if (power.healAmount) {
+        recipient.hp = Math.min(recipient.maxHp, recipient.hp + power.healAmount);
+        details.push(`${recipient.name} +${power.healAmount} HP`);
+      }
+      if (power.id === 'pwr-triage-dart' || power.turnBased?.cleanseStatuses?.length) {
+        const toCleanse = power.turnBased?.cleanseStatuses ?? ['burning', 'bleeding'];
+        const hadDebuff = recipient.statuses.some((s) => toCleanse.includes(s.id));
+        recipient.statuses = recipient.statuses.filter((s) => !toCleanse.includes(s.id));
+        details.push(hadDebuff ? `Cleansed ${toCleanse.join('/')}` : 'Cleanse ready');
+      }
+      if (power.statusEffect) {
+        recipient.statuses = recipient.statuses.filter((s) => s.id !== power.statusEffect);
+        recipient.statuses.push({
+          id: power.statusEffect,
+          turnsLeft: TURN_BASED_STATUS_TURNS[power.statusEffect] ?? 2,
+        });
+        details.push(`Applied ${power.statusEffect.toUpperCase()}`);
+      }
     }
 
     feed.push({
@@ -676,10 +933,23 @@ export function executeCombatAction(params: {
       actorName: actor.name,
       label: power.name,
       total: power.healAmount ?? 0,
-      detail: `${recipient.name}: ${details.join(' · ')}`,
+      detail: details.length > 0 ? details.join(' · ') : `${actor.name} used ${power.name}.`,
     });
 
-    return evaluateOutcome({ ...state, combatants, diceFeed: feed.slice(-16), selectedPowerId: null }, encounter);
+    return evaluateOutcome(
+      {
+        ...state,
+        combatants,
+        coverPoints: nextCoverPoints,
+        activeZones: nextZones,
+        detonatedThisRound: nextDetonated,
+        diceFeed: feed.slice(-16),
+        selectedPowerId: null,
+        pendingAction: null,
+        aoeHoverPoint: null,
+      },
+      encounter,
+    );
   }
 
   // Offensive attack (Weapon or Offensive Power)
@@ -706,7 +976,7 @@ export function executeCombatAction(params: {
             z: stepZ,
           };
       actor.movementLeft = Math.max(0, Number((actor.movementLeft - needed).toFixed(1)));
-      actor.inCover = isPositionInCover(actor.position, state.coverPoints);
+      actor.inCover = isPositionInCover(actor.position, nextCoverPoints);
     } else {
       feed.push({
         id: `roll-${rollSeq++}`,
@@ -720,9 +990,51 @@ export function executeCombatAction(params: {
     }
   }
 
-  actor.stamina = Math.max(0, actor.stamina - staminaCost);
-  if (isBonus) actor.bonusAvailable = false;
-  else actor.actionAvailable = false;
+  spendPowerCosts();
+
+  // Defender Riposte Reaction: negates incoming hit, deals counter damage, +1 Focus Edge!
+  if (target.team !== actor.team && target.riposteArmed && target.reactionAvailable) {
+    target.riposteArmed = false;
+    target.reactionAvailable = false;
+    const counterRoll = rollDiceExpression(target.attackDice, rng);
+    const counterDmg = Math.max(4, counterRoll.total + Math.max(1, statToModifier(target.speed)));
+    actor.hp = Math.max(0, actor.hp - counterDmg);
+    if (target.classResource) {
+      target.classResource = adjustResource(target.classResource, 1);
+    }
+
+    feed.push({
+      id: `roll-${rollSeq++}`,
+      timestamp: Date.now(),
+      actorName: target.name,
+      label: 'Riposte Counter',
+      total: counterDmg,
+      damage: counterDmg,
+      detail: `${target.name} negated ${actor.name}'s ${power ? power.name : weapon?.name ?? 'attack'} (0 DMG) and countered for ${counterDmg} DMG (+1 Focus Edge)!`,
+    });
+
+    let nextSelectedTarget = state.selectedTargetId;
+    if (actor.hp <= 0) {
+      const nextEnemy = combatants.find((c) => c.team === 'enemy' && c.hp > 0);
+      nextSelectedTarget = nextEnemy?.id ?? null;
+    }
+
+    return evaluateOutcome(
+      {
+        ...state,
+        combatants,
+        coverPoints: nextCoverPoints,
+        activeZones: nextZones,
+        detonatedThisRound: nextDetonated,
+        selectedTargetId: nextSelectedTarget,
+        selectedPowerId: null,
+        pendingAction: null,
+        aoeHoverPoint: null,
+        diceFeed: feed.slice(-16),
+      },
+      encounter,
+    );
+  }
 
   const scalingStatVal = power
     ? actor[power.scalingStat]
@@ -732,38 +1044,120 @@ export function executeCombatAction(params: {
 
   const heightAdv = getHeightAdvantage(actor, target);
   const bolsterBonus = hasStatus(actor, 'bolstered') ? 3 : 0;
+  const markedBonus = hasStatus(target, 'marked') ? 2 : 0;
   const weaponBonus = weapon?.attackBonus ?? 2;
-  const attackMod = statToModifier(scalingStatVal) + weaponBonus + heightAdv.attackBonus + bolsterBonus;
+  const attackMod = statToModifier(scalingStatVal) + weaponBonus + heightAdv.attackBonus + bolsterBonus + markedBonus;
 
   const d20 = rollD20(rng);
   const totalRoll = d20 + attackMod;
   const targetAc = getEffectiveDefense(target);
-  const isCrit = d20 === 20;
+
+  // Twin Eclipse expanded crit (19-20) when consuming riposteArmed
+  let consumedRiposteCrit = false;
+  if (power?.id === 'pwr-twin-eclipse' && actor.riposteArmed) {
+    actor.riposteArmed = false;
+    consumedRiposteCrit = true;
+  }
+
+  // Gilded Execution auto-crits ONLY when target is marked AND actor has High Ground
+  const gildedAutoCrit =
+    power?.id === 'pwr-gilded-execution' && hasStatus(target, 'marked') && heightAdv.hasAdvantage;
+
+  const isCrit = gildedAutoCrit || d20 === 20 || (consumedRiposteCrit && d20 >= 19);
   const isHit = isCrit || (d20 !== 1 && totalRoll >= targetAc);
 
   let totalDamage = 0;
   let statusApplied: StatusEffectId | undefined;
+  let detonatedStatus: StatusEffectId | null = null;
+  let bracedReduced = false;
 
   if (isHit) {
     const diceExpr = power ? power.damageDice : weapon?.damageDice ?? actor.attackDice;
     const dmgRoll = rollDiceExpression(diceExpr, rng);
     const fuseDmg = !power && weapon?.fusedBonusDamage ? weapon.fusedBonusDamage : 0;
     totalDamage = dmgRoll.total + heightAdv.damageBonus + fuseDmg;
+
+    // Primer -> Detonator once-per-round per target (+1 die cap)
+    if (power?.detonatesStatuses?.length && !nextDetonated[target.id]) {
+      const matched = power.detonatesStatuses.find((st) => hasStatus(target, st));
+      if (matched) {
+        detonatedStatus = matched;
+        nextDetonated[target.id] = true;
+        target.statuses = target.statuses.filter((s) => s.id !== matched);
+        const bonusDieExpr = power.kitSlot === 'burst' ? '1d8' : '1d6';
+        totalDamage += rollDiceExpression(bonusDieExpr, rng).total;
+      }
+    }
+
     if (isCrit) totalDamage = Math.round(totalDamage * 1.6);
 
+    // Braced mitigation (-30% damage; Keel-Bulwark gains +15 Brace Integrity)
+    if (hasStatus(target, 'braced')) {
+      bracedReduced = true;
+      totalDamage = Math.max(1, Math.round(totalDamage * 0.7));
+      if (target.fightingStyle === 'keel-bulwark' && target.classResource) {
+        target.classResource = adjustResource(target.classResource, 15);
+      }
+    }
+
     target.hp = Math.max(0, target.hp - totalDamage);
+
+    // Grant turn-based resource on hit (power gain or standard weapon attack gain)
+    const resGain = power?.turnBased?.resourceGain ?? (actor.team === 'party' && !power ? 1 : 0);
+    if (resGain > 0 && actor.classResource) {
+      const gainAmount =
+        !power && actor.classResource.kind === 'meter'
+          ? actor.fightingStyle === 'hearth-striker'
+            ? 14
+            : actor.fightingStyle === 'keel-bulwark'
+              ? 12
+              : 10
+          : resGain;
+      actor.classResource = adjustResource(actor.classResource, gainAmount);
+    }
 
     statusApplied = power?.statusEffect ?? (!power ? weapon?.fusedStatus : undefined);
     if (statusApplied && target.hp > 0) {
       target.statuses = target.statuses.filter((s) => s.id !== statusApplied);
-      target.statuses.push({ id: statusApplied, turnsLeft: 2 });
+      target.statuses.push({
+        id: statusApplied,
+        turnsLeft: TURN_BASED_STATUS_TURNS[statusApplied] ?? 2,
+      });
+    }
+
+    // Taunt from Keel-Bulwark strikes
+    if (power && (power.id === 'pwr-hull-breaker' || power.id === 'pwr-halberd-drive')) {
+      nextTauntActorId = actor.id;
+      nextTauntTurnsLeft = 2;
+    }
+
+    // Knockback displacement on Gale Palm / Hull-Breaker Slam
+    if (power && (power.id === 'pwr-gale-palm' || power.id === 'pwr-hull-breaker') && target.hp > 0) {
+      const pushDist = power.id === 'pwr-gale-palm' ? 2.6 : 1.8;
+      const dx = target.position.x - actor.position.x;
+      const dz = target.position.z - actor.position.z;
+      const d = Math.hypot(dx, dz) || 1;
+      const rawX = target.position.x + (dx / d) * pushDist;
+      const rawZ = target.position.z + (dz / d) * pushDist;
+      const deckPos =
+        state.arenaKind === 'ship-deck'
+          ? clampPointToShipDeck(rawX, rawZ, state.arenaCenter)
+          : null;
+      target.position = deckPos
+        ? { x: deckPos.x, y: deckPos.y, z: deckPos.z }
+        : { ...target.position, x: rawX, z: rawZ };
+      target.inCover = isPositionInCover(target.position, nextCoverPoints);
     }
   }
 
   const tags: string[] = [];
   if (heightAdv.hasAdvantage) tags.push('High Ground +2');
+  if (markedBonus > 0) tags.push('Marked +2');
   if (target.inCover) tags.push('Target Cover +3 AC');
-  if (isCrit) tags.push('CRIT!');
+  if (gildedAutoCrit) tags.push('MARKED+HIGH GROUND AUTO-CRIT!');
+  else if (isCrit) tags.push('CRIT!');
+  if (detonatedStatus) tags.push(`DETONATED ${detonatedStatus.toUpperCase()} (+1 die)`);
+  if (bracedReduced) tags.push('BRACED -30%');
   if (statusApplied && isHit) tags.push(`+${statusApplied.toUpperCase()}`);
 
   feed.push({
@@ -794,6 +1188,11 @@ export function executeCombatAction(params: {
     {
       ...state,
       combatants,
+      coverPoints: nextCoverPoints,
+      activeZones: nextZones,
+      detonatedThisRound: nextDetonated,
+      tauntActorId: nextTauntActorId,
+      tauntTurnsLeft: nextTauntTurnsLeft,
       selectedTargetId: nextSelectedTarget,
       selectedPowerId: null,
       pendingAction: null,
@@ -819,16 +1218,49 @@ export function executeAoeCombatAction(params: {
   const rng = params.rng ?? Math.random;
   if (state.outcome !== 'ongoing') return state;
 
-  const combatants = state.combatants.map((c) => ({ ...c, statuses: [...c.statuses] }));
+  const combatants = state.combatants.map((c) => ({
+    ...c,
+    statuses: [...c.statuses],
+    powerCooldowns: { ...(c.powerCooldowns ?? {}) },
+    classResource: c.classResource ? { ...c.classResource } : undefined,
+  }));
   const actor = combatants[state.turnIndex];
   if (!actor || actor.hp <= 0) return state;
 
   const isBonus = power.actionType === 'bonus';
   if (isBonus && !actor.bonusAvailable) return state;
   if (!isBonus && !actor.actionAvailable) return state;
-  if (actor.stamina < power.staminaCost) return state;
 
   const feed = [...state.diceFeed];
+
+  const cdLeft = actor.powerCooldowns?.[power.id] ?? 0;
+  if (cdLeft > 0) {
+    feed.push({
+      id: `roll-${rollSeq++}`,
+      timestamp: Date.now(),
+      actorName: actor.name,
+      label: power.name,
+      total: cdLeft,
+      detail: `${power.name} is on cooldown (${cdLeft} turn${cdLeft === 1 ? '' : 's'} left).`,
+    });
+    return { ...state, diceFeed: feed.slice(-16) };
+  }
+
+  const resCost = power.turnBased?.resourceCost ?? 0;
+  if (resCost > 0 && actor.classResource && actor.classResource.value < resCost) {
+    feed.push({
+      id: `roll-${rollSeq++}`,
+      timestamp: Date.now(),
+      actorName: actor.name,
+      label: power.name,
+      total: Math.floor(actor.classResource.value),
+      detail: `Needs ${resCost} ${actor.classResource.label} (have ${Math.floor(actor.classResource.value)}).`,
+    });
+    return { ...state, diceFeed: feed.slice(-16) };
+  }
+
+  if (actor.stamina < power.staminaCost) return state;
+
   const radius = Math.max(1.5, power.aoeRadius ?? 3.2);
   const clampedCenter =
     state.arenaKind === 'ship-deck'
@@ -867,6 +1299,95 @@ export function executeAoeCombatAction(params: {
   actor.stamina = Math.max(0, actor.stamina - power.staminaCost);
   if (isBonus) actor.bonusAvailable = false;
   else actor.actionAvailable = false;
+  if (resCost > 0 && actor.classResource) {
+    actor.classResource = adjustResource(actor.classResource, -resCost);
+  }
+  const cd = power.turnBased?.cooldownTurns ?? 0;
+  if (cd > 0) {
+    actor.powerCooldowns = { ...(actor.powerCooldowns ?? {}), [power.id]: cd };
+  }
+  const resGain = power.turnBased?.resourceGain ?? 0;
+  if (resGain > 0 && actor.classResource) {
+    actor.classResource = adjustResource(actor.classResource, resGain);
+  }
+
+  let nextCoverPoints = [...state.coverPoints];
+  let nextZones = [...(state.activeZones ?? [])];
+  const nextDetonated = { ...(state.detonatedThisRound ?? {}) };
+
+  // Drydock Barricade deployed via AoE targeting
+  if (power.id === 'pwr-drydock-barricade') {
+    const coverPt: CombatCoverPoint = {
+      x: clampedCenter.x,
+      y: clampedCenter.y,
+      z: clampedCenter.z,
+      radius: 2.2,
+      label: 'Drydock Barricade',
+    };
+    nextCoverPoints = [...nextCoverPoints, coverPt];
+    nextZones = [
+      ...nextZones,
+      {
+        id: `zone-barricade-${Date.now()}`,
+        kind: 'barricade',
+        x: coverPt.x,
+        y: coverPt.y,
+        z: coverPt.z,
+        radius: 2.2,
+        turnsLeft: 3,
+        ownerId: actor.id,
+        label: 'Drydock Barricade',
+      },
+    ];
+    for (const c of combatants) {
+      c.inCover = isPositionInCover(c.position, nextCoverPoints);
+      if (c.team === actor.team && c.hp > 0 && Math.hypot(c.position.x - coverPt.x, c.position.z - coverPt.z) <= 3.2) {
+        c.statuses = c.statuses.filter((s) => s.id !== 'braced' && s.id !== 'guarded');
+        c.statuses.push({ id: 'braced', turnsLeft: TURN_BASED_STATUS_TURNS.braced });
+        c.statuses.push({ id: 'guarded', turnsLeft: TURN_BASED_STATUS_TURNS.guarded });
+      }
+    }
+    feed.push({
+      id: `roll-${rollSeq++}`,
+      timestamp: Date.now(),
+      actorName: actor.name,
+      label: power.name,
+      total: 3,
+      detail: `Deployed Drydock Barricade cover (+3 AC, BRACED allies within 3.2m).`,
+    });
+    return evaluateOutcome(
+      {
+        ...state,
+        combatants,
+        coverPoints: nextCoverPoints,
+        activeZones: nextZones,
+        detonatedThisRound: nextDetonated,
+        selectedPowerId: null,
+        pendingAction: null,
+        aoeHoverPoint: null,
+        diceFeed: feed.slice(-16),
+      },
+      encounter,
+    );
+  }
+
+  // Charted Tempest spawns a persistent storm zone
+  if (power.id === 'pwr-charted-tempest') {
+    nextZones = [
+      ...nextZones,
+      {
+        id: `zone-storm-${Date.now()}`,
+        kind: 'storm',
+        x: clampedCenter.x,
+        y: clampedCenter.y,
+        z: clampedCenter.z,
+        radius,
+        turnsLeft: 2,
+        ownerId: actor.id,
+        label: 'Charted Tempest',
+      },
+    ];
+  }
 
   const enemiesInZone = combatants.filter(
     (c) =>
@@ -882,13 +1403,19 @@ export function executeAoeCombatAction(params: {
       actorName: actor.name,
       label: `${power.name} (AoE)`,
       total: 0,
-      isMiss: true,
-      detail: `Blast (${radius.toFixed(1)}m radius) detonated on empty ground — 0 foes caught.`,
+      isMiss: power.id !== 'pwr-charted-tempest',
+      detail:
+        power.id === 'pwr-charted-tempest'
+          ? `Charted Tempest storm zone (${radius.toFixed(1)}m) conjured for 2 rounds.`
+          : `Blast (${radius.toFixed(1)}m radius) detonated on empty ground — 0 foes caught.`,
     });
     return evaluateOutcome(
       {
         ...state,
         combatants,
+        coverPoints: nextCoverPoints,
+        activeZones: nextZones,
+        detonatedThisRound: nextDetonated,
         selectedPowerId: null,
         pendingAction: null,
         aoeHoverPoint: null,
@@ -908,27 +1435,44 @@ export function executeAoeCombatAction(params: {
   const perTargetNotes: string[] = [];
 
   for (const target of enemiesInZone) {
+    const markedBonus = hasStatus(target, 'marked') ? 2 : 0;
     const d20 = rollD20(rng);
-    const totalRoll = d20 + attackMod;
+    const totalRoll = d20 + attackMod + markedBonus;
     const targetAc = getEffectiveDefense(target);
     const isCrit = d20 === 20;
     const directHit = isCrit || (d20 !== 1 && totalRoll >= targetAc);
-    // AoE deals full damage on hit, or half splash damage on graze/save!
-    const dmg = isCrit
+    let dmg = isCrit
       ? Math.round(baseRoll.total * 1.5)
       : directHit
         ? baseRoll.total
         : Math.max(2, Math.floor(baseRoll.total * 0.5));
+
+    // Primer -> Detonator once-per-round per target (+1 die cap)
+    let detonatedTag = '';
+    if (power.detonatesStatuses?.length && !nextDetonated[target.id]) {
+      const matched = power.detonatesStatuses.find((st) => hasStatus(target, st));
+      if (matched) {
+        nextDetonated[target.id] = true;
+        target.statuses = target.statuses.filter((s) => s.id !== matched);
+        const bonusDie = rollDiceExpression(power.kitSlot === 'burst' ? '1d8' : '1d6', rng).total;
+        dmg += bonusDie;
+        detonatedTag = ' DETONATED';
+      }
+    }
+
     target.hp = Math.max(0, target.hp - dmg);
     totalDealt += dmg;
     if (directHit) hitsCount += 1;
 
     if (directHit && power.statusEffect && target.hp > 0) {
       target.statuses = target.statuses.filter((s) => s.id !== power.statusEffect);
-      target.statuses.push({ id: power.statusEffect, turnsLeft: 2 });
+      target.statuses.push({
+        id: power.statusEffect,
+        turnsLeft: TURN_BASED_STATUS_TURNS[power.statusEffect] ?? 2,
+      });
     }
     perTargetNotes.push(
-      `${target.name.split(' ')[0]} ${dmg}${isCrit ? ' CRIT' : directHit ? '' : ' (glanced)'}`,
+      `${target.name.split(' ')[0]} ${dmg}${isCrit ? ' CRIT' : directHit ? '' : ' (glanced)'}${detonatedTag}`,
     );
   }
 
@@ -953,6 +1497,9 @@ export function executeAoeCombatAction(params: {
     {
       ...state,
       combatants,
+      coverPoints: nextCoverPoints,
+      activeZones: nextZones,
+      detonatedThisRound: nextDetonated,
       selectedTargetId: nextSelectedTarget,
       selectedPowerId: null,
       pendingAction: null,
@@ -1118,10 +1665,15 @@ export function triggerShipDeckHazard(params: {
   );
 }
 
-/** Advance to the next living combatant, ticking status effects (burning/bleeding/stunned) */
+/** Advance to the next living combatant, ticking status effects, cooldowns, Barometer regen & storm zones */
 export function advanceCombatTurn(state: CombatState, encounter: EncounterData): CombatState {
   if (state.outcome !== 'ongoing') return state;
-  const combatants = state.combatants.map((c) => ({ ...c, statuses: [...c.statuses] }));
+  const combatants = state.combatants.map((c) => ({
+    ...c,
+    statuses: [...c.statuses],
+    powerCooldowns: { ...(c.powerCooldowns ?? {}) },
+    classResource: c.classResource ? { ...c.classResource } : undefined,
+  }));
   const feed = [...state.diceFeed];
 
   let nextIdx = state.turnIndex;
@@ -1137,12 +1689,78 @@ export function advanceCombatTurn(state: CombatState, encounter: EncounterData):
     safety++;
   } while (combatants[nextIdx].hp <= 0 && safety <= combatants.length + 1);
 
+  const roundWrapped = nextRound > state.round;
+  const nextDetonated = roundWrapped ? {} : { ...(state.detonatedThisRound ?? {}) };
+  let nextCoverPoints = [...state.coverPoints];
+  let nextZones = [...(state.activeZones ?? [])];
+  let nextTauntActorId = state.tauntActorId ?? null;
+  let nextTauntTurnsLeft = state.tauntTurnsLeft ?? 0;
+
+  if (roundWrapped) {
+    const expiredBarricades = nextZones.filter((z) => z.kind === 'barricade' && z.turnsLeft <= 1);
+    nextZones = nextZones
+      .map((z) => ({ ...z, turnsLeft: z.turnsLeft - 1 }))
+      .filter((z) => z.turnsLeft > 0);
+    if (expiredBarricades.length > 0) {
+      nextCoverPoints = nextCoverPoints.filter(
+        (cp) =>
+          !expiredBarricades.some(
+            (eb) =>
+              cp.label === 'Drydock Barricade' &&
+              Math.hypot(cp.x - eb.x, cp.z - eb.z) < 0.25,
+          ),
+      );
+      for (const c of combatants) {
+        c.inCover = isPositionInCover(c.position, nextCoverPoints);
+      }
+    }
+    if (nextTauntTurnsLeft > 0) {
+      nextTauntTurnsLeft = Math.max(0, nextTauntTurnsLeft - 1);
+      if (nextTauntTurnsLeft === 0) nextTauntActorId = null;
+    }
+  }
+
   const nextActor = combatants[nextIdx];
   nextActor.movementLeft = nextActor.maxMovement;
   nextActor.actionAvailable = true;
   nextActor.bonusAvailable = true;
   nextActor.reactionAvailable = true;
   nextActor.stamina = Math.min(nextActor.maxStamina, nextActor.stamina + 12);
+
+  // Decrement per-power cooldowns for the starting actor
+  const updatedCds: Record<string, number> = {};
+  for (const [pid, turns] of Object.entries(nextActor.powerCooldowns ?? {})) {
+    if (turns > 1) updatedCds[pid] = turns - 1;
+  }
+  nextActor.powerCooldowns = updatedCds;
+
+  // Weather-Mage Barometer passive +1/turn regen
+  if (nextActor.fightingStyle === 'weather-mage' && nextActor.classResource) {
+    nextActor.classResource = adjustResource(nextActor.classResource, 1);
+  }
+
+  // Storm zone tick on enemy start-of-turn
+  if (nextActor.team === 'enemy' && nextActor.hp > 0) {
+    for (const zone of nextZones) {
+      if (
+        zone.kind === 'storm' &&
+        Math.hypot(nextActor.position.x - zone.x, nextActor.position.z - zone.z) <= zone.radius + 0.35
+      ) {
+        nextActor.hp = Math.max(0, nextActor.hp - 5);
+        nextActor.statuses = nextActor.statuses.filter((s) => s.id !== 'primed');
+        nextActor.statuses.push({ id: 'primed', turnsLeft: TURN_BASED_STATUS_TURNS.primed });
+        feed.push({
+          id: `roll-${rollSeq++}`,
+          timestamp: Date.now(),
+          actorName: nextActor.name,
+          label: zone.label,
+          total: 5,
+          damage: 5,
+          detail: `${nextActor.name} takes 5 storm damage inside ${zone.label} (+PRIMED).`,
+        });
+      }
+    }
+  }
 
   // Process ongoing status effects at start of turn
   let stunnedSkip = false;
@@ -1196,6 +1814,11 @@ export function advanceCombatTurn(state: CombatState, encounter: EncounterData):
       round: nextRound,
       turnIndex: nextIdx,
       combatants,
+      coverPoints: nextCoverPoints,
+      activeZones: nextZones,
+      detonatedThisRound: nextDetonated,
+      tauntActorId: nextTauntActorId,
+      tauntTurnsLeft: nextTauntTurnsLeft,
       moveMode: false,
       selectedPowerId: null,
       diceFeed: feed.slice(-16),
@@ -1203,7 +1826,7 @@ export function advanceCombatTurn(state: CombatState, encounter: EncounterData):
     encounter,
   );
 
-  // If next actor died from burn/bleed, advance again
+  // If next actor died from burn/bleed/storm, advance again
   if (nextState.outcome === 'ongoing' && nextState.combatants[nextState.turnIndex].hp <= 0) {
     nextState = advanceCombatTurn(nextState, encounter);
   }
@@ -1234,18 +1857,24 @@ export function runEnemyTurnAI(params: {
   const partyTargets = s.combatants.filter((c) => c.team === 'party' && c.hp > 0);
   if (partyTargets.length === 0) return evaluateOutcome(s, encounter);
 
-  // Archetype target selection
-  let chosenTarget = partyTargets[0];
-  if (actor.archetype === 'flanker' || actor.archetype === 'ranged') {
-    // Target lowest HP party member
-    chosenTarget = [...partyTargets].sort((a, b) => a.hp - b.hp)[0];
-  } else {
-    // Target nearest party member
-    chosenTarget = [...partyTargets].sort(
-      (a, b) =>
-        Math.hypot(a.position.x - actor.position.x, a.position.z - actor.position.z) -
-        Math.hypot(b.position.x - actor.position.x, b.position.z - actor.position.z),
-    )[0];
+  // Archetype target selection (taunted target takes priority)
+  const taunter =
+    s.tauntActorId && (s.tauntTurnsLeft ?? 0) > 0
+      ? partyTargets.find((p) => p.id === s.tauntActorId)
+      : undefined;
+  let chosenTarget = taunter ?? partyTargets[0];
+  if (!taunter) {
+    if (actor.archetype === 'flanker' || actor.archetype === 'ranged') {
+      // Target lowest HP party member
+      chosenTarget = [...partyTargets].sort((a, b) => a.hp - b.hp)[0];
+    } else {
+      // Target nearest party member
+      chosenTarget = [...partyTargets].sort(
+        (a, b) =>
+          Math.hypot(a.position.x - actor.position.x, a.position.z - actor.position.z) -
+          Math.hypot(b.position.x - actor.position.x, b.position.z - actor.position.z),
+      )[0];
+    }
   }
 
   // Commander bonus action: fortify self if low or opening turn

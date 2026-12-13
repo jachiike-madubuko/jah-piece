@@ -17,9 +17,16 @@ import {
   Target,
   X,
 } from 'lucide-react';
+import { CrewRole, PowerData, resolveFightingStyle } from '../data/schema';
 import { useGameStore } from '../game/store';
 import { getActiveCombatant, getEffectiveDefense, getHeightAdvantage } from '../game/combatEngine';
+import { createInitialClassResource, getClassKitByStyle } from '../game/openWorldCombat';
 import { CompactFoldableLog } from './CompactFoldableLog';
+import {
+  ClassResourceWidget,
+  ClassStyleIdentityRow,
+  STATUS_BADGE_STYLES,
+} from './ClassStyleWidgets';
 
 function formatEscapeClock(totalSeconds: number): string {
   const clamped = Math.max(0, Math.ceil(totalSeconds));
@@ -81,7 +88,18 @@ export function CombatHud() {
 
   const isPartyTurn = active.team === 'party' && combat.outcome === 'ongoing';
   const activeWeapon = active.weaponId ? db.weapons.find((w) => w.id === active.weaponId) : undefined;
-  const activePowers = db.powers.filter((p) => active.skills.includes(p.id));
+  const activeStyle =
+    active.team === 'party'
+      ? active.fightingStyle ??
+        resolveFightingStyle({ role: (active.role as CrewRole) ?? 'captain' })
+      : null;
+  const activeKit = activeStyle ? getClassKitByStyle(activeStyle, db.classKits) : null;
+  // Resolve powers strictly from the combatant's fighting-style kit order (signatures + burst)
+  const activePowers: PowerData[] = activeKit
+    ? [...activeKit.signaturePowerIds, activeKit.burstPowerId]
+        .map((id) => db.powers.find((p) => p.id === id))
+        .filter((p): p is PowerData => Boolean(p))
+    : db.powers.filter((p) => active.skills.includes(p.id));
   const foodItems = db.items.filter((i) => i.category === 'food' && (inventory[i.id] ?? 0) > 0);
   const selectedTarget = combat.combatants.find((c) => c.id === combat.selectedTargetId);
   const livingEnemies = combat.combatants.filter((c) => c.team === 'enemy' && c.hp > 0);
@@ -252,6 +270,21 @@ export function CombatHud() {
                     <span className="text-[#9eb4c7]">AC {getEffectiveDefense(c)}</span>
                     {c.inCover && <Shield className="w-3 h-3 text-[#e7be5d]" />}
                   </div>
+                  {c.statuses.length > 0 && (
+                    <div className="flex flex-wrap gap-0.5 mt-0.5">
+                      {c.statuses.slice(0, 3).map((st) => {
+                        const meta = STATUS_BADGE_STYLES[st.id];
+                        return (
+                          <span
+                            key={st.id}
+                            className={`px-1 rounded-xs border text-[8px] font-mono-num font-bold ${meta.cls}`}
+                          >
+                            {meta.label} {st.turnsLeft}t
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
                 </button>
               );
             })}
@@ -283,10 +316,19 @@ export function CombatHud() {
       {/* BOTTOM-CENTER: BG3 Tactical Action Bar */}
       {combat.outcome === 'ongoing' && (
         <div className="self-center pointer-events-auto nautical-panel rounded-lg px-3.5 py-2.5 w-full max-w-[920px]">
-          {/* Resource Pips Row: Movement, Action, Bonus Action, Reaction, Tactical Modifiers */}
+          {/* Resource Pips Row: Fighter Identity, Class Resource, Movement, Action, Bonus, Reaction */}
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-[#d4a24c]/25 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-display font-bold text-[#f7eed9]">{active.name}</span>
+              {activeKit && (
+                <ClassStyleIdentityRow role={active.role ?? activeKit.defaultShipRole} kit={activeKit} compact />
+              )}
+              {activeKit && (
+                <ClassResourceWidget
+                  resource={active.classResource ?? createInitialClassResource(activeKit)}
+                  compact
+                />
+              )}
               <span className="px-2 py-0.5 rounded bg-[#142c40] font-mono-num text-[11px] text-[#4fd1c5]">
                 Move: {active.movementLeft}m
               </span>
@@ -317,6 +359,11 @@ export function CombatHud() {
               >
                 Reaction
               </span>
+              {active.riposteArmed && (
+                <span className="px-2 py-0.5 rounded font-mono-num text-[10.5px] font-bold bg-[#3b1c54] border border-[#c084fc] text-[#f3e8ff]">
+                  RIPOSTE ARMED
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2 text-[11px] font-mono-num">
@@ -451,12 +498,20 @@ export function CombatHud() {
                 </span>
               </button>
 
-              {/* Powers (Direct-Hit enters Target Selection; AoE enters Ground Placement; Buff/Heal applies immediately) */}
+              {/* Powers (Kit-Authored Signatures & Burst with Resource Cost & Cooldown Turns) */}
               {activePowers.map((pwr) => {
                 const isBonus = pwr.actionType === 'bonus';
                 const isAoe = Boolean(pwr.aoeRadius && pwr.aoeRadius > 0);
                 const isPendingThis = pendingAction?.powerId === pwr.id;
+                const cdTurns = active.powerCooldowns?.[pwr.id] ?? 0;
+                const resCost = pwr.turnBased?.resourceCost ?? 0;
+                const lackRes =
+                  resCost > 0 &&
+                  active.classResource !== undefined &&
+                  active.classResource.value < resCost;
                 const canUse =
+                  cdTurns <= 0 &&
+                  !lackRes &&
                   (isBonus ? active.bonusAvailable : active.actionAvailable) &&
                   active.stamina >= pwr.staminaCost;
                 return (
@@ -468,13 +523,15 @@ export function CombatHud() {
                     onClick={() =>
                       isPendingThis ? combatCancelTargeting() : combatBeginTargeting(pwr.id)
                     }
-                    title={pwr.description}
+                    title={`${pwr.description}${resCost > 0 && activeKit ? ` · Cost: ${resCost} ${activeKit.resource.label}` : ''}`}
                     className={`px-2.5 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-40 border ${
                       isPendingThis
                         ? 'bg-[#7d3816] border-[#ffd166] text-[#fff6e5] ring-1 ring-[#ffd166]'
-                        : isBonus
-                          ? 'bg-[#4f3918] hover:bg-[#694d21] border-[#e7be5d]/60 text-[#ffebc2]'
-                          : 'bg-[#193b52] hover:bg-[#23506e] border-[#4fd1c5]/50 text-[#e1f9ff]'
+                        : pwr.kitSlot === 'burst'
+                          ? 'bg-[#5c3012] hover:bg-[#753e18] border-[#f4c96b]/70 text-[#fff0cc]'
+                          : isBonus
+                            ? 'bg-[#4f3918] hover:bg-[#694d21] border-[#e7be5d]/60 text-[#ffebc2]'
+                            : 'bg-[#193b52] hover:bg-[#23506e] border-[#4fd1c5]/50 text-[#e1f9ff]'
                     }`}
                   >
                     {isAoe ? (
@@ -488,7 +545,14 @@ export function CombatHud() {
                         AoE {pwr.aoeRadius}m
                       </span>
                     )}
-                    <span className="text-[10px] font-mono-num opacity-80">({pwr.staminaCost} STA)</span>
+                    {resCost > 0 && (
+                      <span className="text-[9.5px] font-mono-num px-1 rounded bg-[#0c1a27] text-[#f4c96b]">
+                        {resCost} {activeKit?.resource.label.split(' ')[0]}
+                      </span>
+                    )}
+                    <span className="text-[10px] font-mono-num opacity-80">
+                      {cdTurns > 0 ? `CD ${cdTurns}t` : `(${pwr.staminaCost} STA)`}
+                    </span>
                   </button>
                 );
               })}

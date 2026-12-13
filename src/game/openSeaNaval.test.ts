@@ -41,8 +41,15 @@ import {
 } from './harbourmasterTechTree';
 import {
   TINY_INTERMEDIATE_ISLETS,
+  generateIslandPropPlacements,
+  getIslandCoastRadiusAtAngle,
+  getIslandGeologyProfile,
   getIslandLandingWorldPos,
+  getIslandLocalHeight,
+  getIslandLocalSlope,
+  getIslandRiverGeometries,
   getWorldTerrainHeight,
+  sampleIslandRiver,
 } from './worldMath';
 import { createSaga2PreviewIsland } from './variations';
 import {
@@ -246,13 +253,13 @@ test('Module 3: Directional weapons fire Heavy Shot, Chain-Shot, Fire Barrels, M
 
 test('Module 4: Grapple validation enforces 1% disabled status, range, low sail gear, and clear reef water', () => {
   const db = createSeedDatabase();
-  const activeShip = createOpenSeaEnemyVessel({ shipClass: 'frigate', x: 92, z: 30 });
+  const activeShip = createOpenSeaEnemyVessel({ shipClass: 'frigate', x: 168, z: 30 });
   const disabledShip = applyDamageToOpenSeaVessel(activeShip, activeShip.maxHull * 2).vessel;
 
   // Rejects active ship
   assert.equal(
     validateGrappleBoarding({
-      playerPos: { x: 80, z: 30 },
+      playerPos: { x: 156, z: 30 },
       playerSailGear: 'half',
       grappleRange: 28,
       vessel: activeShip,
@@ -264,7 +271,7 @@ test('Module 4: Grapple validation enforces 1% disabled status, range, low sail 
   // Rejects full sail
   assert.equal(
     validateGrappleBoarding({
-      playerPos: { x: 80, z: 30 },
+      playerPos: { x: 156, z: 30 },
       playerSailGear: 'full',
       grappleRange: 28,
       vessel: disabledShip,
@@ -292,7 +299,7 @@ test('Module 4: Grapple validation enforces 1% disabled status, range, low sail 
   // Approves disabled ship within range at half sail in clear open water
   assert.equal(
     validateGrappleBoarding({
-      playerPos: { x: 80, z: 30 },
+      playerPos: { x: 156, z: 30 },
       playerSailGear: 'half',
       grappleRange: 28,
       vessel: disabledShip,
@@ -1087,6 +1094,161 @@ test('Archipelago Expansion: Enlarged spread-out main islands, 6 walkable tiny i
       }
     }
   }
+});
+
+test('Sail Speed Controls (W/S): Stepping sail gears up and down persists and drives ship surgeSpeed smoothly', () => {
+  const wave = { elapsedSec: 0, waveFreqRad: 1.1, waveAmplitude: 0.2, waveDirectionRad: 0 };
+  let body = createInitialHydrodynamicsBody(80, 80, 0);
+  assert.equal(body.sailGear, 'stopped');
+
+  // Press W -> Half-Sail
+  body.sailGear = stepSailGear(body.sailGear, 1, false);
+  assert.equal(body.sailGear, 'half');
+  for (let i = 0; i < 20; i++) {
+    body = stepHydrodynamics6DOF(body, { rudder: 0, sailGear: body.sailGear, maxCombatSpeed: 16, inCombatOrStorm: false }, wave, 0.05);
+  }
+  const halfSpeed = body.surgeSpeed;
+  assert.ok(halfSpeed > 4.5, `Half-sail should accelerate above 4.5 m/s (got ${halfSpeed.toFixed(2)})`);
+
+  // Press W -> Full-Sail
+  body.sailGear = stepSailGear(body.sailGear, 1, false);
+  assert.equal(body.sailGear, 'full');
+  for (let i = 0; i < 25; i++) {
+    body = stepHydrodynamics6DOF(body, { rudder: 0, sailGear: body.sailGear, maxCombatSpeed: 16, inCombatOrStorm: false }, wave, 0.05);
+  }
+  const fullSpeed = body.surgeSpeed;
+  assert.ok(fullSpeed > halfSpeed + 3.0, `Full-sail (${fullSpeed.toFixed(2)}) must be substantially faster than half-sail (${halfSpeed.toFixed(2)})`);
+
+  // Press W -> Travel-Sail (when out of combat)
+  body.sailGear = stepSailGear(body.sailGear, 1, false);
+  assert.equal(body.sailGear, 'travel');
+  for (let i = 0; i < 25; i++) {
+    body = stepHydrodynamics6DOF(body, { rudder: 0, sailGear: body.sailGear, maxCombatSpeed: 16, inCombatOrStorm: false }, wave, 0.05);
+  }
+  const travelSpeed = body.surgeSpeed;
+  assert.ok(travelSpeed > fullSpeed + 5.0, `Travel-sail (${travelSpeed.toFixed(2)}) must exceed full-sail (${fullSpeed.toFixed(2)})`);
+
+  // Press S x3 -> Full -> Half -> Stopped
+  body.sailGear = stepSailGear(body.sailGear, -1, false);
+  assert.equal(body.sailGear, 'full');
+  body.sailGear = stepSailGear(body.sailGear, -1, false);
+  assert.equal(body.sailGear, 'half');
+  body.sailGear = stepSailGear(body.sailGear, -1, false);
+  assert.equal(body.sailGear, 'stopped');
+  for (let i = 0; i < 60; i++) {
+    body = stepHydrodynamics6DOF(body, { rudder: 0, sailGear: body.sailGear, maxCombatSpeed: 16, inCombatOrStorm: false }, wave, 0.05);
+  }
+  assert.ok(body.surgeSpeed < 1.5, `Stopped sails should decelerate near rest (got ${body.surgeSpeed.toFixed(2)})`);
+});
+
+test('Geological Terrain Overhaul: Bigger islands with warped coastlines, mountains, plateaus, valleys, caldera, lagoon, rivers & dry POIs', () => {
+  const db = createSeedDatabase();
+  const saga2 = createSaga2PreviewIsland('volcanic_spire');
+  const majorIslands = [...db.islands, saga2];
+
+  // 1. All 5 campaign islands are significantly bigger (radius >= 108, maxElevation >= 26) with organic non-circular coastlines
+  for (const isl of db.islands) {
+    assert.ok(isl.radius >= 108, `${isl.name} radius (${isl.radius}) must be enlarged to >= 108`);
+    assert.ok(isl.maxElevation >= 26, `${isl.name} maxElevation (${isl.maxElevation}) must support dramatic mountains`);
+
+    let minR = Infinity;
+    let maxR = -Infinity;
+    for (let k = 0; k < 24; k++) {
+      const cr = getIslandCoastRadiusAtAngle(isl, (k / 24) * Math.PI * 2);
+      minR = Math.min(minR, cr);
+      maxR = Math.max(maxR, cr);
+    }
+    assert.ok(
+      maxR - minR >= isl.radius * 0.14,
+      `${isl.name} coastline should have organic lobes & coves (spread ${(maxR - minR).toFixed(1)}m)`,
+    );
+
+    const geo = getIslandGeologyProfile(isl);
+    assert.ok(geo.mountains.length >= 2, `${isl.name} should define at least 2 mountain peaks`);
+    assert.ok(geo.plateaus.length >= 2, `${isl.name} should define at least 2 stepped plateaus`);
+    assert.ok(geo.valleys.length >= 1, `${isl.name} should define at least 1 carved valley/gorge`);
+    assert.ok(geo.rivers.length >= 1, `${isl.name} should define at least 1 river`);
+
+    // Mountain peak reaches substantial elevation
+    const tallestPeak = geo.mountains.reduce((a, b) => (b.height > a.height ? b : a));
+    const peakH = getIslandLocalHeight(isl, tallestPeak.x, tallestPeak.z);
+    assert.ok(
+      peakH >= tallestPeak.height * 0.65,
+      `${isl.name} peak ${tallestPeak.name} should rise dramatically (got ${peakH.toFixed(1)}m)`,
+    );
+
+    // Plateau tabletop stays reasonably flat across its center
+    const plateau = geo.plateaus[0];
+    const platSlope = getIslandLocalSlope(isl, plateau.x, plateau.z);
+    assert.ok(
+      platSlope < 0.65,
+      `${isl.name} plateau ${plateau.name} tabletop should remain walkable & relatively flat (slope ${platSlope.toFixed(2)})`,
+    );
+
+    // Rivers flow monotonically downhill from headwaters to sea & carve beds
+    const ribbons = getIslandRiverGeometries(isl);
+    assert.ok(ribbons.length >= 1, `${isl.name} should generate 3D river ribbon geometry`);
+    for (const r of ribbons) {
+      assert.ok(r.samples.length >= 20, `${r.name} should be smoothly sampled`);
+      for (let i = 1; i < r.samples.length; i++) {
+        assert.ok(
+          r.samples[i].waterY <= r.samples[i - 1].waterY + 1e-4,
+          `${r.name} water surface must flow monotonically downhill`,
+        );
+      }
+      assert.ok(r.bridge, `${r.name} should generate a scenic footbridge crossing`);
+    }
+
+    // All buildings, landmarks, and landing zone stay safely dry above sea level
+    const land = getIslandLandingWorldPos(isl);
+    assert.ok(land.y > 0.5, `${isl.name} landing zone must be dry (y=${land.y.toFixed(2)})`);
+    for (const b of isl.buildings) {
+      const by = getIslandLocalHeight(isl, b.offsetX, b.offsetZ);
+      assert.ok(by > 0.35, `${isl.name} building ${b.name} must sit on dry ground (y=${by.toFixed(2)})`);
+    }
+    for (const lm of isl.landmarks) {
+      const ly = getIslandLocalHeight(isl, lm.offsetX, lm.offsetZ);
+      assert.ok(ly > 0.5, `${isl.name} landmark ${lm.name} must sit on dry ground (y=${ly.toFixed(2)})`);
+    }
+
+    // Props include geological cliff outcrops and never place trees inside river channels
+    const props = generateIslandPropPlacements(isl);
+    assert.ok(props.cliffOutcrops.length >= 12, `${isl.name} should generate geological cliff outcrops`);
+    for (const t of props.trees) {
+      assert.equal(
+        sampleIslandRiver(isl, t.x, t.z).inRiver,
+        false,
+        `${isl.name} trees must never spawn inside a river channel`,
+      );
+    }
+  }
+
+  // 2. Coralhaven Atoll has a true submerged turquoise interior lagoon
+  const coralhaven = db.islands.find((i) => i.id === 'coralhaven-atoll')!;
+  const coralGeo = getIslandGeologyProfile(coralhaven);
+  assert.ok(coralGeo.lagoon, 'Coralhaven Atoll must define an interior lagoon');
+  const lagoonH = getIslandLocalHeight(coralhaven, coralGeo.lagoon!.x, coralGeo.lagoon!.z);
+  assert.ok(lagoonH < -0.5, `Coralhaven interior lagoon must carve below sea level (got ${lagoonH.toFixed(2)}m)`);
+
+  // 3. Cinderwake Reef has a volcanic caldera (crater rim taller than sunken floor) + glowing lava river
+  const cinderwake = db.islands.find((i) => i.id === 'cinderwake-reef')!;
+  const cinderGeo = getIslandGeologyProfile(cinderwake);
+  assert.ok(cinderGeo.caldera, 'Cinderwake Reef must define a volcanic caldera');
+  const floorH = getIslandLocalHeight(cinderwake, cinderGeo.caldera!.x, cinderGeo.caldera!.z);
+  const rimH = getIslandLocalHeight(
+    cinderwake,
+    cinderGeo.caldera!.x - cinderGeo.caldera!.rimRadius * 0.92,
+    cinderGeo.caldera!.z,
+  );
+  assert.ok(
+    rimH > floorH + 10,
+    `Cinderwake caldera rim (${rimH.toFixed(1)}m) must tower well above sunken crater floor (${floorH.toFixed(1)}m)`,
+  );
+  assert.equal(cinderGeo.rivers[0]?.isLava, true, 'Cinderwake caldera river should be molten lava');
+
+  // 4. Saga II frontier island also scales up cleanly with rich geology
+  assert.ok(saga2.radius >= 100 && saga2.maxElevation >= 34);
+  assert.ok(majorIslands.length === 6);
 });
 
 

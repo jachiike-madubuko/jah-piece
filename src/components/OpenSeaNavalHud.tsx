@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import {
   Anchor,
   Binoculars,
@@ -50,6 +50,7 @@ export function OpenSeaNavalHud() {
   const openSea = useGameStore((s) => s.openSeaNaval);
 
   const setOpenSeaSailGear = useGameStore((s) => s.setOpenSeaSailGear);
+  const stepOpenSeaSailGear = useGameStore((s) => s.stepOpenSeaSailGear);
   const setOpenSeaBracing = useGameStore((s) => s.setOpenSeaBracing);
   const setOpenSeaAiming = useGameStore((s) => s.setOpenSeaAiming);
   const toggleOpenSeaMortarAim = useGameStore((s) => s.toggleOpenSeaMortarAim);
@@ -80,10 +81,11 @@ export function OpenSeaNavalHud() {
     [ship.upgradesInstalled, bonuses],
   );
 
+  const lastSailHoldStepRef = useRef<number>(0);
+
   useEffect(() => {
     if (phase !== 'playing' || !isSailing || activePanel) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'KeyK' || e.repeat) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -91,12 +93,26 @@ export function OpenSeaNavalHud() {
       ) {
         return;
       }
-      e.preventDefault();
-      cycleOpenSeaWeaponOption();
+
+      if (e.code === 'KeyW' || e.code === 'ArrowUp' || e.code === 'KeyS' || e.code === 'ArrowDown') {
+        const now = performance.now();
+        if (e.repeat && now - lastSailHoldStepRef.current < 420) {
+          return;
+        }
+        lastSailHoldStepRef.current = now;
+        e.preventDefault();
+        stepOpenSeaSailGear(e.code === 'KeyW' || e.code === 'ArrowUp' ? 1 : -1);
+        return;
+      }
+
+      if (e.code === 'KeyK' && !e.repeat) {
+        e.preventDefault();
+        cycleOpenSeaWeaponOption();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [phase, isSailing, activePanel, cycleOpenSeaWeaponOption]);
+  }, [phase, isSailing, activePanel, cycleOpenSeaWeaponOption, stepOpenSeaSailGear]);
 
   if (phase !== 'playing') return null;
 
@@ -247,7 +263,10 @@ export function OpenSeaNavalHud() {
                     type="button"
                     disabled={locked}
                     data-testid={`sail-gear-${g.id}`}
-                    onClick={() => setOpenSeaSailGear(g.id)}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      setOpenSeaSailGear(g.id);
+                    }}
                     className={`w-full px-2 py-1 rounded text-[10.5px] font-mono-num font-bold flex items-center justify-between cursor-pointer transition-colors ${
                       locked
                         ? 'bg-[#1a151c] text-[#7c6a73] border border-[#ff6b57]/30 cursor-not-allowed'

@@ -1,11 +1,18 @@
+import classKitsJson from '../data/classKits.json';
+import powersJson from '../data/powers.json';
 import {
+  AimMode,
+  ClassKitData,
+  ClassResourceRuntime,
   CrewMemberData,
   EncounterData,
   EnemyAIArchetype,
   EnemyData,
+  FightingStyleId,
   PowerData,
   StatusEffectId,
   WeaponData,
+  resolveFightingStyle,
 } from '../data/schema';
 import {
   DiceRollEntry,
@@ -15,12 +22,38 @@ import {
   statToModifier,
 } from './combatEngine';
 import {
+  DEFAULT_BEAM_HALF_WIDTH,
+  filterMeleeTargets,
+  filterRangedTargets,
+  resolveMeleeStrikeProfile,
+} from './meleeStrike';
+import {
   BOSS_ARCHETYPES,
   BossArchetypeId,
   COMBAT_FEEL_PRESETS,
   CombatFeelPresetId,
   TelegraphStyleId,
 } from './variations';
+
+const DEFAULT_CLASS_KITS = classKitsJson as ClassKitData[];
+const DEFAULT_POWERS = powersJson as PowerData[];
+
+export const DETONATION_LOCKOUT_SECONDS = 4.0;
+export const PLAYER_PRIMER_PRIORITY_SECONDS = 2.5;
+export const CHARGE_CANCEL_COOLDOWN_SECONDS = 1.5;
+export const HIGH_GROUND_WORLD_Y_THRESHOLD = 2.25;
+
+export const OPEN_WORLD_STATUS_SECONDS: Record<StatusEffectId, number> = {
+  burning: 8.0,
+  stunned: 2.0,
+  bolstered: 8.0,
+  guarded: 6.0,
+  bleeding: 8.0,
+  primed: 8.0,
+  marked: 8.0,
+  resonating: 8.0,
+  braced: 6.0,
+};
 
 export interface DodgeProfile {
   maxCharges: number;
@@ -89,6 +122,51 @@ export function computeDesiredCameraYaw(
   return normalizeAngle(playerYaw + Math.PI);
 }
 
+export function getClassKitByStyle(
+  styleId: FightingStyleId,
+  classKitsDb?: ClassKitData[],
+): ClassKitData {
+  const list = classKitsDb && classKitsDb.length > 0 ? classKitsDb : DEFAULT_CLASS_KITS;
+  return list.find((k) => k.id === styleId) ?? list[0];
+}
+
+export function getClassKitForFighter(
+  fighter: Pick<CrewMemberData, 'role' | 'fightingStyle'>,
+  classKitsDb?: ClassKitData[],
+): ClassKitData {
+  const styleId = resolveFightingStyle(fighter);
+  return getClassKitByStyle(styleId, classKitsDb);
+}
+
+export function createInitialClassResource(kit: ClassKitData): ClassResourceRuntime {
+  return {
+    id: kit.resource.id,
+    label: kit.resource.label,
+    kind: kit.resource.kind,
+    value: Math.max(0, Math.min(kit.resource.max, kit.resource.start)),
+    max: kit.resource.max,
+    color: kit.resource.color,
+    lastBeatTime: 0,
+    decaying: false,
+  };
+}
+
+export function clampClassResource(
+  res: ClassResourceRuntime,
+  kit: ClassKitData,
+): ClassResourceRuntime {
+  const clamped = Math.max(0, Math.min(kit.resource.max, res.value));
+  return {
+    ...res,
+    id: kit.resource.id,
+    label: kit.resource.label,
+    kind: kit.resource.kind,
+    max: kit.resource.max,
+    color: kit.resource.color,
+    value: kit.resource.kind === 'beat-track' ? Number(clamped.toFixed(2)) : Math.round(clamped),
+  };
+}
+
 export interface OpenWorldEnemy {
   id: string;
   sourceId: string;
@@ -106,7 +184,7 @@ export interface OpenWorldEnemy {
   z: number;
   yaw: number;
   attackCooldown: number;
-  telegraphTimer: number; // > 0 means enemy is winding up an attack (dodgeable!)
+  telegraphTimer: number;
   hitFlashTimer: number;
   statuses: Array<{ id: StatusEffectId; timeLeft: number }>;
   coatColor: string;
@@ -132,61 +210,90 @@ export interface OpenWorldEnemy {
 
 export interface OpenWorldVfxPulse {
   id: string;
-  kind: 'slash' | 'energy' | 'dodge' | 'hit' | 'guard' | 'combo' | 'heal';
+  kind: 'slash' | 'energy' | 'dodge' | 'hit' | 'guard' | 'combo' | 'heal' | 'beam' | 'zone';
   x: number;
   y: number;
   z: number;
   color: string;
   createdAt: number;
+  endX?: number;
+  endZ?: number;
+  radius?: number;
+}
+
+export interface OpenWorldActiveCharge {
+  crewId: string;
+  powerId: string;
+  powerName: string;
+  elapsed: number;
+  duration: number;
+  cancelOnMove: boolean;
+  resourceSpent: number;
+  staminaSpent: number;
+  aimMode: AimMode;
+  aimPoint?: { x: number; z: number } | null;
+  facingYaw: number;
+  targetEnemyId: string | null;
+}
+
+export interface OpenWorldCombatZone {
+  id: string;
+  kind: 'storm' | 'barricade';
+  ownerCrewId: string;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  timeLeft: number;
+  tickAccum: number;
+  color: string;
+  label: string;
 }
 
 export interface FighterAttackSlots {
   jWeapon: WeaponData;
+  jPower: PowerData | null;
   kPower: PowerData | null;
   lPower: PowerData | null;
   iCombo: PowerData;
+  kit: ClassKitData;
+  fightingStyle: FightingStyleId;
 }
 
 /**
- * Deterministic J / K / L / I attack slot mapping for any recruited crew fighter:
- *  - J: Equipped weapon strike
- *  - K: Primary fruit / weapon technique
- *  - L: Secondary willpower / technique / heal
- *  - I: Coordinated Team Combo (falls back to Crew Combo: Twin Tide Volley so I always fires!)
+ * Deterministic J / K / L / I attack slot mapping resolved from the fighter's
+ * fighting-style kit (`resolveFightingStyle(fighter)`), never flattening skills
+ * by array index or falling back to a universal Twin Tide Volley across styles.
  */
 export function getFighterAttackSlots(
   fighter: CrewMemberData,
   powersDb: PowerData[],
   weaponsDb: WeaponData[],
+  classKitsDb?: ClassKitData[],
 ): FighterAttackSlots {
   const jWeapon = weaponsDb.find((w) => w.id === fighter.weaponId) ?? weaponsDb[0];
-  const fighterPowers = fighter.skills
-    .map((pid) => powersDb.find((p) => p.id === pid))
-    .filter((p): p is PowerData => Boolean(p));
+  const fightingStyle = resolveFightingStyle(fighter);
+  const kit = getClassKitByStyle(fightingStyle, classKitsDb);
+  const lookupPower = (id: string) =>
+    powersDb.find((p) => p.id === id) ?? DEFAULT_POWERS.find((p) => p.id === id) ?? null;
 
-  const nonCombo = fighterPowers.filter((p) => p.category !== 'crew-combo');
-  const ownCombo = fighterPowers.find((p) => p.category === 'crew-combo');
-  const fallbackCombo =
-    powersDb.find((p) => p.id === 'pwr-broadside-sync') ??
-    powersDb.find((p) => p.category === 'crew-combo') ??
-    fighterPowers[fighterPowers.length - 1] ?? {
-      id: 'pwr-team-surge',
-      name: 'Crew Combo: Grand Surge',
-      category: 'crew-combo' as const,
-      actionType: 'action' as const,
-      range: 8.5,
-      staminaCost: 24,
-      damageDice: '3d6+5',
-      scalingStat: 'powerMastery' as const,
-      statusEffect: 'burning' as const,
-      description: 'Coordinated multi-crew strike surging from all standing teammates.',
-    };
+  const jPower = lookupPower(kit.basicPowerId);
+  const kPower = lookupPower(kit.signaturePowerIds[0]);
+  const lPower = lookupPower(kit.signaturePowerIds[1]);
+  const iCombo =
+    lookupPower(kit.burstPowerId) ??
+    powersDb.find((p) => p.requiredFightingStyle === fightingStyle && p.kitSlot === 'burst') ??
+    DEFAULT_POWERS.find((p) => p.id === kit.burstPowerId) ??
+    powersDb[0];
 
   return {
     jWeapon,
-    kPower: nonCombo[0] ?? null,
-    lPower: nonCombo[1] ?? null,
-    iCombo: ownCombo ?? fallbackCombo,
+    jPower,
+    kPower,
+    lPower,
+    iCombo,
+    kit,
+    fightingStyle,
   };
 }
 
@@ -195,15 +302,30 @@ export interface OpenWorldFightState {
   encounterName: string;
   islandId: string;
   enemies: OpenWorldEnemy[];
-  cooldowns: Record<string, number>; // 'weapon' or power.id -> seconds remaining
+  cooldowns: Record<string, number>;
   maxCooldowns: Record<string, number>;
   dodgeCharges: number;
   maxDodgeCharges: number;
-  dodgeCooldownTimer: number; // counts down to recharge 1 charge
+  dodgeCooldownTimer: number;
   dodgeCooldownDuration: number;
   dodgeIframeTimer: number;
   guardBuffTimer: number;
   bolsterBuffTimer: number;
+  bracedBuffTimer: number;
+  classResources: Record<string, ClassResourceRuntime>;
+  playerStatuses: Record<string, Array<{ id: StatusEffectId; timeLeft: number }>>;
+  riposteArmed: Record<string, boolean>;
+  detonationLockouts: Record<string, number>;
+  playerPrimerWindows: Record<string, number>;
+  activeCharge: OpenWorldActiveCharge | null;
+  activeZones: OpenWorldCombatZone[];
+  tauntCrewId: string | null;
+  tauntTimer: number;
+  markedBy: Record<string, string>;
+  elapsedFightTime: number;
+  lastSkillTimestamp: Record<string, number>;
+  aimFeedbackCue: string | null;
+  aimFeedbackTimer: number;
   diceFeed: DiceRollEntry[];
   vfxPulses: OpenWorldVfxPulse[];
   victoryRewardClaimed: boolean;
@@ -212,13 +334,15 @@ export interface OpenWorldFightState {
 let owSeq = 1;
 
 export function getAbilityCooldownDuration(
-  power?: PowerData,
-  weapon?: WeaponData,
+  power?: PowerData | null,
+  weapon?: WeaponData | null,
   feelPreset: CombatFeelPresetId = 'balanced',
 ): number {
   const mult = COMBAT_FEEL_PRESETS[feelPreset].cooldownMult;
   let base: number;
-  if (!power) {
+  if (power?.openWorld?.cooldownSeconds !== undefined) {
+    base = power.openWorld.cooldownSeconds;
+  } else if (!power) {
     base = weapon?.kind === 'heavy' ? 1.35 : weapon?.kind === 'ranged' ? 1.05 : 0.85;
   } else if (power.category === 'crew-combo') {
     base = 9.0;
@@ -227,15 +351,68 @@ export function getAbilityCooldownDuration(
   } else if (power.category === 'weapon-technique') {
     base = 4.5;
   } else {
-    base = 6.0; // willpower / heal
+    base = 6.0;
   }
   return Number(Math.max(0.45, base * mult).toFixed(2));
+}
+
+export function ensureCrewClassResource(
+  fight: OpenWorldFightState,
+  fighter: Pick<CrewMemberData, 'id' | 'role' | 'fightingStyle'>,
+  classKitsDb?: ClassKitData[],
+): { resource: ClassResourceRuntime; kit: ClassKitData } {
+  const kit = getClassKitForFighter(fighter, classKitsDb);
+  const existing = fight.classResources[fighter.id];
+  if (existing && existing.id === kit.resource.id) {
+    return { resource: clampClassResource(existing, kit), kit };
+  }
+  return { resource: createInitialClassResource(kit), kit };
+}
+
+function withCrewResource(
+  fight: OpenWorldFightState,
+  crewId: string,
+  resource: ClassResourceRuntime,
+): Record<string, ClassResourceRuntime> {
+  return {
+    ...fight.classResources,
+    [crewId]: resource,
+  };
+}
+
+function addCrewStatus(
+  map: Record<string, Array<{ id: StatusEffectId; timeLeft: number }>>,
+  crewId: string,
+  statusId: StatusEffectId,
+  duration?: number,
+): Record<string, Array<{ id: StatusEffectId; timeLeft: number }>> {
+  const current = map[crewId] ?? [];
+  const next = current.filter((s) => s.id !== statusId);
+  next.push({ id: statusId, timeLeft: duration ?? OPEN_WORLD_STATUS_SECONDS[statusId] ?? 6.0 });
+  return { ...map, [crewId]: next };
+}
+
+function cleanseCrewStatuses(
+  map: Record<string, Array<{ id: StatusEffectId; timeLeft: number }>>,
+  crewId: string,
+  statusesToRemove: StatusEffectId[],
+): { nextMap: Record<string, Array<{ id: StatusEffectId; timeLeft: number }>>; removed: StatusEffectId[] } {
+  const current = map[crewId] ?? [];
+  const removeSet = new Set(statusesToRemove);
+  const removed = current.filter((s) => removeSet.has(s.id)).map((s) => s.id);
+  const remaining = current.filter((s) => !removeSet.has(s.id));
+  return {
+    nextMap: { ...map, [crewId]: remaining },
+    removed,
+  };
 }
 
 export function createOpenWorldFightState(params: {
   encounter: EncounterData;
   activeFighter: CrewMemberData;
+  squad?: CrewMemberData[];
   enemiesDb: EnemyData[];
+  classKitsDb?: ClassKitData[];
   centerPos: { x: number; y: number; z: number };
   getGroundHeight: (x: number, z: number) => number;
 }): OpenWorldFightState {
@@ -294,6 +471,19 @@ export function createOpenWorldFightState(params: {
     };
   });
 
+  const classResources: Record<string, ClassResourceRuntime> = {};
+  const initRoster = params.squad && params.squad.length > 0 ? params.squad : [params.activeFighter];
+  for (const member of initRoster) {
+    const kit = getClassKitForFighter(member, params.classKitsDb);
+    classResources[member.id] = createInitialClassResource(kit);
+  }
+  if (!classResources[params.activeFighter.id]) {
+    const activeKit = getClassKitForFighter(params.activeFighter, params.classKitsDb);
+    classResources[params.activeFighter.id] = createInitialClassResource(activeKit);
+  }
+
+  const activeKit = getClassKitForFighter(params.activeFighter, params.classKitsDb);
+
   return {
     encounterId: params.encounter.id,
     encounterName: params.encounter.name,
@@ -308,12 +498,27 @@ export function createOpenWorldFightState(params: {
     dodgeIframeTimer: 0,
     guardBuffTimer: 0,
     bolsterBuffTimer: 0,
+    bracedBuffTimer: 0,
+    classResources,
+    playerStatuses: {},
+    riposteArmed: {},
+    detonationLockouts: {},
+    playerPrimerWindows: {},
+    activeCharge: null,
+    activeZones: [],
+    tauntCrewId: null,
+    tauntTimer: 0,
+    markedBy: {},
+    elapsedFightTime: 0,
+    lastSkillTimestamp: {},
+    aimFeedbackCue: null,
+    aimFeedbackTimer: 0,
     diceFeed: [
       {
         id: `ow-roll-${owSeq++}`,
         timestamp: Date.now(),
         actorName: params.activeFighter.name,
-        label: 'Free-Roam Clash',
+        label: `${activeKit.name} · Clash`,
         total: enemies.length,
         detail: `Engaged ${params.encounter.name}! (${dodgeProfile.maxCharges} Dodges · ${dodgeProfile.cooldownSeconds}s CD)`,
       },
@@ -329,6 +534,8 @@ export function createBossTestFightState(params: {
   telegraphStyle: TelegraphStyleId;
   feelPreset: CombatFeelPresetId;
   activeFighter: CrewMemberData;
+  squad?: CrewMemberData[];
+  classKitsDb?: ClassKitData[];
   islandId: string;
   centerPos: { x: number; y: number; z: number };
   facingYaw: number;
@@ -382,6 +589,17 @@ export function createBossTestFightState(params: {
     telegraphAttackName: spec.primaryTelegraphName,
   };
 
+  const classResources: Record<string, ClassResourceRuntime> = {};
+  const initRoster = params.squad && params.squad.length > 0 ? params.squad : [params.activeFighter];
+  for (const member of initRoster) {
+    const kit = getClassKitForFighter(member, params.classKitsDb);
+    classResources[member.id] = createInitialClassResource(kit);
+  }
+  if (!classResources[params.activeFighter.id]) {
+    const activeKit = getClassKitForFighter(params.activeFighter, params.classKitsDb);
+    classResources[params.activeFighter.id] = createInitialClassResource(activeKit);
+  }
+
   return {
     encounterId: `boss-test-${spec.id}`,
     encounterName: `${spec.name} (${params.telegraphStyle.toUpperCase()} Telegraphs)`,
@@ -396,6 +614,21 @@ export function createBossTestFightState(params: {
     dodgeIframeTimer: 0,
     guardBuffTimer: 0,
     bolsterBuffTimer: 0,
+    bracedBuffTimer: 0,
+    classResources,
+    playerStatuses: {},
+    riposteArmed: {},
+    detonationLockouts: {},
+    playerPrimerWindows: {},
+    activeCharge: null,
+    activeZones: [],
+    tauntCrewId: null,
+    tauntTimer: 0,
+    markedBy: {},
+    elapsedFightTime: 0,
+    lastSkillTimestamp: {},
+    aimFeedbackCue: null,
+    aimFeedbackTimer: 0,
     diceFeed: [
       {
         id: `ow-roll-${owSeq++}`,
@@ -440,52 +673,405 @@ export function isPositionInsideBossTelegraph(
     return diff <= Math.PI * 0.34;
   }
   if (boss.telegraphStyle === 'wave') {
-    // Shockwave ring hits outside a tiny safe core or full band
     return dist <= radius * 1.15;
   }
   return true;
 }
 
-/** Execute a real-time DBZ-style attack/power with cooldown + D&D d20 hit roll & damage dice */
+/**
+ * Cancel an active charged burst skill (e.g. Gilded Execution on move/dodge/swap/mode switch):
+ * refunds 50% of spent resource rounded down and sets a 1.5s short cooldown.
+ */
+export function cancelOpenWorldCharge(
+  fight: OpenWorldFightState,
+  reason: string,
+  classKitsDb?: ClassKitData[],
+): { fight: OpenWorldFightState; cancelled: boolean; refundedResource: number } {
+  const charge = fight.activeCharge;
+  if (!charge) return { fight, cancelled: false, refundedResource: 0 };
+
+  const refund = Math.floor(charge.resourceSpent * 0.5);
+  const nextResources = { ...fight.classResources };
+  const curRes = nextResources[charge.crewId];
+  if (curRes && refund > 0) {
+    const maxVal = curRes.max;
+    nextResources[charge.crewId] = {
+      ...curRes,
+      value: Math.min(maxVal, curRes.value + refund),
+    };
+  }
+  void classKitsDb;
+
+  const cdKey = charge.powerId;
+  const nextCooldowns = {
+    ...fight.cooldowns,
+    [cdKey]: CHARGE_CANCEL_COOLDOWN_SECONDS,
+    'team-combo': CHARGE_CANCEL_COOLDOWN_SECONDS,
+  };
+  const nextMaxCooldowns = {
+    ...fight.maxCooldowns,
+    [cdKey]: CHARGE_CANCEL_COOLDOWN_SECONDS,
+    'team-combo': CHARGE_CANCEL_COOLDOWN_SECONDS,
+  };
+
+  return {
+    cancelled: true,
+    refundedResource: refund,
+    fight: {
+      ...fight,
+      activeCharge: null,
+      classResources: nextResources,
+      cooldowns: nextCooldowns,
+      maxCooldowns: nextMaxCooldowns,
+      aimFeedbackCue: `${charge.powerName} cancelled (${reason}) · +${refund} refunded`,
+      aimFeedbackTimer: 2.0,
+      diceFeed: [
+        ...fight.diceFeed,
+        {
+          id: `ow-roll-${owSeq++}`,
+          timestamp: Date.now(),
+          actorName: charge.powerName,
+          label: 'Charge Cancelled',
+          total: refund,
+          detail: `Cancelled (${reason}) — refunded ${refund} resource (${CHARGE_CANCEL_COOLDOWN_SECONDS}s short CD)`,
+        },
+      ].slice(-14),
+    },
+  };
+}
+
+/**
+ * Execute a real-time fighting-style strike/power with:
+ *  - Two-axis melee strike geometry (`meleeStrike.ts`) — Z-Burst lunge ONLY in Target Lock or authored dashDistance
+ *  - Free Aim vs Target Lock ranged targeting with per-power `beamHalfWidth` & "No lock" cue
+ *  - Class resources, charged skills (Gilded Execution / Field Surgery), Riposte, Hunter's Mark,
+ *    Triage cleanse, Galley Tonic, Weather-Mage interrupt (<2m), Marksman soft-fail (<3m),
+ *    4.0s per-target detonation lockout, and 2.5s player-priority primer window.
+ */
 export function resolveOpenWorldPlayerAction(params: {
   fight: OpenWorldFightState;
   actor: CrewMemberData;
   actorPos: { x: number; y: number; z: number };
+  facingYaw?: number;
+  aimMode?: AimMode;
+  aimPoint?: { x: number; z: number } | null;
   targetEnemyId: string | null;
   weapon?: WeaponData;
   power?: PowerData;
+  powersDb?: PowerData[];
+  classKitsDb?: ClassKitData[];
+  standingAllies?: CrewMemberData[];
   feelPreset?: CombatFeelPresetId;
+  skipCharge?: boolean;
+  allowUnderResourcedFallback?: boolean;
   rng?: RngFn;
 }): {
   fight: OpenWorldFightState;
   executed: boolean;
+  startedCharge?: boolean;
   staminaSpent: number;
   healSelf: number;
+  healAllies: number;
+  cleanseAllies?: StatusEffectId[];
   dashToPos?: { x: number; z: number };
   hitLanded: boolean;
+  noLockCue?: boolean;
+  softFailed?: boolean;
+  interrupted?: boolean;
+  detonatedCount?: number;
 } {
   const rng = params.rng ?? Math.random;
   const feelPreset = params.feelPreset ?? 'balanced';
   const feelCfg = COMBAT_FEEL_PRESETS[feelPreset];
-  const { fight, actor, actorPos, weapon, power } = params;
-  const slotKey = power ? power.id : 'weapon';
+  const { fight, actor, actorPos, weapon, power, classKitsDb } = params;
+  const powersDb = params.powersDb && params.powersDb.length > 0 ? params.powersDb : DEFAULT_POWERS;
+  const { resource: initialResource, kit } = ensureCrewClassResource(fight, actor, classKitsDb);
+  const effectivePower =
+    power ?? powersDb.find((p) => p.id === kit.basicPowerId) ?? DEFAULT_POWERS.find((p) => p.id === kit.basicPowerId);
 
-  // Cooldown check
-  if ((fight.cooldowns[slotKey] ?? 0) > 0.02) {
-    return { fight, executed: false, staminaSpent: 0, healSelf: 0, hitLanded: false };
+  const slotKey = power ? (power.kitSlot === 'burst' ? 'team-combo' : power.id) : 'weapon';
+  const secondaryCdKey = power ? power.id : 'weapon';
+
+  // Reject if currently charging another skill
+  if (fight.activeCharge && !params.skipCharge) {
+    return {
+      fight,
+      executed: false,
+      staminaSpent: 0,
+      healSelf: 0,
+      healAllies: 0,
+      hitLanded: false,
+    };
   }
 
-  const cdDuration = getAbilityCooldownDuration(power, weapon, feelPreset);
-  const staminaCost = power ? power.staminaCost : Math.max(4, Math.floor((weapon?.staminaCost ?? 8) * 0.5));
+  // Cooldown check
+  if ((fight.cooldowns[slotKey] ?? 0) > 0.02 || (fight.cooldowns[secondaryCdKey] ?? 0) > 0.02) {
+    return {
+      fight,
+      executed: false,
+      staminaSpent: 0,
+      healSelf: 0,
+      healAllies: 0,
+      hitLanded: false,
+    };
+  }
 
-  // Self-buff or heal power
-  if (power && (power.healAmount || power.damageDice === '0d0')) {
+  const cdDuration = getAbilityCooldownDuration(effectivePower, weapon, feelPreset);
+  const allyBonusStamina =
+    power?.kitSlot === 'burst' && (params.standingAllies?.length ?? 0) > 2
+      ? ((params.standingAllies?.length ?? 0) - 2) * 4
+      : 0;
+  const staminaCost = power
+    ? power.staminaCost + allyBonusStamina
+    : Math.max(4, Math.floor((weapon?.staminaCost ?? 8) * 0.5));
+
+  // Resource cost check
+  const reqCost = power?.openWorld?.resourceCost ?? 0;
+  let resourcePenaltyMult = 1.0;
+  let resourceSpent = 0;
+  if (reqCost > 0) {
+    if (initialResource.value < reqCost) {
+      if (params.allowUnderResourcedFallback && power?.kitSlot === 'burst' && !power.openWorld?.chargeSeconds) {
+        resourcePenaltyMult = 0.7;
+        resourceSpent = Math.floor(initialResource.value);
+      } else {
+        const cue = `Need ${reqCost} ${initialResource.label} (have ${Math.floor(initialResource.value)})`;
+        return {
+          fight: {
+            ...fight,
+            aimFeedbackCue: cue,
+            aimFeedbackTimer: 1.8,
+            diceFeed: [
+              ...fight.diceFeed,
+              {
+                id: `ow-roll-${owSeq++}`,
+                timestamp: Date.now(),
+                actorName: actor.name,
+                label: power?.name ?? 'Skill',
+                total: Math.floor(initialResource.value),
+                detail: cue,
+              },
+            ].slice(-14),
+          },
+          executed: false,
+          staminaSpent: 0,
+          healSelf: 0,
+          healAllies: 0,
+          hitLanded: false,
+        };
+      }
+    } else {
+      resourceSpent = reqCost;
+    }
+  }
+
+  const aimMode: AimMode = params.aimMode ?? (params.targetEnemyId ? 'target-lock' : 'free-aim');
+  const facingYaw = params.facingYaw ?? 0;
+
+  // Charged skill startup (Gilded Execution 1.2s, Field Surgery 1.4s)
+  if (power?.openWorld?.chargeSeconds && power.openWorld.chargeSeconds > 0 && !params.skipCharge) {
+    // Check Target Lock before committing to a charged beam
+    if (power.openWorld.hitShape === 'beam' && aimMode === 'target-lock') {
+      const hasLocked = fight.enemies.some((e) => e.hp > 0 && e.id === params.targetEnemyId);
+      if (!hasLocked) {
+        return {
+          fight: {
+            ...fight,
+            aimFeedbackCue: 'No lock — select a target [Q/E] or switch to Free Aim [R]',
+            aimFeedbackTimer: 1.8,
+          },
+          executed: false,
+          staminaSpent: 0,
+          healSelf: 0,
+          healAllies: 0,
+          hitLanded: false,
+          noLockCue: true,
+        };
+      }
+    }
+
+    const updatedRes = clampClassResource(
+      {
+        ...initialResource,
+        value: Math.max(0, initialResource.value - resourceSpent),
+        lastBeatTime: fight.elapsedFightTime,
+      },
+      kit,
+    );
+    const charge: OpenWorldActiveCharge = {
+      crewId: actor.id,
+      powerId: power.id,
+      powerName: power.name,
+      elapsed: 0,
+      duration: power.openWorld.chargeSeconds,
+      cancelOnMove: Boolean(power.openWorld.cancelOnMove),
+      resourceSpent,
+      staminaSpent: staminaCost,
+      aimMode,
+      aimPoint: params.aimPoint ?? null,
+      facingYaw,
+      targetEnemyId: params.targetEnemyId,
+    };
+    return {
+      fight: {
+        ...fight,
+        classResources: withCrewResource(fight, actor.id, updatedRes),
+        activeCharge: charge,
+        lastSkillTimestamp: { ...fight.lastSkillTimestamp, [actor.id]: fight.elapsedFightTime },
+        diceFeed: [
+          ...fight.diceFeed,
+          {
+            id: `ow-roll-${owSeq++}`,
+            timestamp: Date.now(),
+            actorName: actor.name,
+            label: `Charging · ${power.name}`,
+            total: Math.round(power.openWorld.chargeSeconds * 10) / 10,
+            detail: `Channeling ${power.name} (${power.openWorld.chargeSeconds.toFixed(1)}s${power.openWorld.cancelOnMove ? ' · hold still!' : ''})`,
+          },
+        ].slice(-14),
+      },
+      executed: true,
+      startedCharge: true,
+      staminaSpent: staminaCost,
+      healSelf: 0,
+      healAllies: 0,
+      hitLanded: false,
+    };
+  }
+
+  // Helper to apply resource spend + gain
+  const gainAmt = effectivePower?.openWorld?.resourceGain ?? 0;
+  const applyResourceDelta = (
+    baseRes: ClassResourceRuntime,
+    spent: number,
+    gained: number,
+  ): ClassResourceRuntime => {
+    const net = baseRes.value - spent + gained;
+    return clampClassResource(
+      {
+        ...baseRes,
+        value: net,
+        lastBeatTime: gained > 0 || spent > 0 ? fight.elapsedFightTime : baseRes.lastBeatTime,
+        decaying: false,
+      },
+      kit,
+    );
+  };
+
+  const nextCooldowns = {
+    ...fight.cooldowns,
+    [slotKey]: cdDuration,
+    ...(power ? { [power.id]: cdDuration } : {}),
+  };
+  const nextMaxCooldowns = {
+    ...fight.maxCooldowns,
+    [slotKey]: cdDuration,
+    ...(power ? { [power.id]: cdDuration } : {}),
+  };
+
+  // =========================================================================
+  // 1. SELF-BUFF / AURA / SUPPORT HEAL / BARRICADE COVER SKILLS
+  // =========================================================================
+  const hitShape = effectivePower?.openWorld?.hitShape ?? (weapon?.kind === 'ranged' ? 'projectile' : 'melee-arc');
+  const isPureSupport = Boolean(
+    power &&
+      (power.damageDice === '0d0' ||
+        hitShape === 'self-buff' ||
+        (hitShape === 'aura' && (power.healAmount ?? 0) > 0 && power.damageDice === '0d0')),
+  );
+
+  if (power && isPureSupport) {
+    const nextRes = applyResourceDelta(initialResource, params.skipCharge ? 0 : resourceSpent, gainAmt);
+    let nextPlayerStatuses = { ...fight.playerStatuses };
+    let nextRiposte = { ...fight.riposteArmed };
+    let guardBuffTimer = fight.guardBuffTimer;
+    let bolsterBuffTimer = fight.bolsterBuffTimer;
+    let bracedBuffTimer = fight.bracedBuffTimer;
+    let tauntCrewId = fight.tauntCrewId;
+    let tauntTimer = fight.tauntTimer;
+    let dashToPos: { x: number; z: number } | undefined;
+
+    if (power.statusEffect === 'guarded') {
+      guardBuffTimer = OPEN_WORLD_STATUS_SECONDS.guarded;
+      nextPlayerStatuses = addCrewStatus(nextPlayerStatuses, actor.id, 'guarded');
+    }
+    if (power.statusEffect === 'bolstered') {
+      bolsterBuffTimer = OPEN_WORLD_STATUS_SECONDS.bolstered;
+      nextPlayerStatuses = addCrewStatus(nextPlayerStatuses, actor.id, 'bolstered');
+    }
+    if (power.statusEffect === 'braced') {
+      bracedBuffTimer = OPEN_WORLD_STATUS_SECONDS.braced;
+      nextPlayerStatuses = addCrewStatus(nextPlayerStatuses, actor.id, 'braced');
+    }
+    if (power.id === 'pwr-brace-plate') {
+      guardBuffTimer = OPEN_WORLD_STATUS_SECONDS.guarded;
+      bracedBuffTimer = OPEN_WORLD_STATUS_SECONDS.braced;
+      nextPlayerStatuses = addCrewStatus(nextPlayerStatuses, actor.id, 'guarded');
+      nextPlayerStatuses = addCrewStatus(nextPlayerStatuses, actor.id, 'braced');
+      tauntCrewId = actor.id;
+      tauntTimer = 6.0;
+    }
+    if (power.openWorld?.grantsRiposte) {
+      nextRiposte = { ...nextRiposte, [actor.id]: true };
+      bracedBuffTimer = OPEN_WORLD_STATUS_SECONDS.braced;
+      nextPlayerStatuses = addCrewStatus(nextPlayerStatuses, actor.id, 'braced');
+    }
+    if (power.openWorld?.dashDistance && power.openWorld.dashDistance > 0) {
+      // Sidestep / Foresight Step dash perpendicular-back or along facing
+      const stepYaw = power.id === 'pwr-foresight-step' ? facingYaw + Math.PI * 0.5 : facingYaw;
+      dashToPos = {
+        x: actorPos.x + Math.sin(stepYaw) * power.openWorld.dashDistance,
+        z: actorPos.z + Math.cos(stepYaw) * power.openWorld.dashDistance,
+      };
+    }
+
+    const cleanseList = power.openWorld?.cleanseStatuses ?? [];
+    let cleansedNames: StatusEffectId[] = [];
+    if (cleanseList.length > 0) {
+      const cleaned = cleanseCrewStatuses(nextPlayerStatuses, actor.id, cleanseList);
+      nextPlayerStatuses = cleaned.nextMap;
+      cleansedNames = cleaned.removed;
+      for (const ally of params.standingAllies ?? []) {
+        const ac = cleanseCrewStatuses(nextPlayerStatuses, ally.id, cleanseList);
+        nextPlayerStatuses = ac.nextMap;
+      }
+    }
+
+    const rawHeal = power.healAmount ?? 0;
+    const isPartyPool = power.id === 'pwr-field-surgery';
+    const partySize = Math.max(1, 1 + (params.standingAllies?.length ?? 0));
+    const perMemberHeal = isPartyPool ? Math.max(12, Math.round(rawHeal / Math.min(3, partySize))) : rawHeal;
+    const isAllyAura = hitShape === 'aura';
+
+    const detailParts: string[] = [];
+    if (rawHeal > 0) {
+      detailParts.push(
+        isPartyPool
+          ? `Party Surgery pool +${rawHeal} HP (+${perMemberHeal} each)`
+          : `Restored +${rawHeal} HP`,
+      );
+    }
+    if (cleansedNames.length > 0) detailParts.push(`Cleansed ${cleansedNames.join(', ')}`);
+    else if (cleanseList.length > 0) detailParts.push('Cleansed debuffs');
+    if (power.openWorld?.grantsRiposte) detailParts.push('Riposte Armed (negates 1 hit + counter)');
+    if (power.id === 'pwr-brace-plate') detailParts.push('Guarded + Braced + Taunt 7.5m');
+    if (power.statusEffect) detailParts.push(`+${power.statusEffect.toUpperCase()}`);
+    if (dashToPos) detailParts.push(`Sidestep ${power.openWorld?.dashDistance}m`);
+    detailParts.push(`${cdDuration}s CD`);
+
     const nextFight: OpenWorldFightState = {
       ...fight,
-      cooldowns: { ...fight.cooldowns, [slotKey]: cdDuration },
-      maxCooldowns: { ...fight.maxCooldowns, [slotKey]: cdDuration },
-      guardBuffTimer: power.statusEffect === 'guarded' ? 6.0 : fight.guardBuffTimer,
-      bolsterBuffTimer: power.statusEffect === 'bolstered' ? 6.0 : fight.bolsterBuffTimer,
+      cooldowns: nextCooldowns,
+      maxCooldowns: nextMaxCooldowns,
+      guardBuffTimer,
+      bolsterBuffTimer,
+      bracedBuffTimer,
+      tauntCrewId,
+      tauntTimer,
+      classResources: withCrewResource(fight, actor.id, nextRes),
+      playerStatuses: nextPlayerStatuses,
+      riposteArmed: nextRiposte,
+      lastSkillTimestamp: { ...fight.lastSkillTimestamp, [actor.id]: fight.elapsedFightTime },
       diceFeed: [
         ...fight.diceFeed,
         {
@@ -493,146 +1079,469 @@ export function resolveOpenWorldPlayerAction(params: {
           timestamp: Date.now(),
           actorName: actor.name,
           label: power.name,
-          total: power.healAmount ?? 3,
-          detail: power.healAmount
-            ? `Restored +${power.healAmount} HP (${cdDuration}s CD)`
-            : `Activated ${power.statusEffect?.toUpperCase() ?? 'BUFF'} for 6s (${cdDuration}s CD)`,
+          total: rawHeal > 0 ? rawHeal : 1,
+          detail: detailParts.join(' · '),
         },
-      ].slice(-12),
+      ].slice(-14),
       vfxPulses: [
         ...fight.vfxPulses.slice(-6),
         {
           id: `vfx-${owSeq++}`,
-          kind: 'guard',
+          kind: rawHeal > 0 ? 'heal' : 'guard',
           x: actorPos.x,
           y: actorPos.y + 1.1,
           z: actorPos.z,
-          color: '#4fd1c5',
+          color: kit.accentColor,
           createdAt: Date.now(),
         },
       ],
     };
+
     return {
       fight: nextFight,
       executed: true,
-      staminaSpent: staminaCost,
-      healSelf: power.healAmount ?? 0,
+      staminaSpent: params.skipCharge ? 0 : staminaCost,
+      healSelf: perMemberHeal,
+      healAllies: isAllyAura ? perMemberHeal : 0,
+      cleanseAllies: cleanseList.length > 0 ? cleanseList : undefined,
+      dashToPos,
       hitLanded: true,
     };
   }
 
-  // Pick locked target or nearest living enemy
+  // =========================================================================
+  // 2. OFFENSIVE & HYBRID SKILLS (Melee Geometry, Ranged Aim, Zone, Aura)
+  // =========================================================================
   const living = fight.enemies.filter((e) => e.hp > 0);
   if (living.length === 0) {
-    return { fight, executed: false, staminaSpent: 0, healSelf: 0, hitLanded: false };
-  }
-
-  let target = living.find((e) => e.id === params.targetEnemyId);
-  if (!target) {
-    target = [...living].sort(
-      (a, b) =>
-        Math.hypot(a.x - actorPos.x, a.z - actorPos.z) -
-        Math.hypot(b.x - actorPos.x, b.z - actorPos.z),
-    )[0];
-  }
-
-  const dist = Math.hypot(target.x - actorPos.x, target.z - actorPos.z);
-  const baseRange = (power ? power.range : weapon?.range ?? 3.4) + 1.8;
-  const maxLunge = 15.5 + feelCfg.lungeRangeBonus;
-  let dashToPos: { x: number; z: number } | undefined;
-
-  // DBZ-style Z-Burst lunge when attacking within reach!
-  if (dist > baseRange && dist <= maxLunge) {
-    const stopDist = Math.max(1.8, baseRange * 0.65);
-    const ratio = (dist - stopDist) / dist;
-    dashToPos = {
-      x: actorPos.x + (target.x - actorPos.x) * ratio,
-      z: actorPos.z + (target.z - actorPos.z) * ratio,
+    return {
+      fight,
+      executed: false,
+      staminaSpent: 0,
+      healSelf: 0,
+      healAllies: 0,
+      hitLanded: false,
     };
-  } else if (dist > maxLunge) {
+  }
+
+  // Weather-Mage Squall Bolt close-quarters interrupt (< 2m enemy crowds caster)
+  if (power?.id === 'pwr-squall-bolt') {
+    const crowding = living.find((e) => Math.hypot(e.x - actorPos.x, e.z - actorPos.z) < 2.0);
+    if (crowding) {
+      const shortCd = 1.5;
+      return {
+        fight: {
+          ...fight,
+          cooldowns: { ...fight.cooldowns, [slotKey]: shortCd, [power.id]: shortCd },
+          maxCooldowns: { ...fight.maxCooldowns, [slotKey]: shortCd, [power.id]: shortCd },
+          aimFeedbackCue: `Squall Bolt interrupted — ${crowding.name} inside 2m!`,
+          aimFeedbackTimer: 2.0,
+          diceFeed: [
+            ...fight.diceFeed,
+            {
+              id: `ow-roll-${owSeq++}`,
+              timestamp: Date.now(),
+              actorName: actor.name,
+              label: `${power.name} Interrupted`,
+              total: 0,
+              isMiss: true,
+              detail: `${crowding.name} crowded within 2m — cast interrupted (${shortCd}s CD)`,
+            },
+          ].slice(-14),
+        },
+        executed: true,
+        staminaSpent: Math.floor(staminaCost * 0.5),
+        healSelf: 0,
+        healAllies: 0,
+        hitLanded: false,
+        interrupted: true,
+      };
+    }
+  }
+
+  let effectiveActorPos = { ...actorPos };
+  let dashToPos: { x: number; z: number } | undefined;
+  let strikeYaw = facingYaw;
+  let hitTargets: OpenWorldEnemy[] = [];
+  let beamEnd: { x: number; z: number } | undefined;
+  let softFailed = false;
+  let spawnedZone: OpenWorldCombatZone | null = null;
+
+  const isMeleeShape = hitShape === 'melee-arc' || hitShape === 'cone';
+  const isRangedShape = hitShape === 'projectile' || hitShape === 'beam';
+  const isZoneShape = hitShape === 'zone';
+  const isAuraOffensive = hitShape === 'aura';
+
+  if (isMeleeShape) {
+    const profile = resolveMeleeStrikeProfile(weapon, effectivePower, kit);
+    const authoredDash = effectivePower?.openWorld?.dashDistance ?? 0;
+
+    if (aimMode === 'target-lock' && params.targetEnemyId) {
+      const locked = living.find((e) => e.id === params.targetEnemyId);
+      if (locked) {
+        const dx = locked.x - actorPos.x;
+        const dz = locked.z - actorPos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.05) strikeYaw = Math.atan2(dx, dz);
+
+        const maxLunge = 15.5 + feelCfg.lungeRangeBonus;
+        if (dist > profile.reach && dist <= maxLunge) {
+          const stopDist = Math.max(1.2, profile.reach * 0.65);
+          const ratio = Math.max(0, (dist - stopDist) / dist);
+          dashToPos = {
+            x: actorPos.x + dx * ratio,
+            z: actorPos.z + dz * ratio,
+          };
+          effectiveActorPos = { x: dashToPos.x, y: actorPos.y, z: dashToPos.z };
+        } else if (dist > maxLunge) {
+          return {
+            fight: {
+              ...fight,
+              aimFeedbackCue: `${locked.name} is ${dist.toFixed(1)}m away — close in!`,
+              aimFeedbackTimer: 1.6,
+              diceFeed: [
+                ...fight.diceFeed,
+                {
+                  id: `ow-roll-${owSeq++}`,
+                  timestamp: Date.now(),
+                  actorName: actor.name,
+                  label: 'Out of Reach',
+                  total: Math.round(dist),
+                  detail: `${locked.name} is ${dist.toFixed(1)}m away — close in or lock on!`,
+                },
+              ].slice(-14),
+            },
+            executed: false,
+            staminaSpent: 0,
+            healSelf: 0,
+            healAllies: 0,
+            hitLanded: false,
+          };
+        }
+      }
+    } else if (authoredDash > 0) {
+      // Free Aim with an explicit dash power (e.g. Rising Slash 2.2m, Twin Eclipse 4.0m)
+      dashToPos = {
+        x: actorPos.x + Math.sin(strikeYaw) * authoredDash,
+        z: actorPos.z + Math.cos(strikeYaw) * authoredDash,
+      };
+      effectiveActorPos = { x: dashToPos.x, y: actorPos.y, z: dashToPos.z };
+    }
+
+    hitTargets = filterMeleeTargets(effectiveActorPos, strikeYaw, living, profile);
+    // Single-target narrow strikes hit the closest target inside the wedge; wide arcs/cones cleave all inside!
+    if (profile.strikeShape === 'narrow' && hitTargets.length > 1) {
+      hitTargets = [hitTargets[0]];
+    }
+  } else if (isRangedShape) {
+    const range = effectivePower?.range ?? weapon?.range ?? 14;
+    const beamHalfWidth = effectivePower?.openWorld?.aim?.beamHalfWidth ?? DEFAULT_BEAM_HALF_WIDTH;
+    const rangedRes = filterRangedTargets({
+      origin: actorPos,
+      aimMode,
+      aimPoint: params.aimPoint,
+      facingYaw,
+      range,
+      beamHalfWidth,
+      lockedTargetId: params.targetEnemyId,
+      targets: living,
+      pierce: hitShape === 'beam',
+    });
+
+    if (rangedRes.noLockCue) {
+      return {
+        fight: {
+          ...fight,
+          aimFeedbackCue: 'No lock — lock a target [Q/E] or press [R] for Free Aim',
+          aimFeedbackTimer: 1.8,
+          diceFeed: [
+            ...fight.diceFeed,
+            {
+              id: `ow-roll-${owSeq++}`,
+              timestamp: Date.now(),
+              actorName: actor.name,
+              label: 'No Lock',
+              total: 0,
+              isMiss: true,
+              detail: 'Target Lock active with no locked target — press [Q/E] or toggle Free Aim [R].',
+            },
+          ].slice(-14),
+        },
+        executed: false,
+        staminaSpent: 0,
+        healSelf: 0,
+        healAllies: 0,
+        hitLanded: false,
+        noLockCue: true,
+      };
+    }
+
+    strikeYaw = rangedRes.aimYaw;
+    beamEnd = rangedRes.beamEnd;
+    hitTargets = rangedRes.hits;
+
+    // Crow's-Nest Marksman <3m melee soft-fail
+    const minRange = effectivePower?.openWorld?.aim?.minRange ?? 0;
+    if (minRange >= 3.0 && hitTargets.length > 0) {
+      const closestDist = Math.hypot(hitTargets[0].x - actorPos.x, hitTargets[0].z - actorPos.z);
+      if (closestDist < minRange) {
+        softFailed = true;
+      }
+    }
+  } else if (isZoneShape && power) {
+    const radius = power.openWorld?.radius ?? power.aoeRadius ?? 4.2;
+    const locked = params.targetEnemyId ? living.find((e) => e.id === params.targetEnemyId) : undefined;
+    const zoneCenter =
+      power.id === 'pwr-drydock-barricade'
+        ? { x: actorPos.x + Math.sin(facingYaw) * 1.8, y: actorPos.y, z: actorPos.z + Math.cos(facingYaw) * 1.8 }
+        : locked
+          ? { x: locked.x, y: locked.y, z: locked.z }
+          : params.aimPoint
+            ? { x: params.aimPoint.x, y: actorPos.y, z: params.aimPoint.z }
+            : { x: actorPos.x + Math.sin(facingYaw) * 5.0, y: actorPos.y, z: actorPos.z + Math.cos(facingYaw) * 5.0 };
+
+    spawnedZone = {
+      id: `ow-zone-${owSeq++}`,
+      kind: power.id === 'pwr-drydock-barricade' ? 'barricade' : 'storm',
+      ownerCrewId: actor.id,
+      x: zoneCenter.x,
+      y: zoneCenter.y,
+      z: zoneCenter.z,
+      radius,
+      timeLeft: power.openWorld?.zoneDurationSeconds ?? 6.0,
+      tickAccum: 0,
+      color: power.id === 'pwr-drydock-barricade' ? '#a3e635' : '#4fd1c5',
+      label: power.name,
+    };
+
+    hitTargets = living.filter((e) => Math.hypot(e.x - zoneCenter.x, e.z - zoneCenter.z) <= radius + 0.35);
+  } else if (isAuraOffensive && power) {
+    const radius = power.openWorld?.radius ?? power.aoeRadius ?? 6.0;
+    hitTargets = living.filter((e) => Math.hypot(e.x - actorPos.x, e.z - actorPos.z) <= radius + 0.35);
+  }
+
+  // Whiffed swing/shot (still executes cooldown, zero auto-pull in Free Aim!)
+  if (hitTargets.length === 0 && !spawnedZone) {
+    const nextRes = applyResourceDelta(initialResource, params.skipCharge ? 0 : resourceSpent, 0);
     return {
       fight: {
         ...fight,
+        cooldowns: nextCooldowns,
+        maxCooldowns: nextMaxCooldowns,
+        classResources: withCrewResource(fight, actor.id, nextRes),
+        lastSkillTimestamp: { ...fight.lastSkillTimestamp, [actor.id]: fight.elapsedFightTime },
         diceFeed: [
           ...fight.diceFeed,
           {
             id: `ow-roll-${owSeq++}`,
             timestamp: Date.now(),
             actorName: actor.name,
-            label: 'Out of Reach',
-            total: Math.round(dist),
-            detail: `${target.name} is ${dist.toFixed(1)}m away — close in or lock on!`,
+            label: power ? power.name : weapon?.name ?? 'Strike',
+            total: 0,
+            isMiss: true,
+            detail: isMeleeShape
+              ? `Swung ${power ? power.name : weapon?.name ?? 'weapon'} — no targets inside strike arc`
+              : `Fired ${power ? power.name : weapon?.name ?? 'shot'} — missed target line`,
           },
-        ].slice(-12),
+        ].slice(-14),
+        vfxPulses: [
+          ...fight.vfxPulses.slice(-5),
+          {
+            id: `vfx-${owSeq++}`,
+            kind: isRangedShape ? 'beam' : 'slash',
+            x: effectiveActorPos.x + Math.sin(strikeYaw) * 1.4,
+            y: effectiveActorPos.y + 1.1,
+            z: effectiveActorPos.z + Math.cos(strikeYaw) * 1.4,
+            endX: beamEnd?.x,
+            endZ: beamEnd?.z,
+            color: kit.accentColor,
+            createdAt: Date.now(),
+          },
+        ],
       },
-      executed: false,
-      staminaSpent: 0,
+      executed: true,
+      staminaSpent: params.skipCharge ? 0 : staminaCost,
       healSelf: 0,
+      healAllies: 0,
+      dashToPos,
       hitLanded: false,
     };
   }
 
-  // Roll D&D d20 To-Hit & Dice Damage!
-  const scalingStatVal = power
-    ? actor.stats[power.scalingStat]
+  // Roll D&D d20 To-Hit & Dice Damage across every hit target!
+  const scalingStatVal = effectivePower
+    ? actor.stats[effectivePower.scalingStat]
     : weapon?.kind === 'ranged'
       ? actor.stats.speed
       : actor.stats.strength;
 
-  const highGroundBonus = actorPos.y - target.y >= 0.9 ? 2 : 0;
-  const bolsterBonus = fight.bolsterBuffTimer > 0 ? 3 : 0;
-  const attackMod = statToModifier(scalingStatVal) + (weapon?.attackBonus ?? 2) + highGroundBonus + bolsterBonus;
+  const nextDetonationLockouts = { ...fight.detonationLockouts };
+  const nextPrimerWindows = { ...fight.playerPrimerWindows };
+  const nextMarkedBy = { ...fight.markedBy };
+  let nextPlayerStatuses = { ...fight.playerStatuses };
+  let nextRiposte = { ...fight.riposteArmed };
+  let guardBuffTimer = fight.guardBuffTimer;
+  let bracedBuffTimer = fight.bracedBuffTimer;
 
-  const d20 = rollD20(rng);
-  const totalRoll = d20 + attackMod;
-  const isCrit = d20 === 20;
-  const targetAc = target.defense - (target.statuses.some((s) => s.id === 'stunned') ? 2 : 0);
-  const isHit = isCrit || (d20 !== 1 && totalRoll >= targetAc);
-
-  let dmg = 0;
-  let statusApplied: StatusEffectId | undefined;
-  if (isHit) {
-    const diceExpr = power ? power.damageDice : weapon?.damageDice ?? '1d8+3';
-    const rolled = rollDiceExpression(diceExpr, rng);
-    const fuseDmg = !power && weapon?.fusedBonusDamage ? weapon.fusedBonusDamage : 0;
-    dmg = Math.max(1, Math.round((rolled.total + highGroundBonus + fuseDmg) * feelCfg.damageMult));
-    if (isCrit) dmg = Math.round(dmg * 1.6);
-    statusApplied = power?.statusEffect ?? (!power ? weapon?.fusedStatus : undefined);
+  if (spawnedZone?.kind === 'barricade') {
+    guardBuffTimer = Math.max(guardBuffTimer, OPEN_WORLD_STATUS_SECONDS.guarded);
+    bracedBuffTimer = Math.max(bracedBuffTimer, OPEN_WORLD_STATUS_SECONDS.braced);
+    nextPlayerStatuses = addCrewStatus(nextPlayerStatuses, actor.id, 'guarded');
+    nextPlayerStatuses = addCrewStatus(nextPlayerStatuses, actor.id, 'braced');
   }
 
+  // Hunter's Mark unique concentration: remove previous mark from this actor first
+  const prevMarkedEnemyId = power?.id === 'pwr-hunters-mark' ? nextMarkedBy[actor.id] : undefined;
+
+  let anyHitLanded = false;
+  let totalDamageDealt = 0;
+  let detonatedCount = 0;
+  let primaryRollSummary: DiceRollEntry | null = null;
+  const newVfx: OpenWorldVfxPulse[] = [];
+
+  if (spawnedZone) {
+    newVfx.push({
+      id: `vfx-${owSeq++}`,
+      kind: 'zone',
+      x: spawnedZone.x,
+      y: spawnedZone.y + 0.18,
+      z: spawnedZone.z,
+      radius: spawnedZone.radius,
+      color: spawnedZone.color,
+      createdAt: Date.now(),
+    });
+  }
+
+  const hitTargetIds = new Set(hitTargets.map((t) => t.id));
+  const standingAllyCount = params.standingAllies?.length ?? 0;
+
   const nextEnemies = fight.enemies.map((e) => {
-    if (e.id !== target!.id) return e;
-    const nextStatuses = [...e.statuses];
-    if (isHit && statusApplied) {
-      const filtered = nextStatuses.filter((s) => s.id !== statusApplied);
-      filtered.push({ id: statusApplied, timeLeft: 4.5 });
-      return {
-        ...e,
-        hp: Math.max(0, e.hp - dmg),
-        hitFlashTimer: 0.22,
-        statuses: filtered,
-      };
+    let statuses = [...e.statuses];
+    if (prevMarkedEnemyId && e.id === prevMarkedEnemyId && !hitTargetIds.has(e.id)) {
+      statuses = statuses.filter((s) => s.id !== 'marked');
     }
-    return {
-      ...e,
-      hp: isHit ? Math.max(0, e.hp - dmg) : e.hp,
-      hitFlashTimer: isHit ? 0.22 : e.hitFlashTimer,
-    };
-  });
+    if (!hitTargetIds.has(e.id) || e.hp <= 0) {
+      return statuses.length !== e.statuses.length ? { ...e, statuses } : e;
+    }
 
-  const tags: string[] = [];
-  if (highGroundBonus > 0) tags.push('High Ground +2');
-  if (isCrit) tags.push('CRIT!');
-  if (statusApplied && isHit) tags.push(`+${statusApplied.toUpperCase()}`);
+    const highGround = effectiveActorPos.y - e.y >= 0.9 || effectiveActorPos.y >= HIGH_GROUND_WORLD_Y_THRESHOLD;
+    const highGroundBonus = highGround ? 2 : 0;
+    const bolsterBonus = fight.bolsterBuffTimer > 0 ? 3 : 0;
+    const markedBonus = statuses.some((s) => s.id === 'marked') ? 2 : 0;
+    const softFailPen = softFailed ? -6 : 0;
+    const allyHitScale = power?.turnBased?.scalesWithAllies ? standingAllyCount : 0;
 
-  const nextFight: OpenWorldFightState = {
-    ...fight,
-    enemies: nextEnemies,
-    cooldowns: { ...fight.cooldowns, [slotKey]: cdDuration },
-    maxCooldowns: { ...fight.maxCooldowns, [slotKey]: cdDuration },
-    diceFeed: [
-      ...fight.diceFeed,
-      {
+    const attackMod =
+      statToModifier(scalingStatVal) +
+      (weapon?.attackBonus ?? 2) +
+      highGroundBonus +
+      bolsterBonus +
+      markedBonus +
+      allyHitScale +
+      softFailPen;
+
+    const d20 = rollD20(rng);
+    const totalRoll = d20 + attackMod;
+
+    // Auto-crit & expanded crit checks
+    const isMarkedTarget = statuses.some((s) => s.id === 'marked');
+    const gildedAutoCrit =
+      power?.id === 'pwr-gilded-execution' && isMarkedTarget && highGround;
+    const riposteCritBoost =
+      power?.id === 'pwr-twin-eclipse' && Boolean(nextRiposte[actor.id]);
+    const isCrit =
+      gildedAutoCrit || d20 === 20 || (riposteCritBoost && d20 >= 19);
+
+    const targetAc = e.defense - (statuses.some((s) => s.id === 'stunned') ? 2 : 0);
+    const isHit = isCrit || (d20 !== 1 && totalRoll >= targetAc);
+
+    let dmg = 0;
+    const tags: string[] = [];
+    if (softFailed) tags.push('Too Close <3m');
+    if (highGroundBonus > 0) tags.push('High Ground +2');
+    if (markedBonus > 0) tags.push('Marked +2');
+
+    if (isHit) {
+      anyHitLanded = true;
+      if (riposteCritBoost) {
+        nextRiposte = { ...nextRiposte, [actor.id]: false };
+      }
+
+      const diceExpr = power ? power.damageDice : weapon?.damageDice ?? effectivePower?.damageDice ?? '1d8+2';
+      const rolled = rollDiceExpression(diceExpr, rng);
+      const fuseDmg = !power && weapon?.fusedBonusDamage ? weapon.fusedBonusDamage : 0;
+      const allyDmgBonus =
+        power?.turnBased?.scalesWithAllies && standingAllyCount > 0
+          ? rollDiceExpression(`${standingAllyCount}d6+${standingAllyCount * 2}`, rng).total
+          : 0;
+      const pinpointHighGroundDmg =
+        power?.id === 'pwr-pinpoint-shot' && highGround ? 4 : 0;
+
+      // Primer -> Detonator combo check (capped at +1 die, 4.0s lockout per target)
+      let detonationBonus = 0;
+      const canDetonate =
+        (power?.comboTag === 'detonator' || (power?.detonatesStatuses?.length ?? 0) > 0) &&
+        (nextDetonationLockouts[e.id] ?? 0) <= 0;
+      if (canDetonate) {
+        const detonatable = power?.detonatesStatuses ?? ['primed', 'marked'];
+        const matchStatus = statuses.find((s) => detonatable.includes(s.id));
+        if (matchStatus) {
+          const detDie = power?.kitSlot === 'burst' ? '1d8' : '1d6';
+          detonationBonus = rollDiceExpression(detDie, rng).total;
+          detonatedCount += 1;
+          nextDetonationLockouts[e.id] = DETONATION_LOCKOUT_SECONDS;
+          delete nextPrimerWindows[e.id];
+          if (matchStatus.id === 'primed') {
+            statuses = statuses.filter((s) => s.id !== 'primed');
+          }
+          tags.push(`DETONATE +${detonationBonus}`);
+        }
+      }
+
+      const softMult = softFailed ? 0.5 : 1.0;
+      dmg = Math.max(
+        1,
+        Math.round(
+          (rolled.total + highGroundBonus + fuseDmg + allyDmgBonus + pinpointHighGroundDmg + detonationBonus) *
+            feelCfg.damageMult *
+            resourcePenaltyMult *
+            softMult,
+        ),
+      );
+      if (isCrit) {
+        dmg = Math.round(dmg * 1.6);
+        tags.push(gildedAutoCrit ? 'AUTO-CRIT!' : 'CRIT!');
+      }
+      totalDamageDealt += dmg;
+
+      // Status application
+      const statusToApply = power?.statusEffect ?? (!power ? weapon?.fusedStatus : undefined);
+      if (statusToApply) {
+        statuses = statuses.filter((s) => s.id !== statusToApply);
+        statuses.push({
+          id: statusToApply,
+          timeLeft: OPEN_WORLD_STATUS_SECONDS[statusToApply] ?? 6.0,
+        });
+        tags.push(`+${statusToApply.toUpperCase()}`);
+        if (statusToApply === 'primed' || statusToApply === 'marked') {
+          nextPrimerWindows[e.id] = PLAYER_PRIMER_PRIORITY_SECONDS;
+        }
+        if (statusToApply === 'marked' && power?.id === 'pwr-hunters-mark') {
+          nextMarkedBy[actor.id] = e.id;
+        }
+      }
+
+      // Hearth-Striker Ember Kick primes in addition to burning
+      if (power?.id === 'pwr-ember-kick') {
+        statuses = statuses.filter((s) => s.id !== 'primed');
+        statuses.push({ id: 'primed', timeLeft: OPEN_WORLD_STATUS_SECONDS.primed });
+        nextPrimerWindows[e.id] = PLAYER_PRIMER_PRIORITY_SECONDS;
+        tags.push('+PRIMED');
+      }
+    }
+
+    if (!primaryRollSummary) {
+      primaryRollSummary = {
         id: `ow-roll-${owSeq++}`,
         timestamp: Date.now(),
         actorName: actor.name,
@@ -645,35 +1554,96 @@ export function resolveOpenWorldPlayerAction(params: {
         isMiss: !isHit,
         damage: dmg,
         detail: isHit
-          ? `d20(${d20})+${attackMod}=${totalRoll} vs AC ${targetAc} → ${dmg} DMG${tags.length ? ` [${tags.join(', ')}]` : ''}`
-          : `d20(${d20})+${attackMod}=${totalRoll} vs AC ${targetAc} → MISSED`,
-      },
-    ].slice(-12),
-    vfxPulses: [
-      ...fight.vfxPulses.slice(-6),
-      {
-        id: `vfx-${owSeq++}`,
-        kind: power ? 'energy' : 'slash',
-        x: target.x,
-        y: target.y + 1.1,
-        z: target.z,
-        color: isCrit ? '#f4c96b' : power ? '#4fd1c5' : '#ff6b4a',
-        createdAt: Date.now(),
-      },
-    ],
+          ? `d20(${d20})+${attackMod}=${totalRoll} vs AC ${targetAc} → ${dmg} DMG${hitTargets.length > 1 ? ` (${hitTargets.length} targets)` : ''}${tags.length ? ` [${tags.join(', ')}]` : ''}`
+          : `d20(${d20})+${attackMod}=${totalRoll} vs AC ${targetAc} → MISSED${tags.length ? ` [${tags.join(', ')}]` : ''}`,
+      };
+    }
+
+    newVfx.push({
+      id: `vfx-${owSeq++}`,
+      kind: hitShape === 'beam' ? 'beam' : power ? 'energy' : 'slash',
+      x: e.x,
+      y: e.y + 1.1,
+      z: e.z,
+      endX: beamEnd?.x,
+      endZ: beamEnd?.z,
+      color: isCrit ? '#f4c96b' : kit.accentColor,
+      createdAt: Date.now(),
+    });
+
+    return {
+      ...e,
+      hp: isHit ? Math.max(0, e.hp - dmg) : e.hp,
+      hitFlashTimer: isHit ? 0.24 : e.hitFlashTimer,
+      statuses,
+    };
+  });
+
+  // Only grant resource on hit (or on zone spawn / buff)
+  const effectiveGain = anyHitLanded || Boolean(spawnedZone) ? gainAmt : 0;
+  const nextRes = applyResourceDelta(
+    initialResource,
+    params.skipCharge ? 0 : resourceSpent,
+    effectiveGain,
+  );
+
+  // Hybrid burst heals (e.g. Banquet Break heals allies for 8 HP)
+  const hybridHeal = power?.healAmount && power.damageDice !== '0d0' ? power.healAmount : 0;
+
+  const nextZones = spawnedZone
+    ? [...fight.activeZones.filter((z) => z.ownerCrewId !== actor.id || z.kind !== spawnedZone!.kind), spawnedZone]
+    : fight.activeZones;
+
+  const fallbackFeedEntry: DiceRollEntry = primaryRollSummary ?? {
+    id: `ow-roll-${owSeq++}`,
+    timestamp: Date.now(),
+    actorName: actor.name,
+    label: power ? power.name : weapon?.name ?? 'Strike',
+    total: totalDamageDealt,
+    detail: spawnedZone
+      ? `Deployed ${spawnedZone.label} (${spawnedZone.radius}m zone for ${spawnedZone.timeLeft}s)`
+      : `Executed ${power ? power.name : weapon?.name ?? 'Strike'}`,
+  };
+
+  const nextFight: OpenWorldFightState = {
+    ...fight,
+    enemies: nextEnemies,
+    cooldowns: nextCooldowns,
+    maxCooldowns: nextMaxCooldowns,
+    guardBuffTimer,
+    bracedBuffTimer,
+    classResources: withCrewResource(fight, actor.id, nextRes),
+    playerStatuses: nextPlayerStatuses,
+    riposteArmed: nextRiposte,
+    detonationLockouts: nextDetonationLockouts,
+    playerPrimerWindows: nextPrimerWindows,
+    markedBy: nextMarkedBy,
+    activeZones: nextZones,
+    lastSkillTimestamp: { ...fight.lastSkillTimestamp, [actor.id]: fight.elapsedFightTime },
+    aimFeedbackCue: softFailed
+      ? 'Too close (<3m) — Marksman shot soft-failed!'
+      : detonatedCount > 0
+        ? `COMBO DETONATION! (+1 die bonus)`
+        : fight.aimFeedbackCue,
+    aimFeedbackTimer: softFailed || detonatedCount > 0 ? 1.8 : fight.aimFeedbackTimer,
+    diceFeed: [...fight.diceFeed, fallbackFeedEntry].slice(-14),
+    vfxPulses: [...fight.vfxPulses.slice(-5), ...newVfx],
   };
 
   return {
     fight: nextFight,
     executed: true,
-    staminaSpent: staminaCost,
-    healSelf: 0,
+    staminaSpent: params.skipCharge ? 0 : staminaCost,
+    healSelf: hybridHeal,
+    healAllies: hybridHeal,
     dashToPos,
-    hitLanded: isHit,
+    hitLanded: anyHitLanded || Boolean(spawnedZone),
+    softFailed,
+    detonatedCount,
   };
 }
 
-/** Consume 1 speed-scaled dodge charge and grant invulnerability frames */
+/** Consume 1 speed-scaled dodge charge and grant invulnerability frames (cancels active charge with 50% refund) */
 export function triggerOpenWorldDodge(
   fight: OpenWorldFightState,
   actor: CrewMemberData,
@@ -685,21 +1655,26 @@ export function triggerOpenWorldDodge(
     return { fight, dodged: false, profile };
   }
 
-  const nextCharges = fight.dodgeCharges - 1;
-  const nextTimer = fight.dodgeCooldownTimer > 0 ? fight.dodgeCooldownTimer : profile.cooldownSeconds;
+  let baseFight = fight;
+  if (baseFight.activeCharge) {
+    baseFight = cancelOpenWorldCharge(baseFight, 'dodged').fight;
+  }
+
+  const nextCharges = baseFight.dodgeCharges - 1;
+  const nextTimer = baseFight.dodgeCooldownTimer > 0 ? baseFight.dodgeCooldownTimer : profile.cooldownSeconds;
 
   return {
     dodged: true,
     profile,
     fight: {
-      ...fight,
+      ...baseFight,
       dodgeCharges: nextCharges,
       maxDodgeCharges: profile.maxCharges,
       dodgeCooldownDuration: profile.cooldownSeconds,
       dodgeCooldownTimer: nextTimer,
       dodgeIframeTimer: profile.iframeSeconds,
       vfxPulses: [
-        ...fight.vfxPulses.slice(-6),
+        ...baseFight.vfxPulses.slice(-6),
         {
           id: `vfx-${owSeq++}`,
           kind: 'dodge',
@@ -715,257 +1690,110 @@ export function triggerOpenWorldDodge(
 }
 
 /**
- * Execute the synchronized [I] Team Combo:
- *  - Scales hit bonus (+1 per standing ally) and bonus damage (+1d6+2 per standing ally)
- *  - Converges participating standing allies around the target with golden DBZ pincer burst VFX
- *  - Still fires cleanly at base strength even if Captain Rowan is currently solo!
+ * Execute the [I] Style Burst / Team Combo:
+ *  - Routes directly through the actor's fighting-style burst power (`kit.burstPowerId`)
+ *  - Scales cleanly with standing allies (and +4 stamina per ally beyond 2)
+ *  - Supports charged bursts (Gilded Execution, Field Surgery Protocol), zones (Charted Tempest,
+ *    Drydock Barricade), and synchronized squad bursts (Twin Tide Volley, Twin Eclipse, Banquet Break, Crescendo Chain).
  */
 export function resolveOpenWorldTeamCombo(params: {
   fight: OpenWorldFightState;
   actor: CrewMemberData;
   actorPos: { x: number; y: number; z: number };
+  facingYaw?: number;
+  aimMode?: AimMode;
+  aimPoint?: { x: number; z: number } | null;
   standingAllies: CrewMemberData[];
   targetEnemyId: string | null;
   comboPower: PowerData;
+  weapon?: WeaponData;
+  classKitsDb?: ClassKitData[];
+  powersDb?: PowerData[];
   rng?: RngFn;
 }): {
   fight: OpenWorldFightState;
   executed: boolean;
+  startedCharge?: boolean;
   staminaSpent: number;
   healAllies: number;
+  cleanseAllies?: StatusEffectId[];
   dashToPos?: { x: number; z: number };
   allyPincerPositions: Record<string, { x: number; z: number }>;
   hitLanded: boolean;
 } {
-  const rng = params.rng ?? Math.random;
   const { fight, actor, actorPos, standingAllies, comboPower } = params;
-  const slotKey = 'team-combo';
 
-  if ((fight.cooldowns[slotKey] ?? 0) > 0.02) {
-    return {
-      fight,
-      executed: false,
-      staminaSpent: 0,
-      healAllies: 0,
-      allyPincerPositions: {},
-      hitLanded: false,
-    };
-  }
-
-  const cdDuration = getAbilityCooldownDuration(comboPower);
-  const staminaCost = comboPower.staminaCost;
-
-  // Support/Rally Team Combo (e.g., Lyra's Horizon Shanty Rally heals + bolsters whole squad!)
-  if (comboPower.healAmount && comboPower.damageDice === '0d0') {
-    const squadBonus = standingAllies.length * 4;
-    const totalHeal = comboPower.healAmount + squadBonus;
-    const nextFight: OpenWorldFightState = {
-      ...fight,
-      cooldowns: { ...fight.cooldowns, [slotKey]: cdDuration },
-      maxCooldowns: { ...fight.maxCooldowns, [slotKey]: cdDuration },
-      bolsterBuffTimer: 8.0,
-      diceFeed: [
-        ...fight.diceFeed,
-        {
-          id: `ow-roll-${owSeq++}`,
-          timestamp: Date.now(),
-          actorName: `${actor.name} + ${standingAllies.length} Crew`,
-          label: `TEAM COMBO · ${comboPower.name}`,
-          total: totalHeal,
-          isCrit: true,
-          detail: `Restored +${totalHeal} HP to squad & +3 Bolster for 8s (${cdDuration}s CD)`,
-        },
-      ].slice(-14),
-      vfxPulses: [
-        ...fight.vfxPulses.slice(-5),
-        {
-          id: `vfx-${owSeq++}`,
-          kind: 'combo',
-          x: actorPos.x,
-          y: actorPos.y + 1.2,
-          z: actorPos.z,
-          color: '#f4c96b',
-          createdAt: Date.now(),
-        },
-      ],
-    };
-    return {
-      fight: nextFight,
-      executed: true,
-      staminaSpent: staminaCost,
-      healAllies: totalHeal,
-      allyPincerPositions: {},
-      hitLanded: true,
-    };
-  }
-
+  // Build pincer positions for standing allies around the target when an offensive combo lands
   const living = fight.enemies.filter((e) => e.hp > 0);
-  if (living.length === 0) {
-    return {
-      fight,
-      executed: false,
-      staminaSpent: 0,
-      healAllies: 0,
-      allyPincerPositions: {},
-      hitLanded: false,
-    };
-  }
-
-  let target = living.find((e) => e.id === params.targetEnemyId);
-  if (!target) {
-    target = [...living].sort(
+  const target =
+    living.find((e) => e.id === params.targetEnemyId) ??
+    [...living].sort(
       (a, b) =>
         Math.hypot(a.x - actorPos.x, a.z - actorPos.z) -
         Math.hypot(b.x - actorPos.x, b.z - actorPos.z),
     )[0];
-  }
 
-  const dist = Math.hypot(target.x - actorPos.x, target.z - actorPos.z);
-  if (dist > 20) {
+  const facingYaw =
+    params.facingYaw ??
+    (target ? Math.atan2(target.x - actorPos.x, target.z - actorPos.z) : 0);
+
+  const actionRes = resolveOpenWorldPlayerAction({
+    fight,
+    actor,
+    actorPos,
+    facingYaw,
+    aimMode: params.aimMode ?? (params.targetEnemyId ? 'target-lock' : 'free-aim'),
+    aimPoint: params.aimPoint,
+    targetEnemyId: params.targetEnemyId ?? target?.id ?? null,
+    weapon: params.weapon,
+    power: comboPower,
+    powersDb: params.powersDb,
+    classKitsDb: params.classKitsDb,
+    standingAllies,
+    allowUnderResourcedFallback: comboPower.id === 'pwr-twin-tide-volley',
+    rng: params.rng,
+  });
+
+  if (!actionRes.executed || actionRes.startedCharge) {
     return {
-      fight: {
-        ...fight,
-        diceFeed: [
-          ...fight.diceFeed,
-          {
-            id: `ow-roll-${owSeq++}`,
-            timestamp: Date.now(),
-            actorName: actor.name,
-            label: 'Team Combo Out of Range',
-            total: Math.round(dist),
-            detail: `${target.name} is ${dist.toFixed(1)}m away — close within 20m for Team Combo!`,
-          },
-        ].slice(-14),
-      },
-      executed: false,
-      staminaSpent: 0,
+      fight: actionRes.fight,
+      executed: actionRes.executed,
+      startedCharge: actionRes.startedCharge,
+      staminaSpent: actionRes.staminaSpent,
       healAllies: 0,
       allyPincerPositions: {},
       hitLanded: false,
     };
   }
 
-  // Pincer surge: dash player & standing allies into dramatic circle around target
-  let dashToPos: { x: number; z: number } | undefined;
-  if (dist > 3.2) {
-    const ratio = (dist - 2.4) / dist;
-    dashToPos = {
-      x: actorPos.x + (target.x - actorPos.x) * ratio,
-      z: actorPos.z + (target.z - actorPos.z) * ratio,
-    };
-  }
-
   const allyPincerPositions: Record<string, { x: number; z: number }> = {};
-  const newVfx: OpenWorldVfxPulse[] = [
-    {
-      id: `vfx-${owSeq++}`,
-      kind: 'combo',
-      x: target.x,
-      y: target.y + 1.2,
-      z: target.z,
-      color: '#f4c96b',
-      createdAt: Date.now(),
-    },
-  ];
-
-  standingAllies.forEach((ally, idx) => {
-    const angle = ((idx + 1) / (standingAllies.length + 1)) * Math.PI * 2 + 0.6;
-    const ax = target!.x + Math.sin(angle) * 2.6;
-    const az = target!.z + Math.cos(angle) * 2.6;
-    allyPincerPositions[ally.id] = { x: ax, z: az };
-    newVfx.push({
-      id: `vfx-${owSeq++}`,
-      kind: 'energy',
-      x: ax,
-      y: target!.y + 1.0,
-      z: az,
-      color: '#3be3cf',
-      createdAt: Date.now(),
+  if (target && comboPower.damageDice !== '0d0') {
+    standingAllies.forEach((ally, idx) => {
+      const angle = ((idx + 1) / (standingAllies.length + 1)) * Math.PI * 2 + 0.6;
+      allyPincerPositions[ally.id] = {
+        x: target.x + Math.sin(angle) * 2.6,
+        z: target.z + Math.cos(angle) * 2.6,
+      };
     });
-  });
-
-  // Synchronized Team Combo D&D Roll (ally synergy adds +1 hit & bonus 1d6+2 per ally!)
-  const allyCount = standingAllies.length;
-  const highGroundBonus = actorPos.y - target.y >= 0.9 ? 2 : 0;
-  const bolsterBonus = fight.bolsterBuffTimer > 0 ? 3 : 0;
-  const attackMod =
-    statToModifier(actor.stats[comboPower.scalingStat]) + 3 + allyCount + highGroundBonus + bolsterBonus;
-
-  const d20 = rollD20(rng);
-  const totalRoll = d20 + attackMod;
-  const isCrit = d20 >= 19; // Team Combos expand crit range to 19-20!
-  const targetAc = target.defense - (target.statuses.some((s) => s.id === 'stunned') ? 2 : 0);
-  const isHit = isCrit || (d20 !== 1 && totalRoll >= targetAc);
-
-  let dmg = 0;
-  if (isHit) {
-    const baseRolled = rollDiceExpression(comboPower.damageDice, rng).total;
-    const allyBonusDmg =
-      allyCount > 0 ? rollDiceExpression(`${allyCount}d6+${allyCount * 2}`, rng).total : 0;
-    dmg = baseRolled + allyBonusDmg + highGroundBonus;
-    if (isCrit) dmg = Math.round(dmg * 1.5);
   }
-
-  // Team Combo splashes 45% shockwave damage to other enemies within 4.5m!
-  const nextEnemies = fight.enemies.map((e) => {
-    if (e.hp <= 0) return e;
-    if (e.id === target!.id) {
-      const nextStatuses = [...e.statuses];
-      if (isHit && comboPower.statusEffect) {
-        const filtered = nextStatuses.filter((s) => s.id !== comboPower.statusEffect);
-        filtered.push({ id: comboPower.statusEffect, timeLeft: 5.0 });
-        return { ...e, hp: Math.max(0, e.hp - dmg), hitFlashTimer: 0.3, statuses: filtered };
-      }
-      return { ...e, hp: isHit ? Math.max(0, e.hp - dmg) : e.hp, hitFlashTimer: isHit ? 0.3 : e.hitFlashTimer };
-    }
-    if (isHit && Math.hypot(e.x - target!.x, e.z - target!.z) <= 4.8) {
-      const splash = Math.max(3, Math.round(dmg * 0.45));
-      return { ...e, hp: Math.max(0, e.hp - splash), hitFlashTimer: 0.24 };
-    }
-    return e;
-  });
-
-  const squadLabel = allyCount > 0 ? `${actor.name} + ${allyCount} Crew` : actor.name;
-  const nextFight: OpenWorldFightState = {
-    ...fight,
-    enemies: nextEnemies,
-    cooldowns: { ...fight.cooldowns, [slotKey]: cdDuration },
-    maxCooldowns: { ...fight.maxCooldowns, [slotKey]: cdDuration },
-    diceFeed: [
-      ...fight.diceFeed,
-      {
-        id: `ow-roll-${owSeq++}`,
-        timestamp: Date.now(),
-        actorName: squadLabel,
-        label: `TEAM COMBO · ${comboPower.name}`,
-        d20,
-        modifier: attackMod,
-        total: totalRoll,
-        targetAc,
-        isCrit,
-        isMiss: !isHit,
-        damage: dmg,
-        detail: isHit
-          ? `d20(${d20})+${attackMod}=${totalRoll} vs AC ${targetAc} → ${dmg} DMG (${allyCount + 1}x Squad${isCrit ? ', CRIT!' : ''})`
-          : `d20(${d20})+${attackMod}=${totalRoll} vs AC ${targetAc} → MISSED`,
-      },
-    ].slice(-14),
-    vfxPulses: [...fight.vfxPulses.slice(-4), ...newVfx],
-  };
 
   return {
-    fight: nextFight,
+    fight: actionRes.fight,
     executed: true,
-    staminaSpent: staminaCost,
-    healAllies: 0,
-    dashToPos,
+    staminaSpent: actionRes.staminaSpent,
+    healAllies: actionRes.healAllies,
+    cleanseAllies: actionRes.cleanseAllies,
+    dashToPos: actionRes.dashToPos,
     allyPincerPositions,
-    hitLanded: isHit,
+    hitLanded: actionRes.hitLanded,
   };
 }
 
 /**
- * Autonomous AI Crew Companion combat action (real d20 hit roll + dice damage or support heal).
+ * Autonomous AI Crew Companion combat action resolved strictly by fightingStyle comboRole:
+ *  - Enablers/healers prioritize injured allies (and Tide-Mender cleanses burning/bleeding)
+ *  - Primers apply primed/marked/burning
+ *  - Detonators respect the 2.5s player-priority detonation window before detonating player primers
  */
 export function resolveOpenWorldAllyAction(params: {
   fight: OpenWorldFightState;
@@ -974,43 +1802,54 @@ export function resolveOpenWorldAllyAction(params: {
   squad: CrewMemberData[];
   weaponsDb: WeaponData[];
   powersDb: PowerData[];
+  classKitsDb?: ClassKitData[];
   preferredTargetId: string | null;
   rng?: RngFn;
 }): {
   fight: OpenWorldFightState;
   healedCrewId?: string;
   healAmount?: number;
+  cleansedStatuses?: StatusEffectId[];
   acted: boolean;
 } {
   const rng = params.rng ?? Math.random;
-  const { fight, ally, allyPos, squad, weaponsDb, powersDb } = params;
+  const { fight, ally, allyPos, squad, weaponsDb, powersDb, classKitsDb } = params;
   if (ally.stats.hp <= 0) return { fight, acted: false };
 
-  // Support roles (doctor/cook/musician) heal wounded teammates automatically
-  const healPower = ally.skills
-    .map((pid) => powersDb.find((p) => p.id === pid))
-    .find((p) => p && (p.healAmount ?? 0) > 0);
+  const slots = getFighterAttackSlots(ally, powersDb, weaponsDb, classKitsDb);
+  const kit = slots.kit;
+  const kitPowers = [slots.kPower, slots.lPower].filter((p): p is PowerData => Boolean(p));
+
+  // Support/heal check based on kit powers (never ship role!)
+  const healPower = kitPowers.find((p) => (p.healAmount ?? 0) > 0);
   if (healPower) {
     const injured = squad
       .filter((m) => m.recruited && m.stats.hp > 0 && m.stats.hp < m.stats.maxHp * 0.72)
       .sort((a, b) => a.stats.hp / a.stats.maxHp - b.stats.hp / b.stats.maxHp)[0];
     if (injured) {
-      const healAmt = Math.max(8, Math.round((healPower.healAmount ?? 12) * 0.75));
+      const healAmt = Math.max(8, Math.round((healPower.healAmount ?? 12) * 0.8));
+      const cleanseList = healPower.openWorld?.cleanseStatuses ?? [];
+      let nextPlayerStatuses = fight.playerStatuses;
+      if (cleanseList.length > 0) {
+        nextPlayerStatuses = cleanseCrewStatuses(nextPlayerStatuses, injured.id, cleanseList).nextMap;
+      }
       return {
         acted: true,
         healedCrewId: injured.id,
         healAmount: healAmt,
+        cleansedStatuses: cleanseList.length > 0 ? cleanseList : undefined,
         fight: {
           ...fight,
+          playerStatuses: nextPlayerStatuses,
           diceFeed: [
             ...fight.diceFeed,
             {
               id: `ow-roll-${owSeq++}`,
               timestamp: Date.now(),
-              actorName: `${ally.name} (Ally)`,
+              actorName: `${ally.name} (${kit.name})`,
               label: healPower.name,
               total: healAmt,
-              detail: `Healed ${injured.name} for +${healAmt} HP!`,
+              detail: `Healed ${injured.name} for +${healAmt} HP${cleanseList.length ? ' + cleansed' : ''}!`,
             },
           ].slice(-14),
           vfxPulses: [
@@ -1021,7 +1860,7 @@ export function resolveOpenWorldAllyAction(params: {
               x: allyPos.x,
               y: allyPos.y + 1.1,
               z: allyPos.z,
-              color: '#4fd1c5',
+              color: kit.accentColor,
               createdAt: Date.now(),
             },
           ],
@@ -1039,20 +1878,25 @@ export function resolveOpenWorldAllyAction(params: {
       (a, b) => Math.hypot(a.x - allyPos.x, a.z - allyPos.z) - Math.hypot(b.x - allyPos.x, b.z - allyPos.z),
     )[0];
 
-  const weapon = weaponsDb.find((w) => w.id === ally.weaponId) ?? weaponsDb[0];
-  const dmgPower = ally.skills
-    .map((pid) => powersDb.find((p) => p.id === pid))
-    .find((p) => p && p.category !== 'crew-combo' && p.damageDice !== '0d0');
+  const weapon = slots.jWeapon;
+  const dmgPower = kitPowers.find((p) => p.damageDice !== '0d0');
 
-  // 35% chance to use signature skill, otherwise weapon strike
-  const useSkill = Boolean(dmgPower && rng() < 0.35);
-  const scalingStatVal = useSkill && dmgPower
-    ? ally.stats[dmgPower.scalingStat]
-    : weapon.kind === 'ranged'
-      ? ally.stats.speed
-      : ally.stats.strength;
+  // Player-priority detonation window (2.5s): companion AI detonators WAIT to detonate player-primed target!
+  const targetHasPlayerPriority = (fight.playerPrimerWindows[target.id] ?? 0) > 0;
+  const isDetonatorPower =
+    dmgPower?.comboTag === 'detonator' || (dmgPower?.detonatesStatuses?.length ?? 0) > 0;
+  const canUseDetonator = !targetHasPlayerPriority;
+  const useSkill = Boolean(dmgPower && (!isDetonatorPower || canUseDetonator) && rng() < 0.42);
 
-  const mod = statToModifier(scalingStatVal) + (weapon.attackBonus ?? 2);
+  const scalingStatVal =
+    useSkill && dmgPower
+      ? ally.stats[dmgPower.scalingStat]
+      : weapon.kind === 'ranged'
+        ? ally.stats.speed
+        : ally.stats.strength;
+
+  const markedBonus = target.statuses.some((s) => s.id === 'marked') ? 2 : 0;
+  const mod = statToModifier(scalingStatVal) + (weapon.attackBonus ?? 2) + markedBonus;
   const d20 = rollD20(rng);
   const total = d20 + mod;
   const isCrit = d20 === 20;
@@ -1060,29 +1904,59 @@ export function resolveOpenWorldAllyAction(params: {
   const isHit = isCrit || (d20 !== 1 && total >= targetAc);
 
   let dmg = 0;
+  let detonated = false;
+  const nextLockouts = { ...fight.detonationLockouts };
   if (isHit) {
     const expr = useSkill && dmgPower ? dmgPower.damageDice : weapon.damageDice;
     dmg = rollDiceExpression(expr, rng).total + (weapon.fusedBonusDamage ?? 0);
+    if (
+      useSkill &&
+      dmgPower &&
+      isDetonatorPower &&
+      canUseDetonator &&
+      (nextLockouts[target.id] ?? 0) <= 0 &&
+      target.statuses.some((s) => s.id === 'primed' || s.id === 'marked')
+    ) {
+      dmg += rollDiceExpression('1d6', rng).total;
+      nextLockouts[target.id] = DETONATION_LOCKOUT_SECONDS;
+      detonated = true;
+    }
     if (isCrit) dmg = Math.round(dmg * 1.5);
   }
 
-  const nextEnemies = fight.enemies.map((e) =>
-    e.id === target.id && isHit
-      ? { ...e, hp: Math.max(0, e.hp - dmg), hitFlashTimer: 0.2 }
-      : e,
-  );
+  const nextEnemies = fight.enemies.map((e) => {
+    if (e.id !== target.id || !isHit) return e;
+    let nextStatuses = [...e.statuses];
+    if (detonated) {
+      nextStatuses = nextStatuses.filter((s) => s.id !== 'primed');
+    }
+    if (useSkill && dmgPower?.statusEffect) {
+      nextStatuses = nextStatuses.filter((s) => s.id !== dmgPower.statusEffect);
+      nextStatuses.push({
+        id: dmgPower.statusEffect,
+        timeLeft: OPEN_WORLD_STATUS_SECONDS[dmgPower.statusEffect] ?? 6.0,
+      });
+    }
+    return {
+      ...e,
+      hp: Math.max(0, e.hp - dmg),
+      hitFlashTimer: 0.2,
+      statuses: nextStatuses,
+    };
+  });
 
   return {
     acted: true,
     fight: {
       ...fight,
       enemies: nextEnemies,
+      detonationLockouts: nextLockouts,
       diceFeed: [
         ...fight.diceFeed,
         {
           id: `ow-roll-${owSeq++}`,
           timestamp: Date.now(),
-          actorName: `${ally.name} (Ally)`,
+          actorName: `${ally.name} (${kit.name})`,
           label: useSkill && dmgPower ? dmgPower.name : weapon.name,
           d20,
           modifier: mod,
@@ -1092,7 +1966,7 @@ export function resolveOpenWorldAllyAction(params: {
           isMiss: !isHit,
           damage: dmg,
           detail: isHit
-            ? `d20(${d20})+${mod}=${total} vs AC ${targetAc} → ${dmg} DMG${isCrit ? ' [CRIT!]' : ''}`
+            ? `d20(${d20})+${mod}=${total} vs AC ${targetAc} → ${dmg} DMG${detonated ? ' [DETONATE]' : ''}${isCrit ? ' [CRIT!]' : ''}`
             : `d20(${d20})+${mod}=${total} vs AC ${targetAc} → MISSED`,
         },
       ].slice(-14),
@@ -1104,7 +1978,7 @@ export function resolveOpenWorldAllyAction(params: {
           x: target.x,
           y: target.y + 1.0,
           z: target.z,
-          color: '#3be3cf',
+          color: kit.accentColor,
           createdAt: Date.now(),
         },
       ],
@@ -1112,19 +1986,31 @@ export function resolveOpenWorldAllyAction(params: {
   };
 }
 
-/** Resolve an enemy's real-time attack roll against either the active player or an AI companion */
+/**
+ * Resolve an enemy's real-time attack roll against active player or AI companion:
+ *  - Dodge i-frames evade for 0 damage
+ *  - Riposte Stance negates 1 incoming hit, auto-counters enemy, and grants +1 Focus Edge
+ *  - Braced Keel-Bulwark mitigates 30% damage and gains +15 Brace Integrity
+ */
 export function resolveOpenWorldEnemyAttack(params: {
   fight: OpenWorldFightState;
   enemy: OpenWorldEnemy;
   player: CrewMemberData;
   isActivePlayerTarget?: boolean;
+  classKitsDb?: ClassKitData[];
   rng?: RngFn;
-}): { fight: OpenWorldFightState; damageToPlayer: number; perfectDodged: boolean } {
+}): {
+  fight: OpenWorldFightState;
+  damageToPlayer: number;
+  perfectDodged: boolean;
+  riposteTriggered?: boolean;
+  counterDamage?: number;
+} {
   const rng = params.rng ?? Math.random;
-  const { fight, enemy, player } = params;
+  const { fight, enemy, player, classKitsDb } = params;
   const isPlayerTarget = params.isActivePlayerTarget !== false;
 
-  // Invulnerability window during active player's Dodge!
+  // 1. Invulnerability window during active player's Dodge
   if (isPlayerTarget && fight.dodgeIframeTimer > 0) {
     return {
       damageToPlayer: 0,
@@ -1147,17 +2033,87 @@ export function resolveOpenWorldEnemyAttack(params: {
     };
   }
 
+  // 2. Twin-Tide Bladesman Riposte Stance: negates 1 incoming hit, auto-counters, grants +1 Focus Edge!
+  if (fight.riposteArmed[player.id]) {
+    const counterDmg = Math.max(4, rollDiceExpression('1d10+3', rng).total + statToModifier(player.stats.strength));
+    const { resource, kit } = ensureCrewClassResource(fight, player, classKitsDb);
+    const boostedRes = clampClassResource({ ...resource, value: resource.value + 1 }, kit);
+    const nextEnemies = fight.enemies.map((e) =>
+      e.id === enemy.id
+        ? { ...e, hp: Math.max(0, e.hp - counterDmg), hitFlashTimer: 0.28 }
+        : e,
+    );
+    return {
+      damageToPlayer: 0,
+      perfectDodged: false,
+      riposteTriggered: true,
+      counterDamage: counterDmg,
+      fight: {
+        ...fight,
+        enemies: nextEnemies,
+        riposteArmed: { ...fight.riposteArmed, [player.id]: false },
+        classResources: withCrewResource(fight, player.id, boostedRes),
+        diceFeed: [
+          ...fight.diceFeed,
+          {
+            id: `ow-roll-${owSeq++}`,
+            timestamp: Date.now(),
+            actorName: player.name,
+            label: 'RIPOSTE COUNTER',
+            total: counterDmg,
+            isCrit: true,
+            damage: counterDmg,
+            detail: `Negated ${enemy.name}'s strike! Countered for ${counterDmg} DMG & +1 Focus Edge!`,
+          },
+        ].slice(-14),
+        vfxPulses: [
+          ...fight.vfxPulses.slice(-5),
+          {
+            id: `vfx-${owSeq++}`,
+            kind: 'slash',
+            x: enemy.x,
+            y: enemy.y + 1.1,
+            z: enemy.z,
+            color: '#38bdf8',
+            createdAt: Date.now(),
+          },
+        ],
+      },
+    };
+  }
+
+  const playerStatuses = fight.playerStatuses[player.id] ?? [];
+  const isGuarded =
+    (isPlayerTarget && fight.guardBuffTimer > 0) ||
+    playerStatuses.some((s) => s.id === 'guarded');
+  const isBraced =
+    (isPlayerTarget && fight.bracedBuffTimer > 0) ||
+    playerStatuses.some((s) => s.id === 'braced');
+
   const d20 = rollD20(rng);
   const mod = statToModifier(enemy.strength) + 1;
-  const targetAc = player.stats.defense + (isPlayerTarget && fight.guardBuffTimer > 0 ? 3 : 0);
+  const targetAc = player.stats.defense + (isGuarded ? 3 : 0);
   const total = d20 + mod;
   const isCrit = d20 === 20;
   const isHit = isCrit || (d20 !== 1 && total >= targetAc);
 
   let dmg = 0;
+  let nextResources = fight.classResources;
+  let braceNote = '';
   if (isHit) {
     dmg = rollDiceExpression(enemy.attackDice, rng).total;
     if (isCrit) dmg = Math.round(dmg * 1.4);
+    if (isBraced) {
+      dmg = Math.max(1, Math.round(dmg * 0.7));
+      if (resolveFightingStyle(player) === 'keel-bulwark') {
+        const { resource, kit } = ensureCrewClassResource(fight, player, classKitsDb);
+        const gained = clampClassResource({ ...resource, value: resource.value + 15 }, kit);
+        nextResources = withCrewResource(fight, player.id, gained);
+        braceNote = ' [Braced -30%, +15 Brace Integrity]';
+      } else {
+        braceNote = ' [Braced -30%]';
+      }
+    }
   }
 
   return {
@@ -1165,6 +2121,7 @@ export function resolveOpenWorldEnemyAttack(params: {
     perfectDodged: false,
     fight: {
       ...fight,
+      classResources: nextResources,
       diceFeed: [
         ...fight.diceFeed,
         {
@@ -1180,7 +2137,7 @@ export function resolveOpenWorldEnemyAttack(params: {
           isMiss: !isHit,
           damage: dmg,
           detail: isHit
-            ? `d20(${d20})+${mod}=${total} vs AC ${targetAc} → ${dmg} DMG to ${player.name}`
+            ? `d20(${d20})+${mod}=${total} vs AC ${targetAc} → ${dmg} DMG to ${player.name}${braceNote}`
             : `d20(${d20})+${mod}=${total} vs AC ${targetAc} → MISSED ${player.name}`,
         },
       ].slice(-14),
@@ -1188,12 +2145,39 @@ export function resolveOpenWorldEnemyAttack(params: {
   };
 }
 
-/** Tick cooldowns, dodge charge recharge, buff timers, and ongoing enemy DoTs */
-export function tickOpenWorldTimers(fight: OpenWorldFightState, dt: number): OpenWorldFightState {
+/**
+ * Tick cooldowns, dodge charges, buff timers, active zones, detonation lockouts,
+ * player-priority windows, class resource passives (Stillness Focus, Beat Track decay),
+ * and charged skills (returning completedCharge if a charge finishes this tick).
+ */
+export function tickOpenWorldTimers(
+  fight: OpenWorldFightState,
+  dt: number,
+  context?: {
+    activeFighter?: CrewMemberData;
+    activePos?: { x: number; y: number; z: number };
+    isPlayerMoving?: boolean;
+    classKitsDb?: ClassKitData[];
+  },
+): OpenWorldFightState {
+  const elapsedFightTime = fight.elapsedFightTime + dt;
+
   const nextCooldowns: Record<string, number> = {};
   for (const [k, v] of Object.entries(fight.cooldowns)) {
     const rem = Math.max(0, v - dt);
     if (rem > 0) nextCooldowns[k] = rem;
+  }
+
+  const nextDetonationLockouts: Record<string, number> = {};
+  for (const [k, v] of Object.entries(fight.detonationLockouts)) {
+    const rem = Math.max(0, v - dt);
+    if (rem > 0) nextDetonationLockouts[k] = rem;
+  }
+
+  const nextPrimerWindows: Record<string, number> = {};
+  for (const [k, v] of Object.entries(fight.playerPrimerWindows)) {
+    const rem = Math.max(0, v - dt);
+    if (rem > 0) nextPrimerWindows[k] = rem;
   }
 
   let dodgeCharges = fight.dodgeCharges;
@@ -1208,17 +2192,62 @@ export function tickOpenWorldTimers(fight: OpenWorldFightState, dt: number): Ope
     dodgeCooldownTimer = 0;
   }
 
+  // Tick per-crew statuses
+  const nextPlayerStatuses: Record<string, Array<{ id: StatusEffectId; timeLeft: number }>> = {};
+  for (const [cid, list] of Object.entries(fight.playerStatuses)) {
+    const remaining = list
+      .map((s) => ({ ...s, timeLeft: s.timeLeft - dt }))
+      .filter((s) => s.timeLeft > 0);
+    if (remaining.length > 0) nextPlayerStatuses[cid] = remaining;
+  }
+
+  // Tick active zones (Charted Tempest storm primes enemies inside; Drydock Barricade guards allies)
+  const stormZones: OpenWorldCombatZone[] = [];
+  const nextZones: OpenWorldCombatZone[] = [];
+  let guardBuffTimer = Math.max(0, fight.guardBuffTimer - dt);
+  let bracedBuffTimer = Math.max(0, fight.bracedBuffTimer - dt);
+
+  for (const z of fight.activeZones) {
+    const timeLeft = z.timeLeft - dt;
+    if (timeLeft <= 0) continue;
+    const tickAccum = z.tickAccum + dt;
+    const shouldPulse = tickAccum >= 1.5;
+    const updatedZone = { ...z, timeLeft, tickAccum: shouldPulse ? tickAccum - 1.5 : tickAccum };
+    nextZones.push(updatedZone);
+    if (z.kind === 'storm' && shouldPulse) {
+      stormZones.push(updatedZone);
+    }
+    if (
+      z.kind === 'barricade' &&
+      context?.activePos &&
+      Math.hypot(context.activePos.x - z.x, context.activePos.z - z.z) <= z.radius
+    ) {
+      guardBuffTimer = Math.max(guardBuffTimer, 1.0);
+      bracedBuffTimer = Math.max(bracedBuffTimer, 1.0);
+    }
+  }
+
   const now = Date.now();
   const nextEnemies = fight.enemies.map((e) => {
     if (e.hp <= 0) return e;
     let hp = e.hp;
-    const nextStatuses = e.statuses
+    let nextStatuses = e.statuses
       .map((st) => {
         if (st.id === 'burning') hp = Math.max(0, hp - 1.8 * dt);
         if (st.id === 'bleeding') hp = Math.max(0, hp - 1.3 * dt);
         return { ...st, timeLeft: st.timeLeft - dt };
       })
       .filter((st) => st.timeLeft > 0);
+
+    for (const sz of stormZones) {
+      if (Math.hypot(e.x - sz.x, e.z - sz.z) <= sz.radius) {
+        hp = Math.max(0, hp - 3);
+        nextStatuses = nextStatuses.filter((s) => s.id !== 'primed');
+        nextStatuses.push({ id: 'primed', timeLeft: OPEN_WORLD_STATUS_SECONDS.primed });
+        nextPrimerWindows[e.id] = PLAYER_PRIMER_PRIORITY_SECONDS;
+      }
+    }
+
     return {
       ...e,
       hp: Math.floor(hp) === Math.floor(e.hp) ? hp : Math.ceil(hp),
@@ -1227,15 +2256,80 @@ export function tickOpenWorldTimers(fight: OpenWorldFightState, dt: number): Ope
     };
   });
 
-  return {
+  // Tick class resources for active fighter (Stillness Focus & Beat Track decay)
+  const nextClassResources = { ...fight.classResources };
+  if (context?.activeFighter) {
+    const fighter = context.activeFighter;
+    const { resource, kit } = ensureCrewClassResource(fight, fighter, context.classKitsDb);
+    if (kit.id === 'crows-nest-marksman') {
+      const moving = Boolean(context.isPlayerMoving);
+      const highGround = (context.activePos?.y ?? 0) >= HIGH_GROUND_WORLD_Y_THRESHOLD;
+      let delta = 0;
+      if (moving) {
+        delta = -(kit.resource.moveDrainPerSecond ?? 28) * dt;
+      } else {
+        delta =
+          ((kit.resource.stillGainPerSecond ?? 18) +
+            (highGround ? kit.resource.highGroundGainPerSecond ?? 12 : 0)) *
+          dt;
+      }
+      nextClassResources[fighter.id] = clampClassResource(
+        { ...resource, value: resource.value + delta, decaying: moving && resource.value > 0 },
+        kit,
+      );
+    } else if (kit.id === 'shanty-weaver') {
+      const lastAct = fight.lastSkillTimestamp[fighter.id] ?? 0;
+      const idleSec = elapsedFightTime - lastAct;
+      const delay = kit.resource.decayDelaySeconds ?? 0.6;
+      const decayRate = kit.resource.decayPerSecond ?? 0.35;
+      if (idleSec >= delay && resource.value > 0) {
+        nextClassResources[fighter.id] = clampClassResource(
+          { ...resource, value: Math.max(0, resource.value - decayRate * dt), decaying: true },
+          kit,
+        );
+      } else {
+        nextClassResources[fighter.id] = { ...resource, decaying: false };
+      }
+    }
+  }
+
+  let nextFight: OpenWorldFightState = {
     ...fight,
     enemies: nextEnemies,
     cooldowns: nextCooldowns,
+    detonationLockouts: nextDetonationLockouts,
+    playerPrimerWindows: nextPrimerWindows,
     dodgeCharges,
     dodgeCooldownTimer: Math.max(0, dodgeCooldownTimer),
     dodgeIframeTimer: Math.max(0, fight.dodgeIframeTimer - dt),
-    guardBuffTimer: Math.max(0, fight.guardBuffTimer - dt),
+    guardBuffTimer,
     bolsterBuffTimer: Math.max(0, fight.bolsterBuffTimer - dt),
+    bracedBuffTimer,
+    tauntTimer: Math.max(0, fight.tauntTimer - dt),
+    tauntCrewId: fight.tauntTimer - dt > 0 ? fight.tauntCrewId : null,
+    classResources: nextClassResources,
+    playerStatuses: nextPlayerStatuses,
+    activeZones: nextZones,
+    elapsedFightTime,
+    aimFeedbackTimer: Math.max(0, fight.aimFeedbackTimer - dt),
+    aimFeedbackCue: fight.aimFeedbackTimer - dt > 0 ? fight.aimFeedbackCue : null,
     vfxPulses: fight.vfxPulses.filter((p) => now - p.createdAt < 450),
   };
+
+  // Tick or cancel active charge
+  if (nextFight.activeCharge) {
+    if (nextFight.activeCharge.cancelOnMove && context?.isPlayerMoving) {
+      nextFight = cancelOpenWorldCharge(nextFight, 'moved', context.classKitsDb).fight;
+    } else {
+      nextFight = {
+        ...nextFight,
+        activeCharge: {
+          ...nextFight.activeCharge,
+          elapsed: nextFight.activeCharge.elapsed + dt,
+        },
+      };
+    }
+  }
+
+  return nextFight;
 }

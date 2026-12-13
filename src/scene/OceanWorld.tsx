@@ -52,10 +52,12 @@ import { OpenSeaNavalLayer } from './OpenSeaNavalLayer';
 import {
   computeDesiredCameraYaw,
   dampAngle,
+  getClassKitForFighter,
   getFighterAttackSlots,
   isPositionInsideBossTelegraph,
   normalizeAngle,
 } from '../game/openWorldCombat';
+import { resolveMeleeStrikeProfile } from '../game/meleeStrike';
 import { getActiveStoryBeat } from '../game/storyEngine';
 import {
   BOSS_ARCHETYPES,
@@ -161,7 +163,7 @@ function OceanSurface() {
   const weather = useGameStore((s) => s.weather);
 
   const geo = useMemo(() => {
-    const g = new THREE.PlaneGeometry(1200, 1200, 54, 54);
+    const g = new THREE.PlaneGeometry(1800, 1800, 60, 60);
     g.rotateX(-Math.PI / 2);
     return g;
   }, []);
@@ -877,7 +879,207 @@ function NavalBattleArenaLayer() {
   );
 }
 
-/** 3D Open-World Free-Roam Combat Layer: live enemies, telegraphs, lock-on reticle, DBZ VFX bursts */
+function buildWedgeFanGeometry(reach: number, halfArcRad: number, segments = 24): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const r = Math.max(0.4, reach);
+  for (let i = 0; i < segments; i++) {
+    const a0 = -halfArcRad + (i / segments) * (halfArcRad * 2);
+    const a1 = -halfArcRad + ((i + 1) / segments) * (halfArcRad * 2);
+    positions.push(0, 0, 0);
+    positions.push(Math.sin(a0) * r, 0, Math.cos(a0) * r);
+    positions.push(Math.sin(a1) * r, 0, Math.cos(a1) * r);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildWedgeOutlineGeometry(reach: number, halfArcRad: number, segments = 24): THREE.BufferGeometry {
+  const pts: number[] = [0, 0.02, 0];
+  const r = Math.max(0.4, reach);
+  for (let i = 0; i <= segments; i++) {
+    const a = -halfArcRad + (i / segments) * (halfArcRad * 2);
+    pts.push(Math.sin(a) * r, 0.02, Math.cos(a) * r);
+  }
+  pts.push(0, 0.02, 0);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  return geo;
+}
+
+/**
+ * Live 3D Melee Floor Preview Wedge & Free-Aim Ground Reticle.
+ * Reads exact reach & half-arc directly from `resolveMeleeStrikeProfile` in `meleeStrike.ts`
+ * so the floor preview matches hit resolution 1-to-1.
+ */
+function CombatAimAndMeleePreview() {
+  const wedgeGroupRef = useRef<THREE.Group>(null);
+  const wedgeMeshRef = useRef<THREE.Mesh>(null);
+  const wedgeLineRef = useRef<THREE.Line>(null);
+  const wedgeMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const lineMatRef = useRef<THREE.LineBasicMaterial>(null);
+  const reticleGroupRef = useRef<THREE.Group>(null);
+  const chargeGroupRef = useRef<THREE.Group>(null);
+  const lastSigRef = useRef<string>('');
+
+  const lineObj = useMemo(() => {
+    const geo = buildWedgeOutlineGeometry(2.8, (60 * Math.PI) / 180);
+    const mat = new THREE.LineBasicMaterial({ color: '#f4c96b', transparent: true, opacity: 0.9 });
+    lineMatRef.current = mat;
+    return new THREE.Line(geo, mat);
+  }, []);
+
+  useEffect(() => {
+    wedgeLineRef.current = lineObj;
+    return () => {
+      wedgeMeshRef.current?.geometry?.dispose();
+      lineObj.geometry.dispose();
+      lineObj.material.dispose();
+    };
+  }, [lineObj]);
+
+  useFrame(() => {
+    const state = useGameStore.getState();
+    const fight = state.openWorldFight;
+    if (!fight || state.phase !== 'playing' || state.isSailing) {
+      if (wedgeGroupRef.current) wedgeGroupRef.current.visible = false;
+      if (reticleGroupRef.current) reticleGroupRef.current.visible = false;
+      if (chargeGroupRef.current) chargeGroupRef.current.visible = false;
+      return;
+    }
+
+    const actor = getActiveCrewMember(state.db, state.activeCrewId);
+    const slots = getFighterAttackSlots(actor, state.db.powers, state.db.weapons, state.db.classKits);
+    const heldSlot =
+      simWorld.hoveredPreviewSlot ??
+      (inputController.isTeamComboHeld()
+        ? 'I'
+        : inputController.isPower2Held()
+          ? 'L'
+          : inputController.isPower1Held()
+            ? 'K'
+            : 'J');
+
+    const previewPower =
+      heldSlot === 'K'
+        ? slots.kPower
+        : heldSlot === 'L'
+          ? slots.lPower
+          : heldSlot === 'I'
+            ? slots.iCombo
+            : slots.jPower;
+
+    const hitShape = previewPower?.openWorld?.hitShape ?? 'melee-arc';
+    const isMeleePreview =
+      hitShape === 'melee-arc' || hitShape === 'cone';
+
+    if (wedgeGroupRef.current) {
+      wedgeGroupRef.current.visible = isMeleePreview;
+      if (isMeleePreview) {
+        wedgeGroupRef.current.position.set(
+          simWorld.playerPos.x,
+          simWorld.playerPos.y + 0.09,
+          simWorld.playerPos.z,
+        );
+        wedgeGroupRef.current.rotation.set(0, simWorld.playerYaw, 0);
+
+        const profile = resolveMeleeStrikeProfile(slots.jWeapon, previewPower, slots.kit);
+        const sig = `${profile.reach.toFixed(2)}:${profile.halfArcRad.toFixed(3)}:${profile.strikeShape}:${heldSlot}`;
+        if (sig !== lastSigRef.current && wedgeMeshRef.current) {
+          lastSigRef.current = sig;
+          wedgeMeshRef.current.geometry.dispose();
+          wedgeMeshRef.current.geometry = buildWedgeFanGeometry(profile.reach, profile.halfArcRad);
+          lineObj.geometry.dispose();
+          lineObj.geometry = buildWedgeOutlineGeometry(profile.reach, profile.halfArcRad);
+          const color =
+            heldSlot === 'I'
+              ? '#fb923c'
+              : profile.strikeShape === 'narrow'
+                ? '#f4c96b'
+                : '#38bdf8';
+          if (wedgeMatRef.current) {
+            wedgeMatRef.current.color.set(color);
+            wedgeMatRef.current.opacity = heldSlot === 'J' ? 0.22 : 0.34;
+          }
+          if (lineMatRef.current) {
+            lineMatRef.current.color.set(color);
+          }
+        }
+      }
+    }
+
+    // Free Aim ground reticle when Target Lock is OFF
+    if (reticleGroupRef.current) {
+      const showReticle = !state.lockOnEnabled && Boolean(simWorld.freeAimWorldPos);
+      reticleGroupRef.current.visible = showReticle;
+      if (showReticle && simWorld.freeAimWorldPos) {
+        reticleGroupRef.current.position.set(
+          simWorld.freeAimWorldPos.x,
+          simWorld.playerPos.y + 0.14,
+          simWorld.freeAimWorldPos.z,
+        );
+      }
+    }
+
+    // Active Charge rising halo around player
+    if (chargeGroupRef.current) {
+      const charging = Boolean(fight.activeCharge);
+      chargeGroupRef.current.visible = charging;
+      if (charging && fight.activeCharge) {
+        const pct = Math.min(1, fight.activeCharge.elapsed / Math.max(0.1, fight.activeCharge.duration));
+        chargeGroupRef.current.position.set(
+          simWorld.playerPos.x,
+          simWorld.playerPos.y + 0.16 + pct * 0.9,
+          simWorld.playerPos.z,
+        );
+        const sc = 0.75 + pct * 0.65;
+        chargeGroupRef.current.scale.set(sc, 1, sc);
+      }
+    }
+  });
+
+  return (
+    <group>
+      <group ref={wedgeGroupRef} visible={false}>
+        <mesh ref={wedgeMeshRef}>
+          <bufferGeometry />
+          <meshBasicMaterial
+            ref={wedgeMatRef}
+            color="#38bdf8"
+            transparent
+            opacity={0.22}
+            side={THREE.DoubleSide}
+            depthWrite={false}
+          />
+        </mesh>
+        <primitive object={lineObj} />
+      </group>
+
+      {/* Free-Aim ground target reticle */}
+      <group ref={reticleGroupRef} visible={false}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.45, 0.68, 24]} />
+          <meshBasicMaterial color="#38bdf8" transparent opacity={0.85} side={THREE.DoubleSide} />
+        </mesh>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
+          <circleGeometry args={[0.14, 14]} />
+          <meshBasicMaterial color="#fff6e5" transparent opacity={0.9} side={THREE.DoubleSide} />
+        </mesh>
+      </group>
+
+      {/* Charged skill glowing halo */}
+      <group ref={chargeGroupRef} visible={false}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[1.05, 1.45, 28]} />
+          <meshBasicMaterial color="#f4c96b" transparent opacity={0.85} side={THREE.DoubleSide} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+/** 3D Open-World Free-Roam Combat Layer: live enemies, telegraphs, lock-on reticle, melee preview, zones & VFX bursts */
 function OpenWorldFightLayer() {
   const fight = useGameStore((s) => s.openWorldFight);
   const lockOnEnabled = useGameStore((s) => s.lockOnEnabled);
@@ -888,18 +1090,48 @@ function OpenWorldFightLayer() {
 
   return (
     <group>
+      <CombatAimAndMeleePreview />
+
+      {/* Active Persistent Zones (Charted Tempest Storm / Drydock Barricade Cover) */}
+      {fight.activeZones.map((zone) => (
+        <group key={zone.id} position={[zone.x, zone.y + 0.12, zone.z]}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[Math.max(0.2, zone.radius - 0.35), zone.radius, 32]} />
+            <meshBasicMaterial
+              color={zone.kind === 'storm' ? '#38bdf8' : '#f59e0b'}
+              transparent
+              opacity={0.78}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]}>
+            <circleGeometry args={[zone.radius, 32]} />
+            <meshBasicMaterial
+              color={zone.kind === 'storm' ? '#0ea5e9' : '#d97706'}
+              transparent
+              opacity={0.18}
+              side={THREE.DoubleSide}
+              depthWrite={false}
+            />
+          </mesh>
+        </group>
+      ))}
+
       {/* Living Open-World Enemies & Multi-Phase 3D Bosses */}
       {fight.enemies.map((e) => {
         if (e.hp <= 0) return null;
         const isLocked = lockOnEnabled && lockedTargetId === e.id;
         const isTelegraphing = e.telegraphTimer > 0;
+        const isMarked = e.statuses.some((s) => s.id === 'marked');
         const ringColor = isTelegraphing
           ? '#ff3b30'
           : isLocked
             ? '#f4c96b'
-            : e.isBoss && e.bossPhase === 2
-              ? e.bossAuraColor ?? '#ff5b49'
-              : '#c84236';
+            : isMarked
+              ? '#fb923c'
+              : e.isBoss && e.bossPhase === 2
+                ? e.bossAuraColor ?? '#ff5b49'
+                : '#c84236';
         const maxDur = e.telegraphMaxDuration ?? 1.5;
         const telegraphProgress = isTelegraphing ? Math.max(0.05, 1 - e.telegraphTimer / Math.max(0.1, maxDur)) : 0;
 
@@ -979,7 +1211,7 @@ function OpenWorldFightLayer() {
       {/* Expanding DBZ Slash / Energy / Team Combo / Heal / Dodge Shockwave Rings */}
       {fight.vfxPulses.map((p) => {
         const isCombo = p.kind === 'combo';
-        const isFlat = p.kind === 'dodge' || p.kind === 'heal' || isCombo;
+        const isFlat = p.kind === 'dodge' || p.kind === 'heal' || isCombo || p.kind === 'zone';
         return (
           <group key={p.id} position={[p.x, p.y, p.z]}>
             <mesh rotation={[isFlat ? -Math.PI / 2 : 0.4, 0, 0]}>
@@ -1026,6 +1258,10 @@ function WorldSimulationController() {
   const owTickAccum = useRef(0);
   const autonomyTickAccum = useRef(0);
   const navalTickAccum = useRef(0);
+  const freeAimRaycaster = useRef(new THREE.Raycaster());
+  const freeAimPlane = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
+  const freeAimNdc = useRef(new THREE.Vector2());
+  const freeAimHit = useRef(new THREE.Vector3());
 
   const phase = useGameStore((s) => s.phase);
   const combat = useGameStore((s) => s.combat);
@@ -1075,14 +1311,14 @@ function WorldSimulationController() {
       nextTimeOfDay = (state.timeOfDay + dt * 0.065) % 24;
     }
 
-    // 1. TITLE SCREEN: Smooth atmospheric camera flyover around enlarged Windward Cay & Dawnbreaker
+    // 1. TITLE SCREEN: Smooth atmospheric camera flyover around enlarged mountainous Windward Cay & Dawnbreaker
     if (state.phase === 'title') {
       const t = simWorld.elapsedTime * 0.14;
-      const radius = 98;
+      const radius = 148;
       const camX = Math.sin(t) * radius;
-      const camZ = 22 + Math.cos(t) * radius;
-      camera.position.set(camX, 34 + Math.sin(t * 1.3) * 3.5, camZ);
-      camera.lookAt(0, 6.5, 8);
+      const camZ = 24 + Math.cos(t) * radius;
+      camera.position.set(camX, 52 + Math.sin(t * 1.3) * 4.5, camZ);
+      camera.lookAt(0, 11.5, 4);
       if (shipRef.current) {
         const wy = getWaveHeight(simWorld.shipPos.x, simWorld.shipPos.z, simWorld.elapsedTime, 0.85);
         shipRef.current.position.set(simWorld.shipPos.x, wy + 0.18, simWorld.shipPos.z);
@@ -1353,10 +1589,8 @@ function WorldSimulationController() {
       );
       const shipYawDelta = normalizeAngle(nextHydro.yaw - prevShipYaw);
 
-      // Discrete 4-Gear Sail Controls: W steps up, S steps down (K cycles firing options via OpenSeaNavalHud keydown)
+      // Naval Combat & Utility Controls (W/S sail gears & K weapon cycling handled directly via OpenSeaNavalHud keydown)
       if (!state.activePanel) {
-        if (inp.sailUpJustPressed) state.stepOpenSeaSailGear(1);
-        if (inp.sailDownJustPressed) state.stepOpenSeaSailGear(-1);
         if (inp.mortarToggleJustPressed) state.toggleOpenSeaMortarAim();
         if (inp.spyglassToggleJustPressed) state.toggleOpenSeaSpyglass();
         state.setOpenSeaAiming(inp.navalAimHeld);
@@ -1490,6 +1724,8 @@ function WorldSimulationController() {
         nextHydro.surgeSpeed *= -0.22;
       }
 
+      // Preserve any sail-gear change triggered during the frame so hydrodynamics never reverts W/S input
+      nextHydro.sailGear = simWorld.shipHydro.sailGear;
       simWorld.shipHydro = nextHydro;
       const waveY = getWaveHeight(nextHydro.x, nextHydro.z, simWorld.elapsedTime, weatherFactor);
       simWorld.shipPos.x = nextHydro.x;
@@ -1567,10 +1803,46 @@ function WorldSimulationController() {
         wishZ = fwdZ * moveFactor;
       }
 
-      // Open-World Free-Roam Team Combat Hotkeys (J Strike, K Power 1, L Power 2, I Team Combo, U/Ctrl Dodge)
+      // Track live movement state for Stillness Focus & Gilded Execution cancel-on-move
+      simWorld.isPlayerMoving = Math.hypot(wishX, wishZ) > 0.08;
+
+      // Update Free-Aim world ground point via pointer raycast when in open-world combat without Target Lock
+      if (state.openWorldFight && !state.lockOnEnabled && !state.activePanel) {
+        if (inp.pointerOverCanvas) {
+          freeAimNdc.current.set(inp.pointerNdcX, inp.pointerNdcY);
+          freeAimPlane.current.set(new THREE.Vector3(0, 1, 0), -simWorld.playerPos.y);
+          freeAimRaycaster.current.setFromCamera(freeAimNdc.current, camera);
+          if (freeAimRaycaster.current.ray.intersectPlane(freeAimPlane.current, freeAimHit.current)) {
+            const dx = freeAimHit.current.x - simWorld.playerPos.x;
+            const dz = freeAimHit.current.z - simWorld.playerPos.z;
+            const d = Math.hypot(dx, dz);
+            const maxAim = 22;
+            const scale = d > maxAim ? maxAim / d : 1;
+            simWorld.freeAimWorldPos = {
+              x: simWorld.playerPos.x + dx * scale,
+              y: simWorld.playerPos.y,
+              z: simWorld.playerPos.z + dz * scale,
+            };
+          }
+        } else {
+          simWorld.freeAimWorldPos = {
+            x: simWorld.playerPos.x + Math.sin(simWorld.playerYaw) * 8,
+            y: simWorld.playerPos.y,
+            z: simWorld.playerPos.z + Math.cos(simWorld.playerYaw) * 8,
+          };
+        }
+      } else {
+        simWorld.freeAimWorldPos = null;
+      }
+
+      // Open-World Free-Roam Team Combat Hotkeys (J Strike, K Power 1, L Power 2, I Burst, U/Ctrl Dodge, Q/E Lock Cycle; R handled in App.tsx)
       if (state.openWorldFight && !state.activePanel) {
+        if (state.lockOnEnabled) {
+          if (inp.targetCyclePrevJustPressed) state.cycleLockOnTarget(-1);
+          if (inp.targetCycleNextJustPressed) state.cycleLockOnTarget(1);
+        }
         const actor = getActiveCrewMember(state.db, state.activeCrewId);
-        const slots = getFighterAttackSlots(actor, state.db.powers, state.db.weapons);
+        const slots = getFighterAttackSlots(actor, state.db.powers, state.db.weapons, state.db.classKits);
         if (inp.dodgeJustPressed) {
           state.openWorldDodge(wishX, wishZ);
         }
@@ -1787,7 +2059,19 @@ function WorldSimulationController() {
         const dx = targetEnemy.x - comp.x;
         const dz = targetEnemy.z - comp.z;
         const dist = Math.hypot(dx, dz) || 0.01;
-        const desiredDist = ally.role === 'sniper' || ally.role === 'navigator' ? 7.2 : 2.35;
+        const allyKit = getClassKitForFighter(ally, latestState.db.classKits);
+        const desiredDist =
+          allyKit.engagementBand === 'long'
+            ? 10.0
+            : allyKit.engagementBand === 'mid'
+              ? 6.5
+              : 2.35;
+        const kiteFloor =
+          allyKit.engagementBand === 'long'
+            ? 5.5
+            : allyKit.engagementBand === 'mid'
+              ? 3.6
+              : 0;
         const moveSpd = Math.max(4.6, (ally.stats.speed / 12) * 5.2);
 
         let vx = 0;
@@ -1795,7 +2079,7 @@ function WorldSimulationController() {
         if (dist > desiredDist + 0.45) {
           vx = (dx / dist) * moveSpd;
           vz = (dz / dist) * moveSpd;
-        } else if ((ally.role === 'sniper' || ally.role === 'navigator') && dist < 4.6) {
+        } else if (kiteFloor > 0 && dist < kiteFloor) {
           vx = -(dx / dist) * moveSpd * 0.65;
           vz = -(dz / dist) * moveSpd * 0.65;
         }
@@ -2045,18 +2329,27 @@ function WorldSimulationController() {
           }
         }
 
-        // Trigger ready autonomous AI Crew Companion attacks / heals
+        // Trigger ready autonomous AI Crew Companion actions using fighting-style kit band
         for (const ally of recruitedAllies) {
           if (ally.stats.hp <= 0) continue;
           const comp = simWorld.companions[ally.id];
           if (!comp || comp.attackCooldown > 0) continue;
-          const isSupport = ally.role === 'doctor' || ally.role === 'cook' || ally.role === 'musician';
+          const allyKit = getClassKitForFighter(ally, latestState.db.classKits);
+          const isSupport =
+            allyKit.id === 'tide-mender' ||
+            allyKit.id === 'hearth-striker' ||
+            allyKit.id === 'shanty-weaver';
           const needsHeal =
             isSupport &&
             latestState.db.crew.some(
               (m) => m.recruited && m.stats.hp > 0 && m.stats.hp < m.stats.maxHp * 0.72,
             );
-          const allyRange = ally.role === 'sniper' || ally.role === 'navigator' ? 13.5 : 4.2;
+          const allyRange =
+            allyKit.engagementBand === 'long'
+              ? 14.5
+              : allyKit.engagementBand === 'mid'
+                ? 11.5
+                : 4.2;
           const enemyInRange = livingEnemies.some(
             (e) => Math.hypot(e.x - comp.x, e.z - comp.z) <= allyRange,
           );
@@ -2067,17 +2360,22 @@ function WorldSimulationController() {
         }
 
         const feelCfg = COMBAT_FEEL_PRESETS[latestState.combatFeelPreset];
+        const tauntedTarget =
+          latestState.openWorldFight.tauntCrewId && latestState.openWorldFight.tauntTimer > 0
+            ? squadTargets.find((t) => t.id === latestState.openWorldFight!.tauntCrewId)
+            : undefined;
         const updatedEnemies = latestState.openWorldFight.enemies.map((e) => {
           if (e.hp <= 0) return e;
           const isStunned = e.statuses.some((s) => s.id === 'stunned');
           const target =
-            squadTargets.length > 0
+            tauntedTarget ??
+            (squadTargets.length > 0
               ? squadTargets.reduce((best, cur) => {
                   const db = Math.hypot(best.x - e.x, best.z - e.z);
                   const dc = Math.hypot(cur.x - e.x, cur.z - e.z);
                   return dc < db ? cur : best;
                 }, squadTargets[0])
-              : { id: latestState.activeCrewId, x: simWorld.playerPos.x, z: simWorld.playerPos.z };
+              : { id: latestState.activeCrewId, x: simWorld.playerPos.x, z: simWorld.playerPos.z });
 
           const dx = target.x - e.x;
           const dz = target.z - e.z;
@@ -2214,14 +2512,14 @@ function WorldSimulationController() {
       if (distToShip < 16) {
         state.spawnNearbyOpenSeaSquadron({ kind: 'patrol', maxShips: 1 });
         simWorld.patrolInterceptCooldown = CAMPAIGN_PATROL_INTERCEPT_COOLDOWN_SEC;
-        simWorld.patrolPos.x = 205;
-        simWorld.patrolPos.z = -110;
+        simWorld.patrolPos.x = 265;
+        simWorld.patrolPos.z = -155;
       }
     } else {
       simWorld.patrolChasing = false;
       simWorld.patrolPhase += dt * 0.14;
-      const targetX = 145 + Math.cos(simWorld.patrolPhase) * 36;
-      const targetZ = -10 + Math.sin(simWorld.patrolPhase) * 28;
+      const targetX = 205 + Math.cos(simWorld.patrolPhase) * 40;
+      const targetZ = -18 + Math.sin(simWorld.patrolPhase) * 32;
       simWorld.patrolYaw = Math.atan2(targetX - simWorld.patrolPos.x, targetZ - simWorld.patrolPos.z);
       simWorld.patrolPos.x = THREE.MathUtils.lerp(simWorld.patrolPos.x, targetX, dt * 1.2);
       simWorld.patrolPos.z = THREE.MathUtils.lerp(simWorld.patrolPos.z, targetZ, dt * 1.2);
@@ -2230,8 +2528,8 @@ function WorldSimulationController() {
 
     // 5B. CRIMSON WAKE / SAGA II RIVAL FLAGSHIP PATROL LOOP
     simWorld.rivalPhase += dt * 0.12;
-    const rivalTargetX = 10 + Math.cos(simWorld.rivalPhase) * 115;
-    const rivalTargetZ = -340 + Math.sin(simWorld.rivalPhase * 0.85) * 42;
+    const rivalTargetX = 10 + Math.cos(simWorld.rivalPhase) * 125;
+    const rivalTargetZ = -475 + Math.sin(simWorld.rivalPhase * 0.85) * 48;
     simWorld.rivalYaw = Math.atan2(rivalTargetX - simWorld.rivalPos.x, rivalTargetZ - simWorld.rivalPos.z);
     simWorld.rivalPos.x = THREE.MathUtils.lerp(simWorld.rivalPos.x, rivalTargetX, dt * 1.1);
     simWorld.rivalPos.z = THREE.MathUtils.lerp(simWorld.rivalPos.z, rivalTargetZ, dt * 1.1);
@@ -2273,11 +2571,13 @@ function WorldSimulationController() {
       );
     }
 
-    // 7. CHARACTER-FOLLOWING, SHIP-SWIVELING NAVAL CAMERA & Q/E MANUAL ROTATION
+    // 7. CHARACTER-FOLLOWING, SHIP-SWIVELING NAVAL CAMERA & Q/E OR [/] MANUAL ROTATION
     if (!state.isSailing) {
-      if (!state.activePanel && (Math.abs(inp.cameraRotateX) > 0.001 || Math.abs(inp.orbitDeltaX) > 0.0001)) {
+      const camRotateInput =
+        state.openWorldFight && state.lockOnEnabled ? inp.bracketRotateX : inp.cameraRotateX;
+      if (!state.activePanel && (Math.abs(camRotateInput) > 0.001 || Math.abs(inp.orbitDeltaX) > 0.0001)) {
         simWorld.manualCameraYawOffset = normalizeAngle(
-          simWorld.manualCameraYawOffset - inp.cameraRotateX * 2.15 * dt - inp.orbitDeltaX,
+          simWorld.manualCameraYawOffset - camRotateInput * 2.15 * dt - inp.orbitDeltaX,
         );
       }
       const baseCamYaw = computeDesiredCameraYaw(simWorld.playerYaw, simWorld.playerPos, lockTargetPos);
@@ -2842,7 +3142,7 @@ export const OceanWorld = React.memo(function OceanWorld() {
         frameloop={isSoftwareGl ? 'demand' : 'always'}
         dpr={isSoftwareGl ? 1 : [1, 2]}
         shadows={!isSoftwareGl}
-        camera={{ fov: 54, near: 0.3, far: 900, position: [0, 18, 62] }}
+        camera={{ fov: 54, near: 0.3, far: 1400, position: [0, 24, 96] }}
         gl={{
           antialias: !isSoftwareGl,
           powerPreference: 'high-performance',

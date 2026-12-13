@@ -27,7 +27,16 @@ import {
 import { ActivePanel, getActiveCrewMember, getCurrentBountyTier, useGameStore } from '../game/store';
 import { simWorld } from '../game/simState';
 import { inputController } from '../game/input';
-import { computeDodgeProfile, getFighterAttackSlots } from '../game/openWorldCombat';
+import {
+  computeDodgeProfile,
+  createInitialClassResource,
+  getFighterAttackSlots,
+} from '../game/openWorldCombat';
+import {
+  ClassResourceWidget,
+  ClassStyleIdentityRow,
+  STATUS_BADGE_STYLES,
+} from './ClassStyleWidgets';
 import { ODA_PHASE_LABELS, getActiveStoryBeat } from '../game/storyEngine';
 import {
   AudioSoundscapeId,
@@ -73,7 +82,7 @@ function MiniMapWidget({ onOpenWorldMap }: { onOpenWorldMap: () => void }) {
 
   const islands = [...db.islands, createSaga2PreviewIsland(saga2Biome)];
   const seaGates = getSeaGateWorldBarriers(db, story);
-  const mapScale = 0.095; // world meters -> px around center (56,56) for expanded Suncrest Sea archipelago
+  const mapScale = 0.072; // world meters -> px around center (56,56) for expanded geological Suncrest Sea archipelago
   const cx = 56;
   const cy = 56;
   const px = simWorld.playerPos.x;
@@ -317,7 +326,7 @@ export function GameHud() {
   void waypointTick;
 
   const activeFighter = getActiveCrewMember(db, activeCrewId);
-  const attackSlots = getFighterAttackSlots(activeFighter, db.powers, db.weapons);
+  const attackSlots = getFighterAttackSlots(activeFighter, db.powers, db.weapons, db.classKits);
   const dodgeProfile = computeDodgeProfile(activeFighter.stats.speed, combatFeelPreset);
   const recruitedSquad = db.crew.filter((c) => c.recruited);
   const recruitedCount = recruitedSquad.length;
@@ -422,6 +431,10 @@ export function GameHud() {
                   ฿ {bounty.toLocaleString()}
                 </div>
               </div>
+            </div>
+
+            <div className="mb-1.5">
+              <ClassStyleIdentityRow role={activeFighter.role} kit={attackSlots.kit} compact />
             </div>
 
             {/* HP Bar with delayed ghost bar */}
@@ -810,6 +823,21 @@ export function GameHud() {
                         </span>
                       )}
                     </div>
+                    {e.statuses.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1 mt-1">
+                        {e.statuses.map((st) => {
+                          const meta = STATUS_BADGE_STYLES[st.id];
+                          return (
+                            <span
+                              key={st.id}
+                              className={`px-1 py-0.2 rounded-xs border text-[8.5px] font-mono-num font-bold ${meta.cls}`}
+                            >
+                              {meta.label} {st.timeLeft.toFixed(0)}s
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                   </button>
                 );
               })}
@@ -875,191 +903,325 @@ export function GameHud() {
 
       {/* BOTTOM AREA: Open-World Combat Bar + Contextual Prompt + Mobile Touch Pad + Bottom Dock */}
       <div className="flex flex-col items-center gap-2">
-        {/* OPEN-WORLD FREE-ROAM ACTION BAR (DBZ Cooldowns + Speed-Scaled Dodge Button + Lock-On) */}
+        {/* OPEN-WORLD FREE-ROAM ACTION BAR (Fighting-Style Kit + Resource Meter + Aim Mode + Live Floor Preview) */}
         {openWorldFight && !activePanel && (
-          <div
-            data-testid="open-world-combat-bar"
-            className="pointer-events-auto nautical-panel rounded-xl px-2.5 sm:px-3 py-2 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 max-w-[96vw]"
-          >
-            {/* [J] Weapon Strike */}
-            {(() => {
-              const cd = openWorldFight.cooldowns.weapon ?? 0;
-              const onCd = cd > 0.05;
-              return (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  data-testid="ow-attack-btn"
-                  disabled={onCd}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    openWorldAttack();
-                  }}
-                  className={`relative px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
-                    onCd
-                      ? 'bg-[#132232] text-[#7c94a8] border-[#324a61]'
-                      : 'bg-[#c84236] hover:bg-[#dc4f43] text-[#fff6e5] border-[#f4c96b]'
-                  }`}
+          <div className="flex flex-col items-center gap-1.5 max-w-[96vw]">
+            {/* Top Combat Telemetry Strip: Class Resource, Aim Mode [R], Riposte/Brace, Charge Bar & Feedback Cue */}
+            <div className="pointer-events-auto nautical-panel rounded-lg px-3 py-1.5 flex flex-wrap items-center justify-center gap-3">
+              <ClassResourceWidget
+                resource={
+                  openWorldFight.classResources[activeFighter.id] ??
+                  createInitialClassResource(attackSlots.kit)
+                }
+              />
+
+              <div className="w-px h-6 bg-[#d4a24c]/25 hidden sm:block" />
+
+              {/* Aim Mode Badge: FREE AIM [R] vs TARGET LOCK [R] + Q/E cycle */}
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="ow-aim-mode-badge"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  toggleTargetLock();
+                }}
+                title="Toggle between Free Aim (cursor/facing) and Target Lock [R]"
+                className={`px-2 py-1 rounded-sm text-[10px] font-mono-num font-bold uppercase tracking-wider border cursor-pointer transition-colors ${
+                  lockOnEnabled
+                    ? 'bg-[#4f1d1f] border-[#f4c96b] text-[#fff2d6]'
+                    : 'bg-[#122b3d] border-[#38bdf8]/75 text-[#bae6fd]'
+                }`}
+              >
+                {lockOnEnabled
+                  ? `TARGET LOCK [R]${lockedTargetLabel ? ` · ${lockedTargetLabel.split(' ')[0]}` : ''} · Q/E`
+                  : 'FREE AIM [R]'}
+              </button>
+
+              {openWorldFight.riposteArmed[activeFighter.id] && (
+                <span className="px-2 py-0.5 rounded-sm text-[10px] font-mono-num font-bold uppercase bg-[#3b1c54] border border-[#c084fc] text-[#f3e8ff]">
+                  RIPOSTE ARMED
+                </span>
+              )}
+
+              {openWorldFight.bracedBuffTimer > 0 && (
+                <span className="px-2 py-0.5 rounded-sm text-[10px] font-mono-num font-bold uppercase bg-[#453013] border border-[#f59e0b] text-[#fde68a]">
+                  BRACED {openWorldFight.bracedBuffTimer.toFixed(1)}s
+                </span>
+              )}
+
+              {openWorldFight.aimFeedbackCue && openWorldFight.aimFeedbackTimer > 0 && (
+                <span
+                  data-testid="ow-aim-feedback-cue"
+                  className="px-2 py-0.5 rounded-sm text-[10px] font-mono-num font-bold bg-[#5c1e12] border border-[#f97316] text-[#ffedd5]"
                 >
-                  <Swords className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{attackSlots.jWeapon.name}</span>
-                  <span className="sm:hidden">Strike</span>
-                  <span className="font-mono-num text-[10px] opacity-90">
-                    {onCd ? `${cd.toFixed(1)}s` : '[J]'}
-                  </span>
-                </button>
-              );
-            })()}
+                  {openWorldFight.aimFeedbackCue}
+                </span>
+              )}
+            </div>
 
-            {/* [K] Power Slot 1 & [L] Power Slot 2 */}
-            {(
-              [
-                { keyLabel: 'K', testId: 'ow-power-k-btn', power: attackSlots.kPower },
-                { keyLabel: 'L', testId: 'ow-power-l-btn', power: attackSlots.lPower },
-              ] as const
-            ).map(({ keyLabel, testId, power }) => {
-              if (!power) return null;
-              const cd = openWorldFight.cooldowns[power.id] ?? 0;
-              const onCd = cd > 0.05;
-              const disabled = onCd || hudStamina < power.staminaCost;
-              return (
-                <button
-                  key={power.id}
-                  type="button"
-                  tabIndex={-1}
-                  data-testid={testId}
-                  disabled={disabled}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    openWorldAttack(power.id);
-                  }}
-                  title={`${power.description} (${power.damageDice} · ${power.staminaCost} STA)`}
-                  className={`px-2.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer border transition-colors ${
-                    disabled
-                      ? 'bg-[#122030] text-[#7d95aa] border-[#2e455c]'
-                      : 'bg-[#1a344c] hover:bg-[#234869] text-[#f5ebd6] border-[#d4a24c]/55'
-                  }`}
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-[#f4c96b]" />
-                  <span className="hidden sm:inline">{power.name}</span>
-                  <span className="sm:hidden">{power.name.split(' ')[0]}</span>
-                  <span className="font-mono-num text-[10px] text-[#4fd1c5]">
-                    {onCd ? `${cd.toFixed(1)}s` : `[${keyLabel}]`}
+            {/* Active Charged Skill Progress Bar (Gilded Execution / Field Surgery Protocol) */}
+            {openWorldFight.activeCharge && (
+              <div
+                data-testid="ow-charge-bar"
+                className="pointer-events-auto nautical-panel rounded-md px-3 py-1.5 w-[280px] sm:w-[340px] border-[#f4c96b]"
+              >
+                <div className="flex items-center justify-between text-[10px] font-mono-num text-[#fef08a] mb-1">
+                  <span className="font-bold uppercase tracking-wider">
+                    Charging {openWorldFight.activeCharge.powerName}
                   </span>
-                </button>
-              );
-            })}
-
-            {/* [I] Synchronized Team Combo */}
-            {(() => {
-              const combo = attackSlots.iCombo;
-              const cd = openWorldFight.cooldowns['team-combo'] ?? 0;
-              const onCd = cd > 0.05;
-              const disabled = onCd || hudStamina < combo.staminaCost;
-              return (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  data-testid="ow-combo-btn"
-                  disabled={disabled}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    openWorldTeamCombo();
-                  }}
-                  title={`Team Combo [I]: ${combo.name} — scales with ${standingAlliesCount + 1} standing crew (${combo.staminaCost} STA)`}
-                  className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
-                    disabled
-                      ? 'bg-[#181e2a] text-[#7d95aa] border-[#364457]'
-                      : 'bg-[#6b3c14] hover:bg-[#824b1b] text-[#fff3cf] border-[#f4c96b]'
-                  }`}
-                >
-                  <Users className="w-3.5 h-3.5 text-[#f4c96b]" />
-                  <span>Combo</span>
-                  <span className="font-mono-num text-[10px] px-1 rounded bg-[#2b1708] text-[#f4c96b]">
-                    {standingAlliesCount + 1}x
-                  </span>
-                  <span className="font-mono-num text-[10px] text-[#ffd97d]">
-                    {onCd ? `${cd.toFixed(1)}s` : '[I]'}
-                  </span>
-                </button>
-              );
-            })()}
-
-            <div className="w-px h-7 bg-[#d4a24c]/30 hidden sm:block" />
-
-            {/* Prominent Speed-Scaled DODGE Button [U] */}
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="ow-dodge-btn"
-              disabled={openWorldFight.dodgeCharges <= 0}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                openWorldDodge();
-              }}
-              title={`High-speed Dodge [U / Ctrl] · SPD ${activeFighter.stats.speed} grants ${dodgeProfile.maxCharges} charges & ${dodgeProfile.cooldownSeconds}s recharge`}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 cursor-pointer border transition-colors ${
-                openWorldFight.dodgeCharges > 0
-                  ? 'bg-[#134e4a] hover:bg-[#196661] text-[#d6fff9] border-[#3be3cf]'
-                  : 'bg-[#10202e] text-[#748fa6] border-[#324c63]'
-              }`}
-            >
-              <Wind className="w-4 h-4 text-[#3be3cf]" />
-              <div className="text-left leading-tight">
-                <div className="flex items-center gap-1.5">
-                  <span>DODGE [U]</span>
-                  <span className="font-mono-num text-[10px] text-[#f4c96b]">
-                    {openWorldFight.dodgeCharges}/{openWorldFight.maxDodgeCharges}
+                  <span>
+                    {openWorldFight.activeCharge.elapsed.toFixed(1)}s /{' '}
+                    {openWorldFight.activeCharge.duration.toFixed(1)}s
                   </span>
                 </div>
-                <div className="flex items-center gap-1 mt-0.5">
-                  {Array.from({ length: openWorldFight.maxDodgeCharges }).map((_, i) => (
-                    <span
-                      key={i}
-                      className={`inline-block w-2.5 h-1.5 rounded-xs ${
-                        i < openWorldFight.dodgeCharges ? 'bg-[#3be3cf]' : 'bg-[#243c4d]'
-                      }`}
-                    />
-                  ))}
-                  <span className="font-mono-num text-[9px] text-[#9ec7d8] ml-1">
-                    {openWorldFight.dodgeCooldownTimer > 0
-                      ? `${openWorldFight.dodgeCooldownTimer.toFixed(1)}s`
-                      : `${openWorldFight.dodgeCooldownDuration}s CD`}
-                  </span>
+                <div className="h-2 rounded-xs bg-[#09131e] overflow-hidden border border-[#f4c96b]/50">
+                  <div
+                    className="h-full bg-[#f4c96b] transition-all duration-75"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          (openWorldFight.activeCharge.elapsed /
+                            Math.max(0.1, openWorldFight.activeCharge.duration)) *
+                            100,
+                        ),
+                      )}%`,
+                    }}
+                  />
                 </div>
               </div>
-            </button>
+            )}
 
-            {/* Target Cycle & Disengage */}
-            {openWorldFight.enemies.filter((e) => e.hp > 0).length > 1 && (
+            <div
+              data-testid="open-world-combat-bar"
+              className="pointer-events-auto nautical-panel rounded-xl px-2.5 sm:px-3 py-2 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 max-w-[96vw]"
+            >
+              {/* [J] Basic Kit Strike */}
+              {(() => {
+                const cd = openWorldFight.cooldowns.weapon ?? 0;
+                const onCd = cd > 0.05;
+                const basicLabel = attackSlots.jPower?.name ?? attackSlots.jWeapon.name;
+                return (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="ow-attack-btn"
+                    disabled={onCd}
+                    onMouseEnter={() => {
+                      simWorld.hoveredPreviewSlot = 'J';
+                    }}
+                    onMouseLeave={() => {
+                      simWorld.hoveredPreviewSlot = null;
+                    }}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      openWorldAttack();
+                    }}
+                    title={`${basicLabel} (${attackSlots.jWeapon.name} · ${attackSlots.jWeapon.damageDice})`}
+                    className={`relative px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+                      onCd
+                        ? 'bg-[#132232] text-[#7c94a8] border-[#324a61]'
+                        : 'bg-[#c84236] hover:bg-[#dc4f43] text-[#fff6e5] border-[#f4c96b]'
+                    }`}
+                  >
+                    <Swords className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">{basicLabel}</span>
+                    <span className="sm:hidden">Strike</span>
+                    <span className="font-mono-num text-[10px] opacity-90">
+                      {onCd ? `${cd.toFixed(1)}s` : '[J]'}
+                    </span>
+                  </button>
+                );
+              })()}
+
+              {/* [K] Signature 1 & [L] Signature 2 */}
+              {(
+                [
+                  { keyLabel: 'K' as const, testId: 'ow-power-k-btn', power: attackSlots.kPower },
+                  { keyLabel: 'L' as const, testId: 'ow-power-l-btn', power: attackSlots.lPower },
+                ] as const
+              ).map(({ keyLabel, testId, power }) => {
+                if (!power) return null;
+                const cd = openWorldFight.cooldowns[power.id] ?? 0;
+                const onCd = cd > 0.05;
+                const resCost = power.openWorld?.resourceCost ?? 0;
+                const curRes =
+                  openWorldFight.classResources[activeFighter.id]?.value ??
+                  attackSlots.kit.resource.start;
+                const lackRes = resCost > 0 && curRes < resCost;
+                const disabled = onCd || hudStamina < power.staminaCost || lackRes;
+                return (
+                  <button
+                    key={power.id}
+                    type="button"
+                    tabIndex={-1}
+                    data-testid={testId}
+                    disabled={disabled}
+                    onMouseEnter={() => {
+                      simWorld.hoveredPreviewSlot = keyLabel;
+                    }}
+                    onMouseLeave={() => {
+                      simWorld.hoveredPreviewSlot = null;
+                    }}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      openWorldAttack(power.id);
+                    }}
+                    title={`${power.description} (${power.damageDice} · ${power.staminaCost} STA${resCost > 0 ? ` · ${resCost} ${attackSlots.kit.resource.label}` : ''})`}
+                    className={`px-2.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+                      disabled
+                        ? 'bg-[#122030] text-[#7d95aa] border-[#2e455c]'
+                        : 'bg-[#1a344c] hover:bg-[#234869] text-[#f5ebd6] border-[#d4a24c]/55'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#f4c96b]" />
+                    <span className="hidden sm:inline">{power.name}</span>
+                    <span className="sm:hidden">{power.name.split(' ')[0]}</span>
+                    {resCost > 0 && (
+                      <span className="font-mono-num text-[9.5px] px-1 rounded-xs bg-[#0d1d2e] text-[#f4c96b]">
+                        {resCost}
+                      </span>
+                    )}
+                    <span className="font-mono-num text-[10px] text-[#4fd1c5]">
+                      {onCd ? `${cd.toFixed(1)}s` : `[${keyLabel}]`}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {/* [I] Fighting-Style Burst / Crew Combo */}
+              {(() => {
+                const combo = attackSlots.iCombo;
+                const cd = Math.max(
+                  openWorldFight.cooldowns['team-combo'] ?? 0,
+                  openWorldFight.cooldowns[combo.id] ?? 0,
+                );
+                const onCd = cd > 0.05;
+                const resCost = combo.openWorld?.resourceCost ?? 0;
+                const curRes =
+                  openWorldFight.classResources[activeFighter.id]?.value ??
+                  attackSlots.kit.resource.start;
+                const lackRes =
+                  combo.id !== 'pwr-twin-tide-volley' && resCost > 0 && curRes < resCost;
+                const isChargingThis = openWorldFight.activeCharge?.powerId === combo.id;
+                const disabled = onCd || hudStamina < combo.staminaCost || lackRes || isChargingThis;
+                return (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="ow-combo-btn"
+                    disabled={disabled}
+                    onMouseEnter={() => {
+                      simWorld.hoveredPreviewSlot = 'I';
+                    }}
+                    onMouseLeave={() => {
+                      simWorld.hoveredPreviewSlot = null;
+                    }}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      openWorldTeamCombo();
+                    }}
+                    title={`Style Burst [I]: ${combo.name} — ${combo.description} (${combo.staminaCost} STA${resCost > 0 ? ` · ${resCost} ${attackSlots.kit.resource.label}` : ''})`}
+                    className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+                      isChargingThis
+                        ? 'bg-[#8a4d12] text-[#fff6e5] border-[#fef08a] animate-pulse'
+                        : disabled
+                          ? 'bg-[#181e2a] text-[#7d95aa] border-[#364457]'
+                          : 'bg-[#6b3c14] hover:bg-[#824b1b] text-[#fff3cf] border-[#f4c96b]'
+                    }`}
+                  >
+                    <Users className="w-3.5 h-3.5 text-[#f4c96b]" />
+                    <span className="hidden md:inline">{combo.name}</span>
+                    <span className="md:hidden">Burst</span>
+                    {resCost > 0 && (
+                      <span className="font-mono-num text-[10px] px-1 rounded bg-[#2b1708] text-[#f4c96b]">
+                        {resCost}
+                      </span>
+                    )}
+                    <span className="font-mono-num text-[10px] text-[#ffd97d]">
+                      {isChargingThis ? 'CHG' : onCd ? `${cd.toFixed(1)}s` : '[I]'}
+                    </span>
+                  </button>
+                );
+              })()}
+
+              <div className="w-px h-7 bg-[#d4a24c]/30 hidden sm:block" />
+
+              {/* Prominent Speed-Scaled DODGE Button [U] */}
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="ow-dodge-btn"
+                disabled={openWorldFight.dodgeCharges <= 0}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  openWorldDodge();
+                }}
+                title={`High-speed Dodge [U / Ctrl] · SPD ${activeFighter.stats.speed} grants ${dodgeProfile.maxCharges} charges & ${dodgeProfile.cooldownSeconds}s recharge`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 cursor-pointer border transition-colors ${
+                  openWorldFight.dodgeCharges > 0
+                    ? 'bg-[#134e4a] hover:bg-[#196661] text-[#d6fff9] border-[#3be3cf]'
+                    : 'bg-[#10202e] text-[#748fa6] border-[#324c63]'
+                }`}
+              >
+                <Wind className="w-4 h-4 text-[#3be3cf]" />
+                <div className="text-left leading-tight">
+                  <div className="flex items-center gap-1.5">
+                    <span>DODGE [U]</span>
+                    <span className="font-mono-num text-[10px] text-[#f4c96b]">
+                      {openWorldFight.dodgeCharges}/{openWorldFight.maxDodgeCharges}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 mt-0.5">
+                    {Array.from({ length: openWorldFight.maxDodgeCharges }).map((_, i) => (
+                      <span
+                        key={i}
+                        className={`inline-block w-2.5 h-1.5 rounded-xs ${
+                          i < openWorldFight.dodgeCharges ? 'bg-[#3be3cf]' : 'bg-[#243c4d]'
+                        }`}
+                      />
+                    ))}
+                    <span className="font-mono-num text-[9px] text-[#9ec7d8] ml-1">
+                      {openWorldFight.dodgeCooldownTimer > 0
+                        ? `${openWorldFight.dodgeCooldownTimer.toFixed(1)}s`
+                        : `${openWorldFight.dodgeCooldownDuration}s CD`}
+                    </span>
+                  </div>
+                </div>
+              </button>
+
+              {/* Target Cycle & Disengage */}
+              {openWorldFight.enemies.filter((e) => e.hp > 0).length > 1 && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    cycleLockOnTarget(1);
+                  }}
+                  title="Cycle Locked Enemy (Q / E)"
+                  className="px-2 py-2 rounded-lg text-xs font-semibold bg-[#182e45] hover:bg-[#22405e] text-[#f4e5c4] border border-[#d4a24c]/40 flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">Target</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 tabIndex={-1}
                 onClick={(e) => {
                   e.currentTarget.blur();
-                  cycleLockOnTarget();
+                  openWorldFlee();
                 }}
-                title="Cycle Locked Enemy"
-                className="px-2 py-2 rounded-lg text-xs font-semibold bg-[#182e45] hover:bg-[#22405e] text-[#f4e5c4] border border-[#d4a24c]/40 flex items-center gap-1 cursor-pointer"
+                title="Disengage from Fight"
+                className="px-2 py-2 rounded-lg text-xs font-semibold bg-[#2b1a22] hover:bg-[#3f2430] text-[#ffb8b0] border border-[#c84236]/50 flex items-center gap-1 cursor-pointer"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Target</span>
+                <X className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Flee</span>
               </button>
-            )}
-
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                openWorldFlee();
-              }}
-              title="Disengage from Fight"
-              className="px-2 py-2 rounded-lg text-xs font-semibold bg-[#2b1a22] hover:bg-[#3f2430] text-[#ffb8b0] border border-[#c84236]/50 flex items-center gap-1 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Flee</span>
-            </button>
+            </div>
           </div>
         )}
 

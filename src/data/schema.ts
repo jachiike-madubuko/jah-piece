@@ -47,6 +47,157 @@ export type CrewRole =
   | 'musician'
   | 'helmsman';
 
+export type FightingStyleId =
+  | 'gale-oathblade'
+  | 'twin-tide-bladesman'
+  | 'weather-mage'
+  | 'hearth-striker'
+  | 'keel-bulwark'
+  | 'tide-mender'
+  | 'crows-nest-marksman'
+  | 'shanty-weaver';
+
+export const ROLE_TO_DEFAULT_STYLE: Record<Exclude<CrewRole, 'helmsman'>, FightingStyleId> = {
+  captain: 'gale-oathblade',
+  swordsman: 'twin-tide-bladesman',
+  navigator: 'weather-mage',
+  cook: 'hearth-striker',
+  shipwright: 'keel-bulwark',
+  doctor: 'tide-mender',
+  sniper: 'crows-nest-marksman',
+  musician: 'shanty-weaver',
+};
+
+const VALID_FIGHTING_STYLE_SET = new Set<string>(Object.values(ROLE_TO_DEFAULT_STYLE));
+const warnedFallbackRoles = new Set<string>();
+
+export function resolveFightingStyle(
+  member: { role?: CrewRole | string; fightingStyle?: FightingStyleId | string } | null | undefined,
+): FightingStyleId {
+  if (!member) return 'gale-oathblade';
+  if (member.fightingStyle && VALID_FIGHTING_STYLE_SET.has(member.fightingStyle)) {
+    return member.fightingStyle as FightingStyleId;
+  }
+  const roleKey = member.role as Exclude<CrewRole, 'helmsman'>;
+  if (roleKey && roleKey in ROLE_TO_DEFAULT_STYLE) {
+    return ROLE_TO_DEFAULT_STYLE[roleKey];
+  }
+  const rawRole = String(member.role ?? 'unknown');
+  if (!warnedFallbackRoles.has(rawRole)) {
+    warnedFallbackRoles.add(rawRole);
+    if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+      console.warn(
+        `[fightingStyle] Crew role "${rawRole}" has no coupled fightingStyle; defaulting to "gale-oathblade".`,
+      );
+    }
+  }
+  return 'gale-oathblade';
+}
+
+export type ComboTag = 'primer' | 'detonator' | 'enabler' | 'amplifier';
+export type EngagementBand = 'melee' | 'mid' | 'long';
+export type ClassResourceKind = 'meter' | 'charges' | 'beat-track';
+export type WeaponReachClass = 'hand' | 'sword' | 'staff' | 'spear';
+export type StrikeShape = 'wide' | 'narrow';
+export type AimMode = 'free-aim' | 'target-lock';
+export type OpenWorldHitShape =
+  | 'melee-arc'
+  | 'cone'
+  | 'projectile'
+  | 'beam'
+  | 'zone'
+  | 'aura'
+  | 'self-buff';
+
+export interface ClassResourceDef {
+  id: string;
+  label: string;
+  kind: ClassResourceKind;
+  max: number;
+  start: number;
+  decayPerSecond?: number;
+  decayDelaySeconds?: number;
+  turnRegen?: number;
+  stillGainPerSecond?: number;
+  highGroundGainPerSecond?: number;
+  moveDrainPerSecond?: number;
+  color: string;
+}
+
+export interface ClassResourceRuntime {
+  id: string;
+  label: string;
+  kind: ClassResourceKind;
+  value: number;
+  max: number;
+  color: string;
+  lastBeatTime?: number;
+  decaying?: boolean;
+}
+
+export interface MeleeProfile {
+  reachClass: WeaponReachClass;
+  strikeShape: StrikeShape;
+  reach: number;
+  arcDeg: number;
+  halfArcRad: number;
+}
+
+export interface OpenWorldPowerProfile {
+  hitShape: OpenWorldHitShape;
+  strikeShape?: StrikeShape;
+  aim?: {
+    beamHalfWidth?: number;
+    requiresLockInTargetLock?: boolean;
+    minRange?: number;
+  };
+  cooldownSeconds: number;
+  chargeSeconds?: number;
+  cancelOnMove?: boolean;
+  dashDistance?: number;
+  radius?: number;
+  coneArcDeg?: number;
+  zoneDurationSeconds?: number;
+  resourceCost?: number;
+  resourceGain?: number;
+  cleanseStatuses?: StatusEffectId[];
+  requiresHeightAdvantage?: boolean;
+  grantsRiposte?: boolean;
+  tauntRadius?: number;
+  spawnsCover?: boolean;
+}
+
+export interface TurnBasedPowerProfile {
+  cooldownTurns: number;
+  resourceCost?: number;
+  resourceGain?: number;
+  cleanseStatuses?: StatusEffectId[];
+  movementBonus?: number;
+  grantsRiposte?: boolean;
+  spawnsCover?: boolean;
+  autoCritIfMarkedAndHighGround?: boolean;
+  allyHitBonus?: number;
+  damageReductionPct?: number;
+  uniqueMark?: boolean;
+  scalesWithAllies?: boolean;
+}
+
+export interface ClassKitData {
+  id: FightingStyleId;
+  name: string;
+  defaultShipRole: Exclude<CrewRole, 'helmsman'>;
+  tagline: string;
+  preferredWeaponReach: WeaponReachClass;
+  engagementBand: EngagementBand;
+  comboRole: ComboTag;
+  resource: ClassResourceDef;
+  basicPowerId: string;
+  signaturePowerIds: [string, string];
+  burstPowerId: string;
+  passiveSummary: string;
+  accentColor: string;
+}
+
 export type PowerCategory =
   | 'fruit'
   | 'willpower'
@@ -65,7 +216,11 @@ export type StatusEffectId =
   | 'stunned'
   | 'bolstered'
   | 'guarded'
-  | 'bleeding';
+  | 'bleeding'
+  | 'primed'
+  | 'marked'
+  | 'resonating'
+  | 'braced';
 
 export interface Vec3Tuple {
   x: number;
@@ -221,6 +376,7 @@ export interface CrewMemberData {
   name: string;
   epithet: string;
   role: CrewRole;
+  fightingStyle?: FightingStyleId;
   recruited: boolean;
   homeIslandId: string;
   recruitCostGold: number;
@@ -276,6 +432,7 @@ export interface WeaponData {
   id: string;
   name: string;
   kind: 'melee' | 'ranged' | 'heavy';
+  reachClass?: WeaponReachClass;
   damageDice: string;
   range: number;
   attackBonus: number;
@@ -314,6 +471,12 @@ export interface PowerData {
   healAmount?: number;
   aoeRadius?: number;
   requiredRole?: CrewRole;
+  requiredFightingStyle?: FightingStyleId;
+  kitSlot?: 'basic' | 'sigA' | 'sigB' | 'burst';
+  comboTag?: ComboTag;
+  detonatesStatuses?: StatusEffectId[];
+  openWorld?: OpenWorldPowerProfile;
+  turnBased?: TurnBasedPowerProfile;
   description: string;
 }
 
@@ -825,6 +988,7 @@ export interface GameDatabase {
   bounties: BountyTierData[];
   buildables: BuildableBlueprint[];
   shipUpgrades: ShipUpgradeData[];
+  classKits?: ClassKitData[];
   story?: StoryDatabase;
 }
 

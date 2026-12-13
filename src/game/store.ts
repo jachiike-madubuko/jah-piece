@@ -10,6 +10,7 @@ import {
   SeasonId,
   StorySaveState,
   WeatherState,
+  resolveFightingStyle,
 } from '../data/schema';
 import { createSeedDatabase, exportGameDatabaseJson, importGameDatabaseJson } from '../data/database';
 import {
@@ -42,9 +43,11 @@ import { CompanionBehavior, MovementMode, createInitialSimState, simWorld } from
 import { soundFx } from './audio';
 import {
   OpenWorldFightState,
+  cancelOpenWorldCharge,
   computeDodgeProfile,
   createBossTestFightState,
   createOpenWorldFightState,
+  ensureCrewClassResource,
   getFighterAttackSlots,
   resolveOpenWorldAllyAction,
   resolveOpenWorldEnemyAttack,
@@ -53,6 +56,10 @@ import {
   tickOpenWorldTimers,
   triggerOpenWorldDodge,
 } from './openWorldCombat';
+import {
+  convertOpenWorldFightToTurnBased,
+  convertTurnBasedToOpenWorldFight,
+} from './modeHandoff';
 import {
   advanceStoryBeat,
   createInitialStorySaveState,
@@ -397,7 +404,7 @@ export interface GameStoreState {
   dockAtNearestIsland: () => void;
   toggleTargetLock: () => void;
   setLockOnEnabled: (enabled: boolean) => void;
-  cycleLockOnTarget: () => void;
+  cycleLockOnTarget: (dir?: 1 | -1) => void;
   setCombatMode: (mode: CombatMode) => void;
   toggleCombatMode: () => void;
   setActiveCrewMember: (crewId: string) => void;
@@ -1044,13 +1051,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     state.setLockOnEnabled(!state.lockOnEnabled);
   },
 
-  cycleLockOnTarget: () => {
+  cycleLockOnTarget: (dir: 1 | -1 = 1) => {
     const state = get();
     if (!state.openWorldFight) return;
     const living = state.openWorldFight.enemies.filter((e) => e.hp > 0);
     if (living.length === 0) return;
     const idx = living.findIndex((e) => e.id === state.lockedTargetId);
-    const next = living[(idx + 1) % living.length];
+    const baseIdx = idx < 0 ? 0 : idx;
+    const nextIdx = (baseIdx + dir + living.length) % living.length;
+    const next = living[nextIdx];
     set({
       lockOnEnabled: true,
       lockedTargetId: next.id,
@@ -1062,24 +1071,132 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   setCombatMode: (mode) => {
     const state = get();
     if (state.combatMode === mode) return;
-    // If switching to turn-based mid-open-world fight, seamlessly transition that encounter!
+    // Bidirectional Handoff: Open-World -> Turn-Based preserving HP, positions, resources, statuses & cooldowns
     if (mode === 'turn-based' && state.openWorldFight) {
-      const encId = state.openWorldFight.encounterId;
-      set({ combatMode: mode, openWorldFight: null });
-      state.startCombatEncounter(encId);
+      const fight = state.openWorldFight;
+      const encounter: EncounterData =
+        state.db.encounters.find((e) => e.id === fight.encounterId) ?? {
+          id: fight.encounterId,
+          name: fight.encounterName,
+          islandId: fight.islandId,
+          description: 'Island skirmish',
+          enemyIds: fight.enemies.map((e) => e.sourceId),
+          victoryReputationGain: 6,
+          bountyReward: 200000,
+        };
+      const arenaX = simWorld.playerPos.x;
+      const arenaY = simWorld.playerPos.y;
+      const arenaZ = simWorld.playerPos.z;
+      const coverPoints: CombatCoverPoint[] = [
+        { x: arenaX - 4.2, y: arenaY, z: arenaZ + 1.5, radius: 1.4, label: 'Basalt Cover' },
+        { x: arenaX + 4.4, y: arenaY, z: arenaZ - 1.2, radius: 1.4, label: 'Timber Crates' },
+      ];
+      for (const b of state.placedBuilds) {
+        if (b.grantsCover && Math.hypot(b.x - arenaX, b.z - arenaZ) < 35) {
+          coverPoints.push({ x: b.x, y: b.y, z: b.z, radius: 1.8, label: b.name });
+        }
+      }
+      const companionPositions: Record<string, { x: number; y: number; z: number }> = {};
+      for (const [cid, comp] of Object.entries(simWorld.companions)) {
+        companionPositions[cid] = { x: comp.x, y: comp.y, z: comp.z };
+      }
+      const activeParty = state.db.crew.filter((c) => c.recruited).slice(0, 4);
+      const handoff = convertOpenWorldFightToTurnBased({
+        fight,
+        encounter,
+        party: activeParty,
+        activeCrewId: state.activeCrewId,
+        playerPos: { ...simWorld.playerPos },
+        companionPositions,
+        weaponsDb: state.db.weapons,
+        classKitsDb: state.db.classKits,
+        coverPoints,
+      });
+
+      set({
+        combatMode: mode,
+        phase: 'combat',
+        activePanel: null,
+        combat: handoff.combat,
+        openWorldFight: null,
+        isSailing: false,
+      });
+      soundFx.playDiceRoll();
+      state.pushToast(
+        handoff.cancelledCharge
+          ? `Turn-Based Handoff (charge cancelled, +${handoff.refundedResource} refunded)`
+          : 'Turn-Based Handoff — HP, positions, resources & statuses preserved!',
+        'gold',
+      );
       return;
     }
-    // If switching to open-world mid-turn-based fight, transition that encounter into free-roam!
+    // Bidirectional Handoff: Turn-Based -> Open-World preserving HP, positions, resources, statuses & cooldowns
     if (mode === 'open-world' && state.phase === 'combat' && state.combat) {
-      const encId = state.combat.encounterId;
-      set({ combatMode: mode, combat: null, phase: 'playing' });
-      state.startCombatEncounter(encId);
+      if (state.combat.arenaKind === 'ship-deck') {
+        state.pushToast('Ship-deck boarding stays in Turn-Based Tactical mode.', 'navy');
+        return;
+      }
+      const activeParty = state.db.crew.filter((c) => c.recruited).slice(0, 4);
+      const handoff = convertTurnBasedToOpenWorldFight({
+        combat: state.combat,
+        party: activeParty,
+        activeCrewId: state.activeCrewId,
+        enemiesDb: state.db.enemies,
+        classKitsDb: state.db.classKits,
+        feelPreset: state.combatFeelPreset,
+      });
+
+      simWorld.playerPos = { ...handoff.playerPos };
+      simWorld.playerVel = { x: 0, y: 0, z: 0 };
+      simWorld.playerMode = 'walk';
+      for (const [cid, pos] of Object.entries(handoff.companionPositions)) {
+        const existing = simWorld.companions[cid];
+        simWorld.companions[cid] = {
+          crewId: cid,
+          x: pos.x,
+          y: pos.y,
+          z: pos.z,
+          yaw: existing?.yaw ?? simWorld.playerYaw,
+          walkDistance: 0,
+          behavior: (handoff.updatedPartyVitals[cid]?.hp ?? 1) <= 0 ? 'ko' : 'combat',
+          wanderAngle: 0,
+          wanderTimer: 2,
+          gatherTargetNodeId: null,
+          gatherTimer: 0,
+          attackCooldown: 1.0,
+          hitFlashTimer: 0,
+          lungeTimer: 0,
+        };
+      }
+      delete simWorld.companions[handoff.nextActiveCrewId];
+
+      const nextCrew = state.db.crew.map((m) => {
+        const vitals = handoff.updatedPartyVitals[m.id];
+        if (!vitals) return m;
+        return {
+          ...m,
+          stats: { ...m.stats, hp: vitals.hp, stamina: vitals.stamina },
+        };
+      });
+      const firstLiving = handoff.fight.enemies.find((e) => e.hp > 0);
+      set({
+        combatMode: mode,
+        phase: 'playing',
+        combat: null,
+        openWorldFight: handoff.fight,
+        activeCrewId: handoff.nextActiveCrewId,
+        db: { ...state.db, crew: nextCrew },
+        lockedTargetId: state.lockOnEnabled && firstLiving ? firstLiving.id : null,
+        lockedTargetLabel: state.lockOnEnabled && firstLiving ? firstLiving.name : null,
+      });
+      soundFx.playDiceRoll();
+      state.pushToast('Open-World Handoff — HP, positions, resources & statuses preserved!', 'gold');
       return;
     }
     set({ combatMode: mode });
     state.pushToast(
       mode === 'open-world'
-        ? 'Combat Mode: OPEN-WORLD FREE-ROAM (DBZ Cooldowns + Dice Rolls + Dodge)'
+        ? 'Combat Mode: OPEN-WORLD FREE-ROAM (Style Kits + Live Geometry + Dodge)'
         : 'Combat Mode: TURN-BASED TACTICAL (BG3 / D&D Party Grid)',
       'gold',
     );
@@ -1137,14 +1254,21 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
 
     const profile = computeDodgeProfile(member.stats.speed, state.combatFeelPreset);
-    const nextFight = state.openWorldFight
-      ? {
-          ...state.openWorldFight,
-          maxDodgeCharges: profile.maxCharges,
-          dodgeCharges: Math.min(profile.maxCharges, Math.max(1, profile.maxCharges)),
-          dodgeCooldownDuration: profile.cooldownSeconds,
-        }
-      : null;
+    let nextFight: OpenWorldFightState | null = null;
+    if (state.openWorldFight) {
+      const cancelled = cancelOpenWorldCharge(state.openWorldFight, 'crew swap', state.db.classKits);
+      const ensured = ensureCrewClassResource(cancelled.fight, member, state.db.classKits);
+      nextFight = {
+        ...cancelled.fight,
+        classResources: {
+          ...cancelled.fight.classResources,
+          [member.id]: ensured.resource,
+        },
+        maxDodgeCharges: profile.maxCharges,
+        dodgeCharges: Math.min(profile.maxCharges, Math.max(1, profile.maxCharges)),
+        dodgeCooldownDuration: profile.cooldownSeconds,
+      };
+    }
 
     set({ activeCrewId: member.id, openWorldFight: nextFight });
     soundFx.playJump();
@@ -1950,7 +2074,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       const owFight = createOpenWorldFightState({
         encounter,
         activeFighter,
+        squad: state.db.crew.filter((c) => c.recruited),
         enemiesDb: state.db.enemies,
+        classKitsDb: state.db.classKits,
         centerPos: { x: arenaX, y: arenaY, z: arenaZ },
         getGroundHeight: (x, z) => getWorldTerrainHeight(state.db.islands, x, z).height,
       });
@@ -1969,7 +2095,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       });
       soundFx.playDiceRoll();
       state.pushToast(
-        `Team Clash: ${encounter.name}! [J] Strike · [K/L] Powers · [I] Team Combo · [U] Dodge · [1-4] Swap`,
+        `Team Clash: ${encounter.name}! [J] Strike · [K/L] Powers · [I] Burst · [R] Aim Mode · [U] Dodge`,
         'crimson',
       );
       return;
@@ -1992,6 +2118,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       party: activeParty,
       enemiesDb: state.db.enemies,
       weaponsDb: state.db.weapons,
+      classKitsDb: state.db.classKits,
       arenaCenter: { x: arenaX, y: arenaY, z: arenaZ },
       coverPoints,
       getGroundHeight: (x, z) => getWorldTerrainHeight(state.db.islands, x, z).height,
@@ -2020,13 +2147,22 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       return;
     }
 
+    const standingAllies = state.db.crew.filter(
+      (c) => c.recruited && c.id !== actor.id && c.stats.hp > 0,
+    );
     const res = resolveOpenWorldPlayerAction({
       fight: state.openWorldFight,
       actor,
       actorPos: simWorld.playerPos,
+      facingYaw: simWorld.playerYaw,
+      aimMode: state.lockOnEnabled ? 'target-lock' : 'free-aim',
+      aimPoint: simWorld.freeAimWorldPos,
       targetEnemyId: state.lockOnEnabled ? state.lockedTargetId : null,
       weapon,
       power,
+      powersDb: state.db.powers,
+      classKitsDb: state.db.classKits,
+      standingAllies,
       feelPreset: state.combatFeelPreset,
     });
 
@@ -2035,8 +2171,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       return;
     }
 
-    // Consume stamina & execute DBZ Z-Burst lunge toward target
+    // Consume stamina & execute Z-Burst lunge ONLY when returned (Target Lock or authored dashDistance)
     simWorld.staminaLive = Math.max(0, simWorld.staminaLive - res.staminaSpent);
+    if (res.startedCharge) {
+      set({ openWorldFight: res.fight });
+      soundFx.playGather();
+      return;
+    }
     if (res.dashToPos) {
       const groundH = getWorldTerrainHeight(state.db.islands, res.dashToPos.x, res.dashToPos.z).height;
       simWorld.playerPos.x = res.dashToPos.x;
@@ -2044,16 +2185,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       simWorld.playerPos.y = Math.max(0.4, groundH);
     }
 
-    // Apply self heal if healing power was used
+    // Apply self or squad heal if healing power was used
     let nextDb = state.db;
-    if (res.healSelf > 0) {
+    if (res.healSelf > 0 || res.healAllies > 0) {
       nextDb = {
         ...state.db,
-        crew: state.db.crew.map((c) =>
-          c.id === actor.id
-            ? { ...c, stats: { ...c.stats, hp: Math.min(c.stats.maxHp, c.stats.hp + res.healSelf) } }
-            : c,
-        ),
+        crew: state.db.crew.map((c) => {
+          if (!c.recruited || c.stats.hp <= 0) return c;
+          const addHp = c.id === actor.id ? Math.max(res.healSelf, res.healAllies) : res.healAllies;
+          if (addHp <= 0) return c;
+          return {
+            ...c,
+            stats: { ...c.stats, hp: Math.min(c.stats.maxHp, c.stats.hp + addHp) },
+          };
+        }),
       };
     }
 
@@ -2178,12 +2323,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const state = get();
     if (!state.openWorldFight || state.phase !== 'playing') return;
     const actor = getActiveCrewMember(state.db, state.activeCrewId);
-    const slots = getFighterAttackSlots(actor, state.db.powers, state.db.weapons);
+    const slots = getFighterAttackSlots(actor, state.db.powers, state.db.weapons, state.db.classKits);
     const comboPower = slots.iCombo;
 
     if (simWorld.staminaLive < comboPower.staminaCost) {
       state.pushToast(
-        `Not enough Stamina for Team Combo ${comboPower.name} (need ${comboPower.staminaCost})!`,
+        `Not enough Stamina for ${comboPower.name} (need ${comboPower.staminaCost})!`,
         'crimson',
       );
       return;
@@ -2197,9 +2342,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       fight: state.openWorldFight,
       actor,
       actorPos: simWorld.playerPos,
+      facingYaw: simWorld.playerYaw,
+      aimMode: state.lockOnEnabled ? 'target-lock' : 'free-aim',
+      aimPoint: simWorld.freeAimWorldPos,
       standingAllies,
       targetEnemyId: state.lockOnEnabled ? state.lockedTargetId : null,
       comboPower,
+      weapon: slots.jWeapon,
+      classKitsDb: state.db.classKits,
+      powersDb: state.db.powers,
     });
 
     if (!res.executed) {
@@ -2208,6 +2359,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
 
     simWorld.staminaLive = Math.max(0, simWorld.staminaLive - res.staminaSpent);
+    if (res.startedCharge) {
+      set({ openWorldFight: res.fight });
+      soundFx.playGather();
+      state.pushToast(`Charging ${comboPower.name}...`, 'gold');
+      return;
+    }
     if (res.dashToPos) {
       const groundH = getWorldTerrainHeight(state.db.islands, res.dashToPos.x, res.dashToPos.z).height;
       simWorld.playerPos.x = res.dashToPos.x;
@@ -2395,14 +2552,63 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const state = get();
     if (!state.openWorldFight || state.phase !== 'playing') return;
 
+    const activeFighter = getActiveCrewMember(state.db, state.activeCrewId);
     let fight: OpenWorldFightState = {
       ...state.openWorldFight,
       enemies: updatedEnemies,
     };
-    fight = tickOpenWorldTimers(fight, dt);
+    fight = tickOpenWorldTimers(fight, dt, {
+      activeFighter,
+      activePos: simWorld.playerPos,
+      isPlayerMoving: simWorld.isPlayerMoving,
+      classKitsDb: state.db.classKits,
+    });
 
     let nextCrew = [...state.db.crew];
     let crewMutated = false;
+
+    // 0. Fire completed charged skills (Gilded Execution / Field Surgery Protocol)
+    if (fight.activeCharge && fight.activeCharge.elapsed >= fight.activeCharge.duration) {
+      const completed = fight.activeCharge;
+      const charger = nextCrew.find((c) => c.id === completed.crewId && c.stats.hp > 0) ?? activeFighter;
+      const chargedPower = state.db.powers.find((p) => p.id === completed.powerId);
+      const chargerWeapon = state.db.weapons.find((w) => w.id === charger.weaponId) ?? state.db.weapons[0];
+      fight = { ...fight, activeCharge: null };
+      if (chargedPower) {
+        const standingAllies = nextCrew.filter((c) => c.recruited && c.id !== charger.id && c.stats.hp > 0);
+        const chargeRes = resolveOpenWorldPlayerAction({
+          fight,
+          actor: charger,
+          actorPos: simWorld.playerPos,
+          facingYaw: simWorld.playerYaw,
+          aimMode: completed.aimMode,
+          aimPoint: simWorld.freeAimWorldPos ?? completed.aimPoint,
+          targetEnemyId: completed.aimMode === 'target-lock' ? (state.lockedTargetId ?? completed.targetEnemyId) : null,
+          weapon: chargerWeapon,
+          power: chargedPower,
+          powersDb: state.db.powers,
+          classKitsDb: state.db.classKits,
+          standingAllies,
+          feelPreset: state.combatFeelPreset,
+          skipCharge: true,
+        });
+        fight = chargeRes.fight;
+        if (chargeRes.hitLanded) {
+          soundFx.playVictory();
+          simWorld.cameraShake = 0.36;
+        }
+        if (chargeRes.healAllies > 0 || chargeRes.healSelf > 0) {
+          crewMutated = true;
+          nextCrew = nextCrew.map((c) => {
+            if (!c.recruited || c.stats.hp <= 0) return c;
+            const addHp = c.id === charger.id ? Math.max(chargeRes.healSelf, chargeRes.healAllies) : chargeRes.healAllies;
+            if (addHp <= 0) return c;
+            return { ...c, stats: { ...c.stats, hp: Math.min(c.stats.maxHp, c.stats.hp + addHp) } };
+          });
+          soundFx.playVictory();
+        }
+      }
+    }
 
     // 1. Resolve autonomous AI Crew Companion actions (real d20 attacks or support heals!)
     for (const allyId of triggeredAllyIds) {
@@ -2420,6 +2626,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         squad: nextCrew,
         weaponsDb: state.db.weapons,
         powersDb: state.db.powers,
+        classKitsDb: state.db.classKits,
         preferredTargetId: state.lockOnEnabled ? state.lockedTargetId : null,
       });
       fight = allyRes.fight;
@@ -2705,7 +2912,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const weapon = actor.weaponId ? state.db.weapons.find((w) => w.id === actor.weaponId) : undefined;
 
     // Self-buffs and heals resolve immediately without forcing target/ground aim
-    if (power && (power.healAmount || power.damageDice === '0d0')) {
+    // (Hunter's Mark stays direct-targeted so the player picks which enemy to mark!)
+    if (
+      power &&
+      power.id !== 'pwr-hunters-mark' &&
+      (power.healAmount || power.damageDice === '0d0')
+    ) {
       get().combatAttackTarget(powerId);
       return;
     }
@@ -3755,9 +3967,18 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       if (!parsed || !parsed.db || !Array.isArray(parsed.db.islands)) return false;
 
       const seed = createSeedDatabase();
+      const hydratedCrew = (parsed.db.crew ?? seed.crew).map((c) => ({
+        ...c,
+        fightingStyle: resolveFightingStyle(c),
+      }));
       const hydratedDb: GameDatabase = {
         ...seed,
         ...parsed.db,
+        crew: hydratedCrew,
+        classKits:
+          Array.isArray(parsed.db.classKits) && parsed.db.classKits.length > 0
+            ? parsed.db.classKits
+            : seed.classKits,
         story: parsed.db.story ?? seed.story,
       };
       const restoredStory = parsed.story ?? createInitialStorySaveState(hydratedDb);
@@ -4070,9 +4291,18 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       }
 
       const seed = createSeedDatabase();
+      const hydratedCrew = (raw.db.crew ?? seed.crew).map((c) => ({
+        ...c,
+        fightingStyle: resolveFightingStyle(c),
+      }));
       const hydratedDb: GameDatabase = {
         ...seed,
         ...raw.db,
+        crew: hydratedCrew,
+        classKits:
+          Array.isArray(raw.db.classKits) && raw.db.classKits.length > 0
+            ? raw.db.classKits
+            : seed.classKits,
         story: raw.db.story ?? seed.story,
       };
       const restoredStory = raw.story ?? createInitialStorySaveState(hydratedDb);
@@ -5272,8 +5502,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       (isl) => Math.hypot(px - isl.travelPosition.x, pz - isl.travelPosition.z) < isl.radius + 26,
     );
     if (nearAnyIsland) {
-      px = 86;
-      pz = 68;
+      px = 148;
+      pz = 92;
       pyaw = 0.85; // Facing open Suncrest Sea lane (NE-E)
       simWorld.shipPos.x = px;
       simWorld.shipPos.y = 0.3;

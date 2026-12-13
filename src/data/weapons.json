@@ -3,67 +3,124 @@
     "id": "wpn-sea-cutlass",
     "name": "Suncrest Cutlass",
     "kind": "melee",
-    "damageDice": "1d8+3",
-    "range": 3.0,
+    "reachClass": "sword",
+    "damageDice": "1d8+2",
+    "range": 2.8,
     "attackBonus": 3,
-    "staminaCost": 8,
+    "staminaCost": 0,
     "fuseSlotItemId": null,
-    "description": "A balanced curved deck blade with a brass basket guard. Accepts one fuse attachment."
+    "description": "Balanced curved boarding blade forged at Windward Cay. Ready for elemental fusing."
   },
   {
     "id": "wpn-twin-sabre",
-    "name": "Tide-Twin Sabre",
+    "name": "Tide-Sunder Twin Blades",
     "kind": "melee",
-    "damageDice": "1d10+3",
-    "range": 3.2,
+    "reachClass": "sword",
+    "damageDice": "2d6+2",
+    "range": 2.8,
     "attackBonus": 4,
-    "staminaCost": 10,
+    "staminaCost": 0,
     "fuseSlotItemId": null,
-    "description": "Kaelen's tempered coastal steel forged for sweeping counter-strikes."
+    "description": "Paired sea-steel sabres capable of rapid high-crit slashes.",
+    "craftRecipe": [
+      { "itemId": "iron-scrap", "qty": 3 },
+      { "itemId": "driftwood", "qty": 2 }
+    ]
   },
   {
     "id": "wpn-flintlock",
-    "name": "Brass Sea-Flintlock",
+    "name": "Long-Barrel Coral Flintlock",
     "kind": "ranged",
-    "damageDice": "1d8+2",
-    "range": 9.0,
-    "attackBonus": 3,
-    "staminaCost": 10,
+    "reachClass": "hand",
+    "damageDice": "1d10+2",
+    "range": 14,
+    "attackBonus": 4,
+    "staminaCost": 0,
     "fuseSlotItemId": null,
+    "description": "Rifled brass sea-pistol prized by crow's-nest snipers. Huge bonus from elevated ground.",
     "craftRecipe": [
-      { "itemId": "iron-ore", "qty": 2 },
-      { "itemId": "driftwood", "qty": 2 }
-    ],
-    "description": "Long-barreled maritime pistol effective from high ground and crow's nests."
+      { "itemId": "iron-scrap", "qty": 2 },
+      { "itemId": "gunpowder", "qty": 2 }
+    ]
   },
   {
     "id": "wpn-storm-staff",
-    "name": "Barometer Gale-Staff",
+    "name": "Tempest Brass Staff",
     "kind": "ranged",
+    "reachClass": "staff",
     "damageDice": "1d8+3",
-    "range": 8.0,
+    "range": 12,
     "attackBonus": 3,
-    "staminaCost": 10,
+    "staminaCost": 0,
     "fuseSlotItemId": null,
+    "description": "Channels barometric sparks into lightning arcs and sweeping staff strikes.",
     "craftRecipe": [
-      { "itemId": "driftwood", "qty": 3 },
-      { "itemId": "shock-coil", "qty": 1 }
-    ],
-    "description": "A brass-ringed navigator's rod that channels pressure fronts into crackling arcs."
+      { "itemId": "driftwood", "qty": 2 },
+      { "itemId": "storm-crystal", "qty": 1 }
+    ]
   },
   {
     "id": "wpn-rivet-halberd",
-    "name": "Keel-Breaker Halberd",
+    "name": "Ironclad Rivet Halberd",
     "kind": "heavy",
-    "damageDice": "2d6+4",
+    "reachClass": "spear",
+    "damageDice": "1d12+3",
+    "range": 4.6,
+    "attackBonus": 3,
+    "staminaCost": 0,
+    "fuseSlotItemId": null,
+    "description": "Heavy shipyard polearm that shatters fortifications and enemy armor.",
+    "craftRecipe": [
+      { "itemId": "iron-scrap", "qty": 4 },
+      { "itemId": "driftwood", "qty": 2 }
+    ]
+  },
+  {
+    "id": "wpn-galley-wraps",
+    "name": "Cast-Iron Galley Wraps",
+    "kind": "melee",
+    "reachClass": "hand",
+    "damageDice": "1d8+2",
+    "range": 1.6,
+    "attackBonus": 3,
+    "staminaCost": 0,
+    "fuseSlotItemId": null,
+    "description": "Heat-tempered skillet knuckles built for blistering close-range strikes.",
+    "craftRecipe": [
+      { "itemId": "iron-scrap", "qty": 2 },
+      { "itemId": "flame-stone", "qty": 1 }
+    ]
+  },
+  {
+    "id": "wpn-apothecary-pistol",
+    "name": "Apothecary Needle-Pistol",
+    "kind": "ranged",
+    "reachClass": "hand",
+    "damageDice": "1d6+2",
+    "range": 12,
+    "attackBonus": 3,
+    "staminaCost": 0,
+    "fuseSlotItemId": null,
+    "description": "Precision pneumatic sidearm loaded with surgical darts and nerve vials.",
+    "craftRecipe": [
+      { "itemId": "iron-scrap", "qty": 2 },
+      { "itemId": "sea-herb", "qty": 2 }
+    ]
+  },
+  {
+    "id": "wpn-concertina-staff",
+    "name": "Brass Concertina Staff",
+    "kind": "melee",
+    "reachClass": "staff",
+    "damageDice": "1d8+2",
     "range": 3.6,
     "attackBonus": 3,
-    "staminaCost": 14,
+    "staminaCost": 0,
     "fuseSlotItemId": null,
+    "description": "Resonant sea-brass cane that rings out rhythmic shockwaves on every swing.",
     "craftRecipe": [
-      { "itemId": "iron-ore", "qty": 3 },
-      { "itemId": "driftwood", "qty": 2 }
-    ],
-    "description": "Heavy shipyard poleaxe capable of cleaving timber barricades and armor plates."
+      { "itemId": "driftwood", "qty": 2 },
+      { "itemId": "iron-scrap", "qty": 2 }
+    ]
   }
 ]

@@ -80,40 +80,45 @@ export interface SimWorldState {
   dodgeDirZ: number;
   dodgeDashSpeed: number;
 
+  // Live 3D open-world combat aiming & melee preview state
+  freeAimWorldPos: { x: number; y: number; z: number } | null;
+  isPlayerMoving: boolean;
+  hoveredPreviewSlot: 'J' | 'K' | 'L' | 'I' | null;
+
   // Live 3D roaming & combat crew companions (keyed by CrewMemberData.id)
   companions: Record<string, CompanionSimState>;
 }
 
 export function createInitialSimState(): SimWorldState {
   return {
-    // Spawn on enlarged Windward Cay landing zone facing inland toward the Spring/Autumn divide & Beacon
-    playerPos: { x: 0, y: 1.35, z: 52 },
+    // Spawn on enlarged Windward Cay landing zone facing inland toward Blossom Valley, Plateau & Amber Crest Mountain
+    playerPos: { x: 0, y: 1.5, z: 76 },
     playerVel: { x: 0, y: 0, z: 0 },
-    playerYaw: Math.PI, // facing -Z (north toward Windward Beacon Lighthouse)
+    playerYaw: Math.PI, // facing -Z (north toward Windward Beacon Lighthouse & mountains)
     playerMode: 'walk',
     playerGrounded: true,
     coyoteTimer: 0,
     jumpBufferTimer: 0,
     walkDistance: 0,
 
-    // Ship moored cleanly on the starboard side of enlarged Windward Cay timber dock
-    shipPos: { x: 10.5, y: 0.25, z: 76.5 },
+    // Ship moored cleanly on the starboard side of enlarged Windward Cay timber dock (z=102)
+    shipPos: { x: 11.5, y: 0.25, z: 107.5 },
     shipYaw: -0.35,
     shipSpeed: 0,
     shipPitch: 0,
     shipRoll: 0,
     sailOpen: false,
-    shipHydro: createInitialHydrodynamicsBody(10.5, 76.5, -0.35),
+    shipHydro: createInitialHydrodynamicsBody(11.5, 107.5, -0.35),
 
     // Navy Patrol Cutter cruising east-northeast sea lane between Windward Cay, Gullrock Spit, and Saltspire
-    patrolPos: { x: 145, y: 0.25, z: -8 },
+    patrolPos: { x: 205, y: 0.25, z: -18 },
     patrolYaw: 0.8,
     patrolPhase: 0,
     patrolChasing: false,
     patrolInterceptCooldown: 45,
 
     // Crimson Wake Rival Flagship prowling grand central-north sea lane
-    rivalPos: { x: -55, y: 0.25, z: -335 },
+    rivalPos: { x: -85, y: 0.25, z: -465 },
     rivalYaw: 0.45,
     rivalPhase: 1.2,
 
@@ -136,6 +141,10 @@ export function createInitialSimState(): SimWorldState {
     dodgeDirX: 0,
     dodgeDirZ: -1,
     dodgeDashSpeed: 24,
+
+    freeAimWorldPos: null,
+    isPlayerMoving: false,
+    hoveredPreviewSlot: null,
 
     companions: {},
   };
