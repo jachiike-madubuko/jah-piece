@@ -59,6 +59,8 @@ export function convertOpenWorldFightToTurnBased(params: {
   classKitsDb?: ClassKitData[];
   coverPoints: CombatCoverPoint[];
   partyStrengthBonus?: number;
+  isPvp?: boolean;
+  pvpOpponentControl?: 'ai' | 'local-2p';
   rng?: RngFn;
 }): {
   combat: CombatState;
@@ -198,6 +200,10 @@ export function convertOpenWorldFightToTurnBased(params: {
       coatColor: member.appearance.coatColor,
       accentColor: member.appearance.accentColor,
       inCover: isPositionInCover(pos, nextCoverPoints),
+      activeBuffs: (fight.fighterBuffs?.[member.id] ?? []).map((b) => ({
+        ...b,
+        turnsLeft: Math.max(1, secondsToTurns(b.timeLeft)),
+      })),
     });
   });
 
@@ -212,12 +218,26 @@ export function convertOpenWorldFightToTurnBased(params: {
       detonatedThisRound[enemy.id] = true;
     }
 
+    const enemyKit = enemy.fightingStyle
+      ? getClassKitByStyle(enemy.fightingStyle, params.classKitsDb)
+      : null;
+    const enemyKitPowers = enemyKit
+      ? [enemyKit.basicPowerId, ...enemyKit.signaturePowerIds, enemyKit.burstPowerId]
+      : [];
+
     combatants.push({
       id: enemy.id,
       sourceId: enemy.sourceId,
       name: enemy.name,
       team: 'enemy',
+      role: enemy.role,
       archetype: enemy.archetype,
+      fightingStyle: enemy.fightingStyle,
+      classKitId: enemyKit?.id,
+      classResource: enemyKit ? createInitialClassResource(enemyKit) : undefined,
+      powerCooldowns: {},
+      riposteArmed: false,
+      markedTargetId: null,
       hp: Math.max(0, enemy.hp),
       maxHp: enemy.maxHp,
       stamina: 50,
@@ -225,8 +245,8 @@ export function convertOpenWorldFightToTurnBased(params: {
       strength: enemy.strength,
       speed: enemy.speed,
       defense: enemy.defense,
-      willpower: 10,
-      powerMastery: 10,
+      willpower: 12,
+      powerMastery: 12,
       initiative: initTotal,
       position: { x: enemy.x, y: enemy.y, z: enemy.z },
       movementLeft: Math.max(5, Math.round(enemy.speed * 0.6)),
@@ -234,9 +254,10 @@ export function convertOpenWorldFightToTurnBased(params: {
       actionAvailable: true,
       bonusAvailable: true,
       reactionAvailable: true,
+      weaponId: enemy.weaponId,
       attackDice: enemy.attackDice,
       attackRange: enemy.attackRange,
-      skills: [],
+      skills: enemyKitPowers,
       statuses,
       coatColor: enemy.coatColor,
       accentColor: enemy.accentColor,
@@ -245,6 +266,14 @@ export function convertOpenWorldFightToTurnBased(params: {
       goldDrop: enemy.goldDrop,
       bountyIncrease: enemy.bountyIncrease,
       lootTable: enemy.lootTable,
+      activeBuffs: (enemy.activeBuffs ?? []).map((b) => ({
+        ...b,
+        turnsLeft: Math.max(1, secondsToTurns(b.timeLeft)),
+      })),
+      ...(enemy.isBoss !== undefined ? { isBoss: enemy.isBoss } : {}),
+      ...(enemy.bossArchetype !== undefined ? { bossArchetype: enemy.bossArchetype } : {}),
+      ...(enemy.bossPhase !== undefined ? { bossPhase: enemy.bossPhase } : {}),
+      ...(enemy.telegraphStyle !== undefined ? { telegraphStyle: enemy.telegraphStyle } : {}),
     });
   }
 
@@ -297,6 +326,12 @@ export function convertOpenWorldFightToTurnBased(params: {
     tauntActorId:
       fight.tauntCrewId && fight.tauntTimer > 0 ? `party-${fight.tauntCrewId}` : null,
     tauntTurnsLeft: fight.tauntTimer > 0 ? secondsToTurns(fight.tauntTimer) : 0,
+    isPvp: params.isPvp,
+    pvpOpponentControl: params.pvpOpponentControl,
+    bloodSplatters: [],
+    hitPopups: [...(fight.hitPopups ?? [])],
+    powerUps: [...(fight.powerUps ?? [])],
+    powerUpSpawnRound: 2,
     outcome:
       livingEnemies.length === 0 ? 'victory' : livingParty.length === 0 ? 'defeat' : 'ongoing',
   };
@@ -444,6 +479,17 @@ export function convertTurnBasedToOpenWorldFight(params: {
       goldDrop: ec.goldDrop ?? template?.goldDrop ?? 40,
       bountyIncrease: ec.bountyIncrease ?? template?.bountyIncrease ?? 150000,
       lootTable: ec.lootTable ?? template?.lootTable ?? [],
+      fightingStyle: ec.fightingStyle,
+      role: ec.role as CrewMemberData['role'] | undefined,
+      weaponId: ec.weaponId,
+      activeBuffs: (ec.activeBuffs ?? []).map((b) => ({
+        ...b,
+        timeLeft: turnsToSeconds(b.turnsLeft),
+      })),
+      ...(ec.isBoss !== undefined ? { isBoss: ec.isBoss } : {}),
+      ...(ec.bossArchetype !== undefined ? { bossArchetype: ec.bossArchetype } : {}),
+      ...(ec.bossPhase !== undefined ? { bossPhase: ec.bossPhase } : {}),
+      ...(ec.telegraphStyle !== undefined ? { telegraphStyle: ec.telegraphStyle } : {}),
     };
   });
 
@@ -517,6 +563,20 @@ export function convertTurnBasedToOpenWorldFight(params: {
     ].slice(-14),
     vfxPulses: [],
     victoryRewardClaimed: params.combat.outcome === 'victory',
+    isPvpArena: params.combat.isPvp,
+    arenaCenter: { ...params.combat.arenaCenter },
+    bloodSplatters: [],
+    hitPopups: [...(params.combat.hitPopups ?? [])],
+    powerUps: [...(params.combat.powerUps ?? [])],
+    powerUpSpawnTimer: 8.5,
+    fighterBuffs: Object.fromEntries(
+      partyCombatants
+        .filter((pc) => (pc.activeBuffs?.length ?? 0) > 0)
+        .map((pc) => [
+          pc.sourceId,
+          (pc.activeBuffs ?? []).map((b) => ({ ...b, timeLeft: turnsToSeconds(b.turnsLeft) })),
+        ]),
+    ),
   };
 
   return {

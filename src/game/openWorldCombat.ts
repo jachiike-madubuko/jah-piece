@@ -34,6 +34,27 @@ import {
   CombatFeelPresetId,
   TelegraphStyleId,
 } from './variations';
+import {
+  ARENA_POWERUP_RESPAWN_SECONDS,
+  ARENA_POWERUP_SPECS,
+  ActiveArenaBuff,
+  ArenaPowerUp,
+  BloodSplatterMark,
+  computeKnockbackImpulse,
+  computeKnockbackVector,
+  createBuffFromPowerUp,
+  getBuffDamageMultiplier,
+  getBuffDamageReduction,
+  spawnArenaPowerUp,
+  tickActiveArenaBuffs,
+  upsertArenaBuff,
+} from './arenaMechanics';
+import {
+  CombatHitPopup,
+  appendCombatHitPopup,
+  createCombatHitPopup,
+  pruneCombatHitPopups,
+} from './combatHitFeedback';
 
 const DEFAULT_CLASS_KITS = classKitsJson as ClassKitData[];
 const DEFAULT_POWERS = powersJson as PowerData[];
@@ -206,11 +227,34 @@ export interface OpenWorldEnemy {
   telegraphOriginZ?: number;
   telegraphAngle?: number;
   telegraphAttackName?: string;
+
+  // Optional PvP Arena Rival Crew identity fields
+  fightingStyle?: FightingStyleId;
+  role?: CrewMemberData['role'];
+  weaponId?: string;
+
+  // Physical knockback impulse velocity & Smash power-up buffs
+  kbVx?: number;
+  kbVz?: number;
+  kbLift?: number;
+  activeBuffs?: ActiveArenaBuff[];
 }
 
 export interface OpenWorldVfxPulse {
   id: string;
-  kind: 'slash' | 'energy' | 'dodge' | 'hit' | 'guard' | 'combo' | 'heal' | 'beam' | 'zone';
+  kind:
+    | 'slash'
+    | 'energy'
+    | 'dodge'
+    | 'hit'
+    | 'guard'
+    | 'combo'
+    | 'heal'
+    | 'beam'
+    | 'zone'
+    | 'blood'
+    | 'knockback'
+    | 'powerup';
   x: number;
   y: number;
   z: number;
@@ -329,6 +373,16 @@ export interface OpenWorldFightState {
   diceFeed: DiceRollEntry[];
   vfxPulses: OpenWorldVfxPulse[];
   victoryRewardClaimed: boolean;
+  /** Legacy field kept empty (floor splatters replaced by fast pooled hit bursts & typed numbers) */
+  bloodSplatters?: BloodSplatterMark[];
+  /** Ephemeral damage-type-colored floating numbers & pooled hit bursts */
+  hitPopups?: CombatHitPopup[];
+  /** Battle Arena Super Smash Bros.-style pickups & active buffs */
+  isPvpArena?: boolean;
+  arenaCenter?: { x: number; y: number; z: number };
+  powerUps?: ArenaPowerUp[];
+  powerUpSpawnTimer?: number;
+  fighterBuffs?: Record<string, ActiveArenaBuff[]>;
 }
 
 let owSeq = 1;
@@ -775,6 +829,7 @@ export function resolveOpenWorldPlayerAction(params: {
   cleanseAllies?: StatusEffectId[];
   dashToPos?: { x: number; z: number };
   hitLanded: boolean;
+  heavyKnockback?: boolean;
   noLockCue?: boolean;
   softFailed?: boolean;
   interrupted?: boolean;
@@ -1394,10 +1449,14 @@ export function resolveOpenWorldPlayerAction(params: {
   const prevMarkedEnemyId = power?.id === 'pwr-hunters-mark' ? nextMarkedBy[actor.id] : undefined;
 
   let anyHitLanded = false;
+  let anyHeavyKnockback = false;
   let totalDamageDealt = 0;
   let detonatedCount = 0;
   let primaryRollSummary: DiceRollEntry | null = null;
   const newVfx: OpenWorldVfxPulse[] = [];
+  let nextHitPopups = pruneCombatHitPopups(fight.hitPopups, Date.now());
+  const attackerBuffs = fight.fighterBuffs?.[actor.id];
+  const attackerDmgBuffMult = getBuffDamageMultiplier(attackerBuffs);
 
   if (spawnedZone) {
     newVfx.push({
@@ -1456,6 +1515,9 @@ export function resolveOpenWorldPlayerAction(params: {
     const isHit = isCrit || (d20 !== 1 && totalRoll >= targetAc);
 
     let dmg = 0;
+    let nextKbVx = e.kbVx ?? 0;
+    let nextKbVz = e.kbVz ?? 0;
+    let nextKbLift = e.kbLift ?? 0;
     const tags: string[] = [];
     if (softFailed) tags.push('Too Close <3m');
     if (highGroundBonus > 0) tags.push('High Ground +2');
@@ -1499,20 +1561,74 @@ export function resolveOpenWorldPlayerAction(params: {
       }
 
       const softMult = softFailed ? 0.5 : 1.0;
+      const targetDmgReduction = getBuffDamageReduction(e.activeBuffs);
       dmg = Math.max(
         1,
         Math.round(
           (rolled.total + highGroundBonus + fuseDmg + allyDmgBonus + pinpointHighGroundDmg + detonationBonus) *
             feelCfg.damageMult *
             resourcePenaltyMult *
-            softMult,
+            softMult *
+            attackerDmgBuffMult *
+            (1 - targetDmgReduction),
         ),
       );
       if (isCrit) {
         dmg = Math.round(dmg * 1.6);
         tags.push(gildedAutoCrit ? 'AUTO-CRIT!' : 'CRIT!');
       }
+      if (attackerDmgBuffMult > 1.05) tags.push('SURGE');
+      if (targetDmgReduction > 0.05) tags.push('AEGIS');
       totalDamageDealt += dmg;
+
+      // Knockback impulse scaling with attack weight, crits, power-ups, and Smash-style low HP!
+      const nextHpAfter = Math.max(0, e.hp - dmg);
+      const kb = computeKnockbackImpulse({
+        power: power ?? effectivePower,
+        weapon,
+        damage: dmg,
+        targetHpAfter: nextHpAfter,
+        targetMaxHp: e.maxHp,
+        isCrit,
+        isTeamCombo: power?.kitSlot === 'burst',
+        attackerBuffs,
+        targetBuffs: e.activeBuffs,
+        feelPreset,
+      });
+      if (kb.distance > 0.1) {
+        const kbVec = computeKnockbackVector(effectiveActorPos, e, kb.launchSpeed, strikeYaw);
+        nextKbVx += kbVec.vx;
+        nextKbVz += kbVec.vz;
+        nextKbLift = Math.max(nextKbLift, kb.lift);
+        if (kb.heavy) {
+          anyHeavyKnockback = true;
+          tags.push(`KB ${kb.distance.toFixed(1)}m!`);
+          newVfx.push({
+            id: `vfx-${owSeq++}`,
+            kind: 'knockback',
+            x: e.x,
+            y: e.y + 0.45,
+            z: e.z,
+            radius: Math.min(3.4, 1.4 + kb.distance * 0.25),
+            color: '#fbbf24',
+            createdAt: Date.now(),
+          });
+        }
+      }
+
+      // Damage-type-colored floating number + brief pooled hit-impact burst (zero floor mesh buildup)
+      nextHitPopups = appendCombatHitPopup(
+        nextHitPopups,
+        createCombatHitPopup({
+          pos: { x: e.x, y: e.y, z: e.z },
+          amount: dmg,
+          power: power ?? effectivePower,
+          weapon,
+          isCrit,
+          isHeavy: kb.heavy,
+          rng,
+        }),
+      );
 
       // Status application
       const statusToApply = power?.statusEffect ?? (!power ? weapon?.fusedStatus : undefined);
@@ -1575,6 +1691,9 @@ export function resolveOpenWorldPlayerAction(params: {
       ...e,
       hp: isHit ? Math.max(0, e.hp - dmg) : e.hp,
       hitFlashTimer: isHit ? 0.24 : e.hitFlashTimer,
+      kbVx: nextKbVx,
+      kbVz: nextKbVz,
+      kbLift: nextKbLift,
       statuses,
     };
   });
@@ -1605,9 +1724,24 @@ export function resolveOpenWorldPlayerAction(params: {
       : `Executed ${power ? power.name : weapon?.name ?? 'Strike'}`,
   };
 
+  if (hybridHeal > 0) {
+    nextHitPopups = appendCombatHitPopup(
+      nextHitPopups,
+      createCombatHitPopup({
+        pos: effectiveActorPos,
+        amount: hybridHeal,
+        power: power ?? effectivePower,
+        isHeal: true,
+        rng,
+      }),
+    );
+  }
+
   const nextFight: OpenWorldFightState = {
     ...fight,
     enemies: nextEnemies,
+    bloodSplatters: [],
+    hitPopups: nextHitPopups,
     cooldowns: nextCooldowns,
     maxCooldowns: nextMaxCooldowns,
     guardBuffTimer,
@@ -1638,6 +1772,7 @@ export function resolveOpenWorldPlayerAction(params: {
     healAllies: hybridHeal,
     dashToPos,
     hitLanded: anyHitLanded || Boolean(spawnedZone),
+    heavyKnockback: anyHeavyKnockback,
     softFailed,
     detonatedCount,
   };
@@ -1720,6 +1855,7 @@ export function resolveOpenWorldTeamCombo(params: {
   dashToPos?: { x: number; z: number };
   allyPincerPositions: Record<string, { x: number; z: number }>;
   hitLanded: boolean;
+  heavyKnockback?: boolean;
 } {
   const { fight, actor, actorPos, standingAllies, comboPower } = params;
 
@@ -1786,6 +1922,7 @@ export function resolveOpenWorldTeamCombo(params: {
     dashToPos: actionRes.dashToPos,
     allyPincerPositions,
     hitLanded: actionRes.hitLanded,
+    heavyKnockback: actionRes.heavyKnockback,
   };
 }
 
@@ -1905,7 +2042,14 @@ export function resolveOpenWorldAllyAction(params: {
 
   let dmg = 0;
   let detonated = false;
+  let nextHitPopups = pruneCombatHitPopups(fight.hitPopups, Date.now());
   const nextLockouts = { ...fight.detonationLockouts };
+  const allyBuffs = fight.fighterBuffs?.[ally.id];
+  const allyDmgMult = getBuffDamageMultiplier(allyBuffs);
+  const targetDmgRed = getBuffDamageReduction(target.activeBuffs);
+  let kbResult: ReturnType<typeof computeKnockbackImpulse> | null = null;
+  let kbVec: ReturnType<typeof computeKnockbackVector> | null = null;
+
   if (isHit) {
     const expr = useSkill && dmgPower ? dmgPower.damageDice : weapon.damageDice;
     dmg = rollDiceExpression(expr, rng).total + (weapon.fusedBonusDamage ?? 0);
@@ -1921,7 +2065,32 @@ export function resolveOpenWorldAllyAction(params: {
       nextLockouts[target.id] = DETONATION_LOCKOUT_SECONDS;
       detonated = true;
     }
+    dmg = Math.max(1, Math.round(dmg * allyDmgMult * (1 - targetDmgRed)));
     if (isCrit) dmg = Math.round(dmg * 1.5);
+
+    kbResult = computeKnockbackImpulse({
+      power: useSkill ? dmgPower : undefined,
+      weapon,
+      damage: dmg,
+      targetHpAfter: Math.max(0, target.hp - dmg),
+      targetMaxHp: target.maxHp,
+      isCrit,
+      attackerBuffs: allyBuffs,
+      targetBuffs: target.activeBuffs,
+    });
+    kbVec = computeKnockbackVector(allyPos, target, kbResult.launchSpeed);
+    nextHitPopups = appendCombatHitPopup(
+      nextHitPopups,
+      createCombatHitPopup({
+        pos: { x: target.x, y: target.y, z: target.z },
+        amount: dmg,
+        power: useSkill ? dmgPower : undefined,
+        weapon,
+        isCrit,
+        isHeavy: kbResult.heavy,
+        rng,
+      }),
+    );
   }
 
   const nextEnemies = fight.enemies.map((e) => {
@@ -1941,15 +2110,32 @@ export function resolveOpenWorldAllyAction(params: {
       ...e,
       hp: Math.max(0, e.hp - dmg),
       hitFlashTimer: 0.2,
+      kbVx: (e.kbVx ?? 0) + (kbVec?.vx ?? 0),
+      kbVz: (e.kbVz ?? 0) + (kbVec?.vz ?? 0),
+      kbLift: Math.max(e.kbLift ?? 0, kbResult?.lift ?? 0),
       statuses: nextStatuses,
     };
   });
+
+  const allyVfx: OpenWorldVfxPulse[] = [
+    {
+      id: `vfx-${owSeq++}`,
+      kind: useSkill ? 'energy' : 'slash',
+      x: target.x,
+      y: target.y + 1.0,
+      z: target.z,
+      color: kit.accentColor,
+      createdAt: Date.now(),
+    },
+  ];
 
   return {
     acted: true,
     fight: {
       ...fight,
       enemies: nextEnemies,
+      bloodSplatters: [],
+      hitPopups: nextHitPopups,
       detonationLockouts: nextLockouts,
       diceFeed: [
         ...fight.diceFeed,
@@ -1966,22 +2152,11 @@ export function resolveOpenWorldAllyAction(params: {
           isMiss: !isHit,
           damage: dmg,
           detail: isHit
-            ? `d20(${d20})+${mod}=${total} vs AC ${targetAc} → ${dmg} DMG${detonated ? ' [DETONATE]' : ''}${isCrit ? ' [CRIT!]' : ''}`
+            ? `d20(${d20})+${mod}=${total} vs AC ${targetAc} → ${dmg} DMG${kbResult?.heavy ? ` [KB ${kbResult.distance.toFixed(1)}m]` : ''}${detonated ? ' [DETONATE]' : ''}${isCrit ? ' [CRIT!]' : ''}`
             : `d20(${d20})+${mod}=${total} vs AC ${targetAc} → MISSED`,
         },
       ].slice(-14),
-      vfxPulses: [
-        ...fight.vfxPulses.slice(-5),
-        {
-          id: `vfx-${owSeq++}`,
-          kind: useSkill ? 'energy' : 'slash',
-          x: target.x,
-          y: target.y + 1.0,
-          z: target.z,
-          color: kit.accentColor,
-          createdAt: Date.now(),
-        },
-      ],
+      vfxPulses: [...fight.vfxPulses.slice(-5), ...allyVfx],
     },
   };
 }
@@ -1996,6 +2171,7 @@ export function resolveOpenWorldEnemyAttack(params: {
   fight: OpenWorldFightState;
   enemy: OpenWorldEnemy;
   player: CrewMemberData;
+  playerPos?: { x: number; y: number; z: number };
   isActivePlayerTarget?: boolean;
   classKitsDb?: ClassKitData[];
   rng?: RngFn;
@@ -2005,9 +2181,10 @@ export function resolveOpenWorldEnemyAttack(params: {
   perfectDodged: boolean;
   riposteTriggered?: boolean;
   counterDamage?: number;
+  knockbackVel?: { vx: number; vz: number; heavy: boolean; distance: number };
 } {
   const rng = params.rng ?? Math.random;
-  const { fight, enemy, player, classKitsDb } = params;
+  const { fight, enemy, player, classKitsDb, playerPos } = params;
   const isPlayerTarget = params.isActivePlayerTarget !== false;
 
   // 1. Invulnerability window during active player's Dodge
@@ -2038,10 +2215,41 @@ export function resolveOpenWorldEnemyAttack(params: {
     const counterDmg = Math.max(4, rollDiceExpression('1d10+3', rng).total + statToModifier(player.stats.strength));
     const { resource, kit } = ensureCrewClassResource(fight, player, classKitsDb);
     const boostedRes = clampClassResource({ ...resource, value: resource.value + 1 }, kit);
+    const riposteKb = computeKnockbackImpulse({
+      damage: counterDmg,
+      targetHpAfter: Math.max(0, enemy.hp - counterDmg),
+      targetMaxHp: enemy.maxHp,
+      isCrit: true,
+      attackerBuffs: fight.fighterBuffs?.[player.id],
+      targetBuffs: enemy.activeBuffs,
+    });
+    const riposteVec = computeKnockbackVector(
+      playerPos ?? { x: enemy.x - Math.sin(enemy.yaw), z: enemy.z - Math.cos(enemy.yaw) },
+      enemy,
+      riposteKb.launchSpeed,
+    );
     const nextEnemies = fight.enemies.map((e) =>
       e.id === enemy.id
-        ? { ...e, hp: Math.max(0, e.hp - counterDmg), hitFlashTimer: 0.28 }
+        ? {
+            ...e,
+            hp: Math.max(0, e.hp - counterDmg),
+            hitFlashTimer: 0.28,
+            kbVx: (e.kbVx ?? 0) + riposteVec.vx,
+            kbVz: (e.kbVz ?? 0) + riposteVec.vz,
+            kbLift: Math.max(e.kbLift ?? 0, riposteKb.lift),
+          }
         : e,
+    );
+    const nextRipostePopups = appendCombatHitPopup(
+      pruneCombatHitPopups(fight.hitPopups, Date.now()),
+      createCombatHitPopup({
+        pos: { x: enemy.x, y: enemy.y, z: enemy.z },
+        amount: counterDmg,
+        label: 'Riposte Counter',
+        isCrit: true,
+        isHeavy: true,
+        rng,
+      }),
     );
     return {
       damageToPlayer: 0,
@@ -2051,6 +2259,8 @@ export function resolveOpenWorldEnemyAttack(params: {
       fight: {
         ...fight,
         enemies: nextEnemies,
+        bloodSplatters: [],
+        hitPopups: nextRipostePopups,
         riposteArmed: { ...fight.riposteArmed, [player.id]: false },
         classResources: withCrewResource(fight, player.id, boostedRes),
         diceFeed: [
@@ -2063,7 +2273,7 @@ export function resolveOpenWorldEnemyAttack(params: {
             total: counterDmg,
             isCrit: true,
             damage: counterDmg,
-            detail: `Negated ${enemy.name}'s strike! Countered for ${counterDmg} DMG & +1 Focus Edge!`,
+            detail: `Negated ${enemy.name}'s strike! Countered for ${counterDmg} DMG & KB ${riposteKb.distance.toFixed(1)}m!`,
           },
         ].slice(-14),
         vfxPulses: [
@@ -2100,8 +2310,19 @@ export function resolveOpenWorldEnemyAttack(params: {
   let dmg = 0;
   let nextResources = fight.classResources;
   let braceNote = '';
+  let nextHitPopups = pruneCombatHitPopups(fight.hitPopups, Date.now());
+  let knockbackVel: { vx: number; vz: number; heavy: boolean; distance: number } | undefined;
+  const hitVfx: OpenWorldVfxPulse[] = [];
+
   if (isHit) {
-    dmg = rollDiceExpression(enemy.attackDice, rng).total;
+    const enemyDmgMult = getBuffDamageMultiplier(enemy.activeBuffs);
+    const playerBuffs = fight.fighterBuffs?.[player.id];
+    const playerAegisRed = getBuffDamageReduction(playerBuffs);
+
+    dmg = Math.max(
+      1,
+      Math.round(rollDiceExpression(enemy.attackDice, rng).total * enemyDmgMult * (1 - playerAegisRed)),
+    );
     if (isCrit) dmg = Math.round(dmg * 1.4);
     if (isBraced) {
       dmg = Math.max(1, Math.round(dmg * 0.7));
@@ -2114,13 +2335,55 @@ export function resolveOpenWorldEnemyAttack(params: {
         braceNote = ' [Braced -30%]';
       }
     }
+    if (enemyDmgMult > 1.05) braceNote += ' [SURGE]';
+    if (playerAegisRed > 0.05) braceNote += ' [AEGIS]';
+
+    const kb = computeKnockbackImpulse({
+      damage: dmg,
+      targetHpAfter: Math.max(0, player.stats.hp - dmg),
+      targetMaxHp: player.stats.maxHp,
+      isCrit,
+      isTeamCombo: Boolean(enemy.isBoss || enemy.archetype === 'bruiser'),
+      attackerBuffs: enemy.activeBuffs,
+      targetBuffs: playerBuffs,
+    });
+    const targetCoord = playerPos ?? {
+      x: enemy.x + Math.sin(enemy.yaw) * 2,
+      y: enemy.y,
+      z: enemy.z + Math.cos(enemy.yaw) * 2,
+    };
+    const kbVec = computeKnockbackVector(enemy, targetCoord, kb.launchSpeed, enemy.yaw);
+    knockbackVel = {
+      vx: kbVec.vx,
+      vz: kbVec.vz,
+      heavy: kb.heavy,
+      distance: kb.distance,
+    };
+    if (kb.heavy) {
+      braceNote += ` [KB ${kb.distance.toFixed(1)}m!]`;
+    }
+
+    nextHitPopups = appendCombatHitPopup(
+      nextHitPopups,
+      createCombatHitPopup({
+        pos: targetCoord,
+        amount: dmg,
+        label: `${enemy.name} ${enemy.archetype}`,
+        isCrit,
+        isHeavy: kb.heavy,
+        rng,
+      }),
+    );
   }
 
   return {
     damageToPlayer: dmg,
     perfectDodged: false,
+    knockbackVel,
     fight: {
       ...fight,
+      bloodSplatters: [],
+      hitPopups: nextHitPopups,
       classResources: nextResources,
       diceFeed: [
         ...fight.diceFeed,
@@ -2141,6 +2404,148 @@ export function resolveOpenWorldEnemyAttack(params: {
             : `d20(${d20})+${mod}=${total} vs AC ${targetAc} → MISSED ${player.name}`,
         },
       ].slice(-14),
+      vfxPulses: hitVfx.length > 0 ? [...fight.vfxPulses.slice(-5), ...hitVfx] : fight.vfxPulses,
+    },
+  };
+}
+
+/**
+ * Collect a Super Smash Bros.-style Arena Power-Up in Open-World Battle Arena
+ * (can be grabbed by the player, an AI companion, or a strategic Team B rival!).
+ */
+export function resolveOpenWorldPowerUpPickup(params: {
+  fight: OpenWorldFightState;
+  pickupId: string;
+  collectorTeam: 'teamA' | 'teamB';
+  collectorId: string;
+  collectorName: string;
+  collectorMaxHp: number;
+  collectorFighter?: CrewMemberData;
+  classKitsDb?: ClassKitData[];
+}): {
+  fight: OpenWorldFightState;
+  collected: ArenaPowerUp | null;
+  healTeamACrewId?: string;
+  healAmount?: number;
+} {
+  const { fight, pickupId, collectorTeam, collectorId, collectorName, collectorMaxHp, collectorFighter, classKitsDb } = params;
+  const powerUps = fight.powerUps ?? [];
+  const pickup = powerUps.find((p) => p.id === pickupId);
+  if (!pickup) return { fight, collected: null };
+
+  const spec = ARENA_POWERUP_SPECS[pickup.kind];
+  const remainingPowerUps = powerUps.filter((p) => p.id !== pickupId);
+  const newBuff = createBuffFromPowerUp(pickup.kind);
+
+  let nextEnemies = fight.enemies;
+  let nextFighterBuffs = { ...(fight.fighterBuffs ?? {}) };
+  let nextResources = { ...fight.classResources };
+  let nextPlayerStatuses = { ...fight.playerStatuses };
+  let nextDodgeCharges = fight.dodgeCharges;
+  let healTeamACrewId: string | undefined;
+  let healAmount = 0;
+
+  if (collectorTeam === 'teamA') {
+    if (spec.healPct && spec.healPct > 0) {
+      healAmount = Math.max(12, Math.round(collectorMaxHp * spec.healPct));
+      healTeamACrewId = collectorId;
+      nextPlayerStatuses = cleanseCrewStatuses(nextPlayerStatuses, collectorId, [
+        'burning',
+        'bleeding',
+        'stunned',
+      ]).nextMap;
+    }
+    if (newBuff) {
+      nextFighterBuffs[collectorId] = upsertArenaBuff(nextFighterBuffs[collectorId], newBuff);
+    }
+    if (spec.resourceGainPct && collectorFighter) {
+      const { resource, kit } = ensureCrewClassResource(fight, collectorFighter, classKitsDb);
+      const gain = Math.max(1, Math.round(kit.resource.max * spec.resourceGainPct));
+      nextResources[collectorId] = clampClassResource(
+        { ...resource, value: resource.value + gain },
+        kit,
+      );
+    }
+    if (spec.refillDodges) {
+      nextDodgeCharges = fight.maxDodgeCharges;
+    }
+  } else {
+    nextEnemies = fight.enemies.map((e) => {
+      if (e.id !== collectorId || e.hp <= 0) return e;
+      const healedHp =
+        spec.healPct && spec.healPct > 0
+          ? Math.min(e.maxHp, e.hp + Math.max(12, Math.round(e.maxHp * spec.healPct)))
+          : e.hp;
+      const cleansedStatuses =
+        spec.healPct && spec.healPct > 0
+          ? e.statuses.filter((s) => s.id !== 'burning' && s.id !== 'bleeding' && s.id !== 'stunned')
+          : e.statuses;
+      return {
+        ...e,
+        hp: healedHp,
+        statuses: cleansedStatuses,
+        activeBuffs: newBuff ? upsertArenaBuff(e.activeBuffs, newBuff) : e.activeBuffs,
+      };
+    });
+  }
+
+  const pickupHealAmount =
+    healAmount > 0
+      ? healAmount
+      : spec.healPct && spec.healPct > 0
+        ? Math.max(12, Math.round(collectorMaxHp * spec.healPct))
+        : 0;
+  const nextPickupPopups =
+    pickupHealAmount > 0
+      ? appendCombatHitPopup(
+          pruneCombatHitPopups(fight.hitPopups, Date.now()),
+          createCombatHitPopup({
+            pos: { x: pickup.x, y: pickup.y, z: pickup.z },
+            amount: pickupHealAmount,
+            isHeal: true,
+          }),
+        )
+      : fight.hitPopups;
+
+  return {
+    collected: pickup,
+    healTeamACrewId,
+    healAmount: healAmount > 0 ? healAmount : undefined,
+    fight: {
+      ...fight,
+      enemies: nextEnemies,
+      powerUps: remainingPowerUps,
+      hitPopups: nextPickupPopups,
+      fighterBuffs: nextFighterBuffs,
+      classResources: nextResources,
+      playerStatuses: nextPlayerStatuses,
+      dodgeCharges: nextDodgeCharges,
+      aimFeedbackCue: `${collectorName} grabbed ${spec.name}!`,
+      aimFeedbackTimer: 2.2,
+      diceFeed: [
+        ...fight.diceFeed,
+        {
+          id: `ow-pwr-${owSeq++}`,
+          timestamp: Date.now(),
+          actorName: collectorName,
+          label: `POWER-UP · ${spec.shortLabel}`,
+          total: healAmount > 0 ? healAmount : Math.round(spec.durationSeconds),
+          detail: `${collectorName} claimed ${spec.name} — ${spec.description}`,
+        },
+      ].slice(-14),
+      vfxPulses: [
+        ...fight.vfxPulses.slice(-5),
+        {
+          id: `vfx-${owSeq++}`,
+          kind: 'powerup',
+          x: pickup.x,
+          y: pickup.y + 0.9,
+          z: pickup.z,
+          radius: 2.4,
+          color: spec.color,
+          createdAt: Date.now(),
+        },
+      ],
     },
   };
 }
@@ -2158,6 +2563,7 @@ export function tickOpenWorldTimers(
     activePos?: { x: number; y: number; z: number };
     isPlayerMoving?: boolean;
     classKitsDb?: ClassKitData[];
+    getGroundHeight?: (x: number, z: number) => number;
   },
 ): OpenWorldFightState {
   const elapsedFightTime = fight.elapsedFightTime + dt;
@@ -2253,8 +2659,35 @@ export function tickOpenWorldTimers(
       hp: Math.floor(hp) === Math.floor(e.hp) ? hp : Math.ceil(hp),
       hitFlashTimer: Math.max(0, e.hitFlashTimer - dt),
       statuses: nextStatuses,
+      activeBuffs: tickActiveArenaBuffs(e.activeBuffs, dt),
     };
   });
+
+  // Tick Team A Smash power-up buffs
+  const nextFighterBuffs: Record<string, ActiveArenaBuff[]> = {};
+  for (const [cid, list] of Object.entries(fight.fighterBuffs ?? {})) {
+    const remaining = tickActiveArenaBuffs(list, dt);
+    if (remaining.length > 0) nextFighterBuffs[cid] = remaining;
+  }
+
+  // Periodic Smash-style Arena Power-Up spawns inside PvP Battle Arena
+  let nextPowerUps = fight.powerUps ?? [];
+  let nextPowerUpSpawnTimer = fight.powerUpSpawnTimer ?? ARENA_POWERUP_RESPAWN_SECONDS;
+  if (fight.isPvpArena && fight.arenaCenter) {
+    nextPowerUpSpawnTimer -= dt;
+    if (nextPowerUpSpawnTimer <= 0) {
+      const spawned = spawnArenaPowerUp({
+        center: fight.arenaCenter,
+        existing: nextPowerUps,
+        getGroundHeight: context?.getGroundHeight,
+        nowSec: elapsedFightTime,
+      });
+      if (spawned) {
+        nextPowerUps = [...nextPowerUps, spawned];
+      }
+      nextPowerUpSpawnTimer = ARENA_POWERUP_RESPAWN_SECONDS;
+    }
+  }
 
   // Tick class resources for active fighter (Stillness Focus & Beat Track decay)
   const nextClassResources = { ...fight.classResources };
@@ -2310,10 +2743,14 @@ export function tickOpenWorldTimers(
     classResources: nextClassResources,
     playerStatuses: nextPlayerStatuses,
     activeZones: nextZones,
+    fighterBuffs: nextFighterBuffs,
+    powerUps: nextPowerUps,
+    powerUpSpawnTimer: nextPowerUpSpawnTimer,
     elapsedFightTime,
     aimFeedbackTimer: Math.max(0, fight.aimFeedbackTimer - dt),
     aimFeedbackCue: fight.aimFeedbackTimer - dt > 0 ? fight.aimFeedbackCue : null,
     vfxPulses: fight.vfxPulses.filter((p) => now - p.createdAt < 450),
+    hitPopups: pruneCombatHitPopups(fight.hitPopups, now),
   };
 
   // Tick or cancel active charge

@@ -21,6 +21,7 @@ import { CrewRole, PowerData, resolveFightingStyle } from '../data/schema';
 import { useGameStore } from '../game/store';
 import { getActiveCombatant, getEffectiveDefense, getHeightAdvantage } from '../game/combatEngine';
 import { createInitialClassResource, getClassKitByStyle } from '../game/openWorldCombat';
+import { getFighterWoundState } from '../game/arenaMechanics';
 import { CompactFoldableLog } from './CompactFoldableLog';
 import {
   ClassResourceWidget,
@@ -61,6 +62,10 @@ export function CombatHud() {
   const escapeState = useGameStore((s) => s.escapeState);
   const tickEscapeTimer = useGameStore((s) => s.tickEscapeTimer);
   const breakoutFromEscapeArena = useGameStore((s) => s.breakoutFromEscapeArena);
+  const pvpActive = useGameStore((s) => s.pvpActive);
+  const pvpConfig = useGameStore((s) => s.pvpConfig);
+  const rematchPvp = useGameStore((s) => s.rematchPvp);
+  const exitPvpArena = useGameStore((s) => s.exitPvpArena);
 
   const active = combat ? getActiveCombatant(combat) : null;
   const activeEscapeArena = escapeState?.activeArena ?? null;
@@ -74,9 +79,10 @@ export function CombatHud() {
     return () => window.clearInterval(id);
   }, [phase, activeEscapeArena, combat, tickEscapeTimer]);
 
-  // Automatically execute Enemy AI turns after a readable 700ms beat
+  // Automatically execute Enemy AI turns after a readable 700ms beat (disabled in Local 2P PvP!)
   useEffect(() => {
     if (phase !== 'combat' || !combat || combat.outcome !== 'ongoing') return;
+    if (combat.pvpOpponentControl === 'local-2p') return;
     if (!active || active.team !== 'enemy') return;
     const timer = window.setTimeout(() => {
       combatStepEnemy();
@@ -86,13 +92,14 @@ export function CombatHud() {
 
   if (phase !== 'combat' || !combat || !active) return null;
 
-  const isPartyTurn = active.team === 'party' && combat.outcome === 'ongoing';
+  const isLocal2P = combat.pvpOpponentControl === 'local-2p';
+  const isPartyTurn = (active.team === 'party' || isLocal2P) && combat.outcome === 'ongoing';
   const activeWeapon = active.weaponId ? db.weapons.find((w) => w.id === active.weaponId) : undefined;
   const activeStyle =
-    active.team === 'party'
-      ? active.fightingStyle ??
-        resolveFightingStyle({ role: (active.role as CrewRole) ?? 'captain' })
-      : null;
+    active.fightingStyle ??
+    (active.team === 'party'
+      ? resolveFightingStyle({ role: (active.role as CrewRole) ?? 'captain' })
+      : null);
   const activeKit = activeStyle ? getClassKitByStyle(activeStyle, db.classKits) : null;
   // Resolve powers strictly from the combatant's fighting-style kit order (signatures + burst)
   const activePowers: PowerData[] = activeKit
@@ -100,9 +107,11 @@ export function CombatHud() {
         .map((id) => db.powers.find((p) => p.id === id))
         .filter((p): p is PowerData => Boolean(p))
     : db.powers.filter((p) => active.skills.includes(p.id));
-  const foodItems = db.items.filter((i) => i.category === 'food' && (inventory[i.id] ?? 0) > 0);
+  const foodItems = pvpActive
+    ? []
+    : db.items.filter((i) => i.category === 'food' && (inventory[i.id] ?? 0) > 0);
   const selectedTarget = combat.combatants.find((c) => c.id === combat.selectedTargetId);
-  const livingEnemies = combat.combatants.filter((c) => c.team === 'enemy' && c.hp > 0);
+  const livingEnemies = combat.combatants.filter((c) => c.team !== active.team && c.hp > 0);
   const pendingAction = combat.pendingAction ?? null;
   const heightInfo = selectedTarget ? getHeightAdvantage(active, selectedTarget) : null;
 
@@ -206,13 +215,25 @@ export function CombatHud() {
         )}
 
         <div className="pointer-events-auto nautical-panel rounded-lg px-3 py-2 flex flex-wrap items-center justify-center gap-2 max-w-[96vw]">
-          <div className="pr-2 border-r border-[#d4a24c]/30 flex items-center gap-2">
+          <div className="pr-2 border-r border-[#d4a24c]/30 flex flex-wrap items-center gap-2">
             <div>
               <div className="font-display font-bold text-xs text-[#f4c96b] uppercase tracking-wider">
                 {combat.encounterName}
               </div>
               <div className="text-[10px] font-mono-num text-[#9ec7d8]">
-                Round {combat.round} · Turn: {active.name}
+                Round {combat.round} ·{' '}
+                {combat.isPvp ? (
+                  <span className={active.team === 'party' ? 'text-[#4fd1c5] font-bold' : 'text-[#ff8a80] font-bold'}>
+                    {active.team === 'party'
+                      ? 'TEAM A'
+                      : isLocal2P
+                        ? 'TEAM B (P2)'
+                        : 'TEAM B (AI)'}
+                  </span>
+                ) : (
+                  'Turn'
+                )}
+                : {active.name}
               </div>
             </div>
             {!activeEscapeArena && combat.arenaKind !== 'ship-deck' && (
@@ -220,10 +241,50 @@ export function CombatHud() {
                 type="button"
                 data-testid="switch-to-open-world-btn"
                 onClick={() => setCombatMode('open-world')}
-                className="px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider bg-[#1a344c] hover:bg-[#264c6e] text-[#f4c96b] border border-[#d4a24c]/50 cursor-pointer shrink-0"
+                className="px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider bg-[#1a344c] hover:bg-[#264c6e] text-[#f4c96b] border border-[#d4a24c]/50 cursor-pointer shrink-0 whitespace-nowrap"
               >
                 Open-World
               </button>
+            )}
+            {pvpActive && (
+              <div className="flex items-center gap-1">
+                {(combat.powerUps?.length ?? 0) > 0 && (
+                  <span
+                    data-testid="tb-arena-powerups-badge"
+                    className="px-2 py-1 rounded text-[10px] font-mono-num font-bold uppercase bg-[#1b2d42] text-[#fef08a] border border-[#facc15]/60 inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
+                  >
+                    <Sparkles className="w-3 h-3 text-[#facc15]" />
+                    <span>
+                      {combat.powerUps?.length} Power-Up
+                      {combat.powerUps?.length === 1 ? '' : 's'}
+                    </span>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  data-testid="pvp-tb-rematch-btn"
+                  onClick={() => rematchPvp()}
+                  className="px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider bg-[#142a40] hover:bg-[#1e3d5c] text-[#f4c96b] border border-[#d4a24c]/40 cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  Rematch
+                </button>
+                <button
+                  type="button"
+                  data-testid="pvp-tb-setup-btn"
+                  onClick={() => exitPvpArena(true)}
+                  className="px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider bg-[#142a40] hover:bg-[#1e3d5c] text-[#4fd1c5] border border-[#4fd1c5]/40 cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  Setup
+                </button>
+                <button
+                  type="button"
+                  data-testid="pvp-tb-exit-btn"
+                  onClick={() => exitPvpArena(false)}
+                  className="px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider bg-[#2a1920] hover:bg-[#3f222e] text-[#ff8a80] border border-[#e05246]/50 cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  Exit
+                </button>
+              </div>
             )}
           </div>
 
@@ -231,6 +292,7 @@ export function CombatHud() {
             {combat.combatants.map((c) => {
               const isCurrent = c.id === active.id;
               const isSelected = c.id === combat.selectedTargetId;
+              const isOpposing = c.team !== active.team;
               const dead = c.hp <= 0;
               return (
                 <button
@@ -238,7 +300,7 @@ export function CombatHud() {
                   type="button"
                   disabled={dead}
                   onClick={() => {
-                    if (c.team !== 'enemy') return;
+                    if (!isOpposing) return;
                     if (pendingAction?.kind === 'direct') {
                       combatConfirmTarget(c.id);
                     } else if (pendingAction?.kind === 'aoe') {
@@ -255,8 +317,8 @@ export function CombatHud() {
                         : isSelected
                           ? 'bg-[#421e24] border-[#ff5f52] text-[#fff]'
                           : c.team === 'party'
-                            ? 'bg-[#16283b] border-[#d4a24c]/40 text-[#f5ebd6]'
-                            : 'bg-[#2a1c24] border-[#c84236]/50 text-[#f5ebd6] cursor-pointer hover:border-[#ff7c6e]'
+                            ? `bg-[#16283b] border-[#d4a24c]/40 text-[#f5ebd6] ${isOpposing ? 'cursor-pointer hover:border-[#4fd1c5]' : ''}`
+                            : `bg-[#2a1c24] border-[#c84236]/50 text-[#f5ebd6] ${isOpposing ? 'cursor-pointer hover:border-[#ff7c6e]' : ''}`
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
@@ -269,8 +331,21 @@ export function CombatHud() {
                     </span>
                     <span className="text-[#9eb4c7]">AC {getEffectiveDefense(c)}</span>
                     {c.inCover && <Shield className="w-3 h-3 text-[#e7be5d]" />}
+                    {(() => {
+                      if (dead) return null;
+                      const w = getFighterWoundState(c.hp, c.maxHp);
+                      if (w.tier !== 'bloodied' && w.tier !== 'critical') return null;
+                      return (
+                        <span
+                          className="px-1 rounded-xs text-[8px] font-bold uppercase text-white"
+                          style={{ backgroundColor: w.badgeColor }}
+                        >
+                          {w.label}
+                        </span>
+                      );
+                    })()}
                   </div>
-                  {c.statuses.length > 0 && (
+                  {(c.statuses.length > 0 || (c.activeBuffs?.length ?? 0) > 0) && (
                     <div className="flex flex-wrap gap-0.5 mt-0.5">
                       {c.statuses.slice(0, 3).map((st) => {
                         const meta = STATUS_BADGE_STYLES[st.id];
@@ -283,6 +358,15 @@ export function CombatHud() {
                           </span>
                         );
                       })}
+                      {(c.activeBuffs ?? []).map((buff) => (
+                        <span
+                          key={buff.kind}
+                          className="px-1 rounded-xs border text-[8px] font-mono-num font-bold text-[#09131e]"
+                          style={{ backgroundColor: buff.color, borderColor: '#ffffffaa' }}
+                        >
+                          {buff.label} {buff.turnsLeft}t
+                        </span>
+                      ))}
                     </div>
                   )}
                 </button>
@@ -364,6 +448,16 @@ export function CombatHud() {
                   RIPOSTE ARMED
                 </span>
               )}
+              {(active.activeBuffs ?? []).map((buff) => (
+                <span
+                  key={buff.kind}
+                  data-testid={`tb-active-buff-${buff.kind}`}
+                  className="px-2 py-0.5 rounded font-mono-num text-[10.5px] font-bold uppercase text-[#09131e] border border-white/60"
+                  style={{ backgroundColor: buff.color }}
+                >
+                  {buff.label} {buff.turnsLeft}t
+                </span>
+              ))}
             </div>
 
             <div className="flex items-center gap-2 text-[11px] font-mono-num">
@@ -569,7 +663,13 @@ export function CombatHud() {
                 }`}
               >
                 <Footprints className="w-3.5 h-3.5" />
-                <span>{combat.moveMode ? 'Click Arena Floor...' : 'Move'}</span>
+                <span>
+                  {combat.moveMode
+                    ? (combat.powerUps?.length ?? 0) > 0
+                      ? 'Click Floor or Power-Up...'
+                      : 'Click Arena Floor...'
+                    : 'Move'}
+                </span>
               </button>
 
               <button
@@ -650,74 +750,119 @@ export function CombatHud() {
       {combat.outcome !== 'ongoing' && (
         <div className="fixed inset-0 z-40 bg-[#07111c]/80 flex items-center justify-center p-4 pointer-events-auto">
           <div className="nautical-panel rounded-xl p-6 max-w-md w-full text-center">
-            {combat.outcome === 'victory' ? (
+            {pvpActive ? (
               <>
-                <Trophy className="w-11 h-11 text-[#f2cf72] mx-auto mb-2" />
+                <Trophy
+                  className={`w-11 h-11 mx-auto mb-2 ${
+                    combat.outcome === 'victory' ? 'text-[#f2cf72]' : 'text-[#ff786b]'
+                  }`}
+                />
                 <h2 className="font-display font-extrabold text-2xl text-[#f7eed9] tracking-wide">
-                  {combat.arenaKind === 'ship-deck' ? 'ENEMY SHIP CAPTURED!' : 'VICTORY AT SEA'}
+                  {combat.outcome === 'victory' ? 'TEAM A VICTORY' : 'TEAM B VICTORY'}
                 </h2>
-                <p className="text-xs text-[#b8cde0] mt-1 mb-4">
-                  {combat.arenaKind === 'ship-deck'
-                    ? `You cleared the deck of ${combat.boardingShipName ?? combat.encounterName} in ${combat.round} round${combat.round === 1 ? '' : 's'} and seized its plunder.`
-                    : `You defeated ${combat.encounterName} in ${combat.round} rounds.`}
+                <p className="text-xs text-[#b8cde0] mt-1 mb-5">
+                  PvP {pvpConfig.format.toUpperCase()} D&amp;D Tactical match settled in {combat.round}{' '}
+                  round{combat.round === 1 ? '' : 's'}. Campaign progress untouched.
                 </p>
-                {combat.victorySummary && (
-                  <div className="grid grid-cols-3 gap-2 mb-5 font-mono-num">
-                    <div className="nautical-card rounded-md p-2.5">
-                      <div className="text-[10px] text-[#9eb4c7] uppercase">Gold</div>
-                      <div className="text-base font-bold text-[#f2cf72]">
-                        +{combat.victorySummary.goldGained}G
-                      </div>
-                    </div>
-                    <div className="nautical-card rounded-md p-2.5">
-                      <div className="text-[10px] text-[#9eb4c7] uppercase">Crew XP</div>
-                      <div className="text-base font-bold text-[#4fd1c5]">
-                        +{combat.victorySummary.xpGained}
-                      </div>
-                    </div>
-                    <div className="nautical-card rounded-md p-2.5">
-                      <div className="text-[10px] text-[#9eb4c7] uppercase">Bounty</div>
-                      <div className="text-xs font-bold text-[#f28479] mt-1">
-                        +฿{combat.victorySummary.bountyGained.toLocaleString()}
-                      </div>
-                    </div>
-                  </div>
-                )}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    data-testid="combat-pvp-rematch-btn"
+                    onClick={() => rematchPvp()}
+                    className="py-2.5 px-3 rounded-md font-display font-bold text-xs uppercase tracking-wider bg-[#c84236] hover:bg-[#dc4e41] text-[#fff6e5] border border-[#f2cf72] cursor-pointer whitespace-nowrap"
+                  >
+                    Rematch
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="combat-continue-btn"
+                    onClick={() => combatCloseAndApplyResult()}
+                    className="py-2.5 px-3 rounded-md font-semibold text-xs uppercase tracking-wider bg-[#183852] hover:bg-[#224c6e] text-[#f5ebd6] border border-[#4fd1c5]/50 cursor-pointer whitespace-nowrap"
+                  >
+                    Summary
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="combat-pvp-exit-btn"
+                    onClick={() => exitPvpArena(false)}
+                    className="py-2.5 px-3 rounded-md font-semibold text-xs uppercase tracking-wider bg-[#0f1f30] hover:bg-[#1a3147] text-[#b8cde0] border border-[#d4a24c]/30 cursor-pointer whitespace-nowrap"
+                  >
+                    Exit Arena
+                  </button>
+                </div>
               </>
             ) : (
               <>
-                <Skull className="w-11 h-11 text-[#e05246] mx-auto mb-2" />
-                <h2 className="font-display font-extrabold text-2xl text-[#f7eed9] tracking-wide">
-                  {combat.arenaKind === 'ship-deck' ? 'BOARDING REPELLED' : 'CREW DEFEATED'}
-                </h2>
-                <p className="text-xs text-[#b8cde0] mt-1 mb-5">
-                  {combat.arenaKind === 'ship-deck'
-                    ? 'Enemy deck defenders forced your boarding party back across the gangplanks to Dawnbreaker.'
-                    : 'Your crew retreats to Windward Cay harbor to patch wounds and regroup.'}
-                </p>
+                {combat.outcome === 'victory' ? (
+                  <>
+                    <Trophy className="w-11 h-11 text-[#f2cf72] mx-auto mb-2" />
+                    <h2 className="font-display font-extrabold text-2xl text-[#f7eed9] tracking-wide">
+                      {combat.arenaKind === 'ship-deck' ? 'ENEMY SHIP CAPTURED!' : 'VICTORY AT SEA'}
+                    </h2>
+                    <p className="text-xs text-[#b8cde0] mt-1 mb-4">
+                      {combat.arenaKind === 'ship-deck'
+                        ? `You cleared the deck of ${combat.boardingShipName ?? combat.encounterName} in ${combat.round} round${combat.round === 1 ? '' : 's'} and seized its plunder.`
+                        : `You defeated ${combat.encounterName} in ${combat.round} rounds.`}
+                    </p>
+                    {combat.victorySummary && (
+                      <div className="grid grid-cols-3 gap-2 mb-5 font-mono-num">
+                        <div className="nautical-card rounded-md p-2.5">
+                          <div className="text-[10px] text-[#9eb4c7] uppercase">Gold</div>
+                          <div className="text-base font-bold text-[#f2cf72]">
+                            +{combat.victorySummary.goldGained}G
+                          </div>
+                        </div>
+                        <div className="nautical-card rounded-md p-2.5">
+                          <div className="text-[10px] text-[#9eb4c7] uppercase">Crew XP</div>
+                          <div className="text-base font-bold text-[#4fd1c5]">
+                            +{combat.victorySummary.xpGained}
+                          </div>
+                        </div>
+                        <div className="nautical-card rounded-md p-2.5">
+                          <div className="text-[10px] text-[#9eb4c7] uppercase">Bounty</div>
+                          <div className="text-xs font-bold text-[#f28479] mt-1">
+                            +฿{combat.victorySummary.bountyGained.toLocaleString()}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <Skull className="w-11 h-11 text-[#e05246] mx-auto mb-2" />
+                    <h2 className="font-display font-extrabold text-2xl text-[#f7eed9] tracking-wide">
+                      {combat.arenaKind === 'ship-deck' ? 'BOARDING REPELLED' : 'CREW DEFEATED'}
+                    </h2>
+                    <p className="text-xs text-[#b8cde0] mt-1 mb-5">
+                      {combat.arenaKind === 'ship-deck'
+                        ? 'Enemy deck defenders forced your boarding party back across the gangplanks to Dawnbreaker.'
+                        : 'Your crew retreats to Windward Cay harbor to patch wounds and regroup.'}
+                    </p>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  data-testid="combat-continue-btn"
+                  onClick={() => combatCloseAndApplyResult()}
+                  className="w-full py-3 rounded-md font-display font-bold text-sm uppercase tracking-wider bg-[#c84236] hover:bg-[#dc4e41] text-[#fff6e5] border border-[#f2cf72] cursor-pointer"
+                >
+                  {activeEscapeArena
+                    ? combat.outcome === 'victory'
+                      ? 'Resume Island Escape'
+                      : 'Return to Escape Summary'
+                    : combat.arenaKind === 'ship-deck'
+                      ? combat.outcome === 'victory'
+                        ? (combat.boardingMeta?.remainingFleetShips ?? 1) <= 1
+                          ? 'Claim Ship & Fleet Victory'
+                          : 'Return to Naval Helm'
+                        : 'Fall Back to Dawnbreaker'
+                      : combat.outcome === 'victory'
+                        ? 'Claim Loot & Continue'
+                        : 'Return to Windward Cay'}
+                </button>
               </>
             )}
-
-            <button
-              type="button"
-              data-testid="combat-continue-btn"
-              onClick={() => combatCloseAndApplyResult()}
-              className="w-full py-3 rounded-md font-display font-bold text-sm uppercase tracking-wider bg-[#c84236] hover:bg-[#dc4e41] text-[#fff6e5] border border-[#f2cf72] cursor-pointer"
-            >
-              {activeEscapeArena
-                ? combat.outcome === 'victory'
-                  ? 'Resume Island Escape'
-                  : 'Return to Escape Summary'
-                : combat.arenaKind === 'ship-deck'
-                  ? combat.outcome === 'victory'
-                    ? (combat.boardingMeta?.remainingFleetShips ?? 1) <= 1
-                      ? 'Claim Ship & Fleet Victory'
-                      : 'Return to Naval Helm'
-                    : 'Fall Back to Dawnbreaker'
-                  : combat.outcome === 'victory'
-                    ? 'Claim Loot & Continue'
-                    : 'Return to Windward Cay'}
-            </button>
           </div>
         </div>
       )}

@@ -1,16 +1,69 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { IslandControlState } from '../data/schema';
+import { ArenaPowerUp } from '../game/arenaMechanics';
+import {
+  evaluateAuraParticlePosition,
+  generateAuraParticleSeeds,
+  getPowerUpAuraProfile,
+  parseHexRgb,
+} from '../game/arenaPowerUpVfx';
+import {
+  COMBAT_HIT_BURST_LIFETIME_MS,
+  COMBAT_HIT_POPUP_LIFETIME_MS,
+  CombatHitPopup,
+  computeBloodiedCoatTint,
+} from '../game/combatHitFeedback';
 import { BossArchetypeId, Saga2BiomeId, TelegraphStyleId } from '../game/variations';
 import {
   getContactShadowTexture,
+  getDamagePopupTexture,
+  getHealCrossParticleTexture,
   getNavySailTexture,
   getPirateSailTexture,
   getPoneglyphRuneTexture,
   getRivalSailTexture,
+  getSoftGlowTexture,
+  getSparkleParticleTexture,
   getStoneBumpTexture,
   getWoodBumpTexture,
 } from './textures';
+
+// Shared zero-allocation geometries & materials for character battle wounds & brief hit bursts
+const SHARED_WOUND_SLASH_GEO = new THREE.PlaneGeometry(0.32, 0.068);
+const SHARED_WOUND_SPOT_GEO = new THREE.CircleGeometry(0.115, 8);
+const SHARED_WOUND_BROW_GEO = new THREE.PlaneGeometry(0.15, 0.036);
+const SHARED_WOUND_CRIT_RING_GEO = new THREE.RingGeometry(0.95, 1.14, 24);
+const SHARED_WOUND_DARK_MAT = new THREE.MeshBasicMaterial({
+  color: '#7f1d1d',
+  transparent: true,
+  opacity: 0.9,
+  side: THREE.DoubleSide,
+});
+const SHARED_WOUND_BRIGHT_MAT = new THREE.MeshBasicMaterial({
+  color: '#dc2626',
+  transparent: true,
+  opacity: 0.92,
+  side: THREE.DoubleSide,
+});
+const SHARED_WOUND_CRIT_RING_MAT = new THREE.MeshBasicMaterial({
+  color: '#ef4444',
+  transparent: true,
+  opacity: 0.78,
+  side: THREE.DoubleSide,
+  depthWrite: false,
+});
+
+const SHARED_HIT_BURST_RING_GEO = new THREE.RingGeometry(0.42, 0.7, 20);
+const SHARED_HIT_BURST_SHARD_GEO = new THREE.OctahedronGeometry(0.115, 0);
+const HIT_BURST_SHARD_DIRS: ReadonlyArray<readonly [number, number, number]> = [
+  [0.92, 0.35, 0.16],
+  [-0.78, 0.52, 0.35],
+  [0.24, 0.76, -0.61],
+  [-0.36, 0.28, -0.89],
+  [0.54, 0.62, 0.56],
+];
 
 /** Soft radial ground contact shadow disc beneath grounded actors/props */
 export function ContactShadowDisc({ radius = 0.85, y = 0.03 }: { radius?: number; y?: number }) {
@@ -41,6 +94,9 @@ export function PirateCharacterMesh({
   hatStyle = 'straw',
   isGliding = false,
   highlightRingColor,
+  woundRatio = 0,
+  showDamageVisuals = true,
+  buffAuraColor,
   scale = 1,
 }: {
   coatColor?: string;
@@ -48,8 +104,13 @@ export function PirateCharacterMesh({
   hatStyle?: 'straw' | 'tricorn' | 'bandana' | 'goggles' | 'cap' | 'navy';
   isGliding?: boolean;
   highlightRingColor?: string;
+  woundRatio?: number;
+  showDamageVisuals?: boolean;
+  buffAuraColor?: string;
   scale?: number;
 }) {
+  const effectiveCoatColor = computeBloodiedCoatTint(coatColor, woundRatio, showDamageVisuals);
+
   return (
     <group scale={scale}>
       <ContactShadowDisc radius={0.78} y={0.03} />
@@ -59,6 +120,87 @@ export function PirateCharacterMesh({
           <ringGeometry args={[0.72, 0.96, 24]} />
           <meshBasicMaterial color={highlightRingColor} side={THREE.DoubleSide} />
         </mesh>
+      )}
+
+      {/* Active Smash Power-Up Aura Ring */}
+      {buffAuraColor && (
+        <group>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.12, 0]}>
+            <ringGeometry args={[0.98, 1.24, 28]} />
+            <meshBasicMaterial
+              color={buffAuraColor}
+              transparent
+              opacity={0.85}
+              side={THREE.DoubleSide}
+              depthWrite={false}
+            />
+          </mesh>
+          <mesh position={[0, 1.05, 0]} rotation={[Math.PI / 2.2, 0.3, 0]}>
+            <torusGeometry args={[0.76, 0.04, 8, 24]} />
+            <meshStandardMaterial
+              color={buffAuraColor}
+              emissive={buffAuraColor}
+              emissiveIntensity={1.6}
+              roughness={0.2}
+            />
+          </mesh>
+        </group>
+      )}
+
+      {/* Zero-allocation shared battle-damage / low-HP bloodied wounds on the fighter */}
+      {showDamageVisuals && woundRatio >= 0.14 && (
+        <mesh
+          geometry={SHARED_WOUND_SLASH_GEO}
+          material={SHARED_WOUND_DARK_MAT}
+          position={[0.1, 1.14, 0.34]}
+          rotation={[0, 0.12, 0.58]}
+        />
+      )}
+      {showDamageVisuals && woundRatio >= 0.38 && (
+        <group>
+          <mesh
+            geometry={SHARED_WOUND_SLASH_GEO}
+            material={SHARED_WOUND_BRIGHT_MAT}
+            position={[-0.12, 0.98, 0.36]}
+            rotation={[0, -0.18, -0.52]}
+          />
+          <mesh
+            geometry={SHARED_WOUND_SPOT_GEO}
+            material={SHARED_WOUND_DARK_MAT}
+            position={[0.24, 1.22, -0.28]}
+            rotation={[0, Math.PI, 0.25]}
+          />
+          <mesh
+            geometry={SHARED_WOUND_SPOT_GEO}
+            material={SHARED_WOUND_BRIGHT_MAT}
+            position={[-0.36, 1.16, 0.14]}
+            rotation={[0, -0.9, 0.2]}
+            scale={[0.85, 0.85, 1]}
+          />
+        </group>
+      )}
+      {showDamageVisuals && woundRatio >= 0.68 && (
+        <group>
+          <mesh
+            geometry={SHARED_WOUND_BROW_GEO}
+            material={SHARED_WOUND_BRIGHT_MAT}
+            position={[-0.08, 1.67, 0.255]}
+            rotation={[0, -0.15, 0.42]}
+          />
+          <mesh
+            geometry={SHARED_WOUND_SLASH_GEO}
+            material={SHARED_WOUND_BRIGHT_MAT}
+            position={[0.04, 1.05, 0.37]}
+            rotation={[0, 0.05, -0.68]}
+            scale={[1.15, 1.15, 1]}
+          />
+          <mesh
+            geometry={SHARED_WOUND_CRIT_RING_GEO}
+            material={SHARED_WOUND_CRIT_RING_MAT}
+            rotation={[-Math.PI / 2, 0, 0]}
+            position={[0, 0.095, 0]}
+          />
+        </group>
       )}
 
       {/* Left & Right Boots */}
@@ -77,10 +219,10 @@ export function PirateCharacterMesh({
         <meshStandardMaterial color="#223447" roughness={0.85} metalness={0.02} />
       </mesh>
 
-      {/* Pirate Coat Torso */}
+      {/* Pirate Coat Torso (darkens toward battered crimson when bloodied) */}
       <mesh position={[0, 1.06, 0]} castShadow>
         <cylinderGeometry args={[0.29, 0.37, 0.68, 10]} />
-        <meshStandardMaterial color={coatColor} roughness={0.68} metalness={0.08} />
+        <meshStandardMaterial color={effectiveCoatColor} roughness={0.68} metalness={0.08} />
       </mesh>
 
       {/* Brass Belt Sash & Buckle */}
@@ -96,11 +238,11 @@ export function PirateCharacterMesh({
       {/* Arms */}
       <mesh position={[-0.4, 1.05, 0.06]} rotation={[0.15, 0, 0.24]} castShadow>
         <capsuleGeometry args={[0.1, 0.42, 4, 8]} />
-        <meshStandardMaterial color={coatColor} roughness={0.72} metalness={0.05} />
+        <meshStandardMaterial color={effectiveCoatColor} roughness={0.72} metalness={0.05} />
       </mesh>
       <mesh position={[0.4, 1.05, 0.06]} rotation={[0.15, 0, -0.24]} castShadow>
         <capsuleGeometry args={[0.1, 0.42, 4, 8]} />
-        <meshStandardMaterial color={coatColor} roughness={0.72} metalness={0.05} />
+        <meshStandardMaterial color={effectiveCoatColor} roughness={0.72} metalness={0.05} />
       </mesh>
 
       {/* Billowing Shoulder Scarf / Cape */}
@@ -1719,4 +1861,898 @@ export function Saga2BiomeLandmarkMesh({ biome }: { biome: Saga2BiomeId }) {
     </group>
   );
 }
+
+function CombatHitPopupItem({
+  popup,
+  showDamageVisuals,
+}: {
+  popup: CombatHitPopup;
+  showDamageVisuals: boolean;
+}) {
+  const spriteRef = useRef<THREE.Sprite>(null);
+  const burstGroupRef = useRef<THREE.Group>(null);
+  const burstRingRef = useRef<THREE.Mesh>(null);
+  const shardRefs = useRef<(THREE.Mesh | null)[]>([]);
+
+  const popupTexture = useMemo(
+    () =>
+      getDamagePopupTexture(
+        popup.text,
+        popup.typeLabel,
+        popup.color,
+        popup.coreColor,
+        popup.strokeColor,
+        popup.isCrit,
+      ),
+    [popup.text, popup.typeLabel, popup.color, popup.coreColor, popup.strokeColor, popup.isCrit],
+  );
+
+  const spriteMat = useMemo(
+    () =>
+      new THREE.SpriteMaterial({
+        map: popupTexture,
+        transparent: true,
+        opacity: 1,
+        depthTest: false,
+        depthWrite: false,
+      }),
+    [popupTexture],
+  );
+
+  const ringMat = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: popup.color,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    [popup.color],
+  );
+
+  const shardMat = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: popup.isCrit ? popup.coreColor : popup.color,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    [popup.color, popup.coreColor, popup.isCrit],
+  );
+
+  useEffect(() => {
+    return () => {
+      spriteMat.dispose();
+      ringMat.dispose();
+      shardMat.dispose();
+    };
+  }, [spriteMat, ringMat, shardMat]);
+
+  useFrame(() => {
+    const ageMs = Date.now() - popup.createdAt;
+    const sprite = spriteRef.current;
+    const burstGroup = burstGroupRef.current;
+
+    if (ageMs < 0 || ageMs >= COMBAT_HIT_POPUP_LIFETIME_MS) {
+      if (sprite) sprite.visible = false;
+      if (burstGroup) burstGroup.visible = false;
+      return;
+    }
+
+    const t = ageMs / COMBAT_HIT_POPUP_LIFETIME_MS;
+    const easeOut = 1 - (1 - t) * (1 - t) * (1 - t);
+
+    if (sprite) {
+      sprite.visible = true;
+      // Spring pop-in over first 14%, then settle
+      let popScale = 1.0;
+      if (t < 0.14) {
+        popScale = 0.55 + (t / 0.14) * 0.72;
+      } else if (t < 0.28) {
+        popScale = 1.27 - ((t - 0.14) / 0.14) * 0.27;
+      }
+      const sizeMult = popup.isCrit ? 1.32 : popup.isHeavy ? 1.16 : 1.0;
+      sprite.position.set(
+        popup.x + popup.driftSeed * 0.62 * easeOut,
+        popup.y + 0.55 + easeOut * 1.42,
+        popup.z + popup.driftSeed * 0.24 * easeOut,
+      );
+      sprite.scale.set(2.35 * sizeMult * popScale, 1.18 * sizeMult * popScale, 1);
+      spriteMat.opacity = t > 0.66 ? Math.max(0, 1 - (t - 0.66) / 0.34) : 1;
+    }
+
+    if (burstGroup) {
+      if (!showDamageVisuals || popup.isHeal || ageMs >= COMBAT_HIT_BURST_LIFETIME_MS) {
+        burstGroup.visible = false;
+      } else {
+        burstGroup.visible = true;
+        const bt = ageMs / COMBAT_HIT_BURST_LIFETIME_MS;
+        const bEase = 1 - (1 - bt) * (1 - bt);
+        const burstMult = popup.isCrit ? 1.38 : popup.isHeavy ? 1.22 : 0.94;
+
+        if (burstRingRef.current) {
+          const ringScale = (0.38 + bEase * 1.52) * burstMult;
+          burstRingRef.current.scale.set(ringScale, ringScale, 1);
+        }
+        ringMat.opacity = (1 - bt) * 0.88;
+
+        const shardDist = (0.28 + bEase * 1.35) * burstMult;
+        const shardScale = Math.max(0.01, (1 - bt * 0.88) * (popup.isHeavy || popup.isCrit ? 1.25 : 0.92));
+        shardMat.opacity = (1 - bt) * 0.95;
+
+        for (let i = 0; i < HIT_BURST_SHARD_DIRS.length; i++) {
+          const mesh = shardRefs.current[i];
+          if (!mesh) continue;
+          const dir = HIT_BURST_SHARD_DIRS[i];
+          mesh.position.set(
+            dir[0] * shardDist,
+            dir[1] * shardDist - bt * bt * 0.42,
+            dir[2] * shardDist,
+          );
+          mesh.scale.setScalar(shardScale);
+          mesh.rotation.set(bt * 4.5 + i, bt * 3.8 + i * 0.7, 0);
+        }
+      }
+    }
+  });
+
+  return (
+    <group>
+      {/* Floating billboarded 3D damage/heal number colored by damage type */}
+      <sprite
+        ref={spriteRef}
+        position={[popup.x, popup.y + 0.55, popup.z]}
+        material={spriteMat}
+        renderOrder={24}
+      />
+
+      {/* Brief zero-floor-clutter hit-impact burst (shared geometries, 420ms lifetime) */}
+      <group
+        ref={burstGroupRef}
+        position={[popup.x, popup.y - 0.12, popup.z]}
+        visible={showDamageVisuals && !popup.isHeal}
+      >
+        <mesh
+          ref={burstRingRef}
+          geometry={SHARED_HIT_BURST_RING_GEO}
+          material={ringMat}
+          rotation={[-Math.PI / 2.6, popup.driftSeed * 0.6, 0]}
+          renderOrder={12}
+        />
+        {HIT_BURST_SHARD_DIRS.map((_, idx) => (
+          <mesh
+            key={idx}
+            ref={(el) => {
+              shardRefs.current[idx] = el;
+            }}
+            geometry={SHARED_HIT_BURST_SHARD_GEO}
+            material={shardMat}
+            renderOrder={13}
+          />
+        ))}
+      </group>
+    </group>
+  );
+}
+
+/**
+ * High-performance replacement for persistent arena floor blood splatters:
+ * Renders brief damage-type-colored hit impact bursts (420ms) and crisp floating 3D
+ * damage/heal numbers (920ms) with shared geometries, LRU-cached textures, and zero
+ * persistent floor geometry accumulation.
+ */
+export function CombatHitFeedbackLayer({
+  popups,
+  showDamageVisuals = true,
+}: {
+  popups?: CombatHitPopup[];
+  showDamageVisuals?: boolean;
+}) {
+  if (!popups || popups.length === 0) return null;
+
+  return (
+    <group>
+      {popups.map((popup) => (
+        <CombatHitPopupItem
+          key={popup.id}
+          popup={popup}
+          showDamageVisuals={showDamageVisuals}
+        />
+      ))}
+    </group>
+  );
+}
+
+const _auraScratchPos = { x: 0, y: 0, z: 0 };
+const _orbiterDummy = new THREE.Object3D();
+
+/**
+ * Super Smash Bros.-style floating 3D Arena Power-Up Collectible.
+ * Features distinct color-coded glows (Emerald Health, Blazing Crimson-Orange Attack,
+ * Electric Cyan Speed, Royal Violet Defense, Radiant Gold Smash Core) with:
+ *  - Grounded contact shadow, additive floor glow pool, and expanding pulse ripple ring
+ *  - Custom GLSL volumetric rising energy pillar shader
+ *  - Custom GLSL Fresnel energy aura shell wrapping the floating emblem
+ *  - 3D floating particle aura cloud (zero-allocation per-frame kinematics)
+ *  - Orbiting 3D instanced crystal motes + dual counter-rotating halos + dynamic PointLight
+ */
+export function ArenaPowerUpMesh({
+  powerUp,
+  onClick,
+}: {
+  powerUp: ArenaPowerUp;
+  onClick?: () => void;
+}) {
+  const profile = useMemo(() => getPowerUpAuraProfile(powerUp.kind), [powerUp.kind]);
+
+  const floatRef = useRef<THREE.Group>(null);
+  const haloRef = useRef<THREE.Mesh>(null);
+  const outerHaloRef = useRef<THREE.Mesh>(null);
+  const pulseRingRef = useRef<THREE.Mesh>(null);
+  const groundGlowRef = useRef<THREE.Mesh>(null);
+  const lightRef = useRef<THREE.PointLight>(null);
+  const orbitersRef = useRef<THREE.InstancedMesh>(null);
+
+  const phaseOffset = useMemo(
+    () => (powerUp.x * 0.7 + powerUp.z * 1.1) % (Math.PI * 2),
+    [powerUp.x, powerUp.z],
+  );
+
+  const seedHash = useMemo(() => {
+    let h = 2166136261;
+    for (let i = 0; i < powerUp.id.length; i++) {
+      h ^= powerUp.id.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }, [powerUp.id]);
+
+  const softGlowTex = useMemo(() => getSoftGlowTexture(), []);
+  const particleSpriteTex = useMemo(() => {
+    if (profile.spriteShape === 'heal-cross') return getHealCrossParticleTexture();
+    if (profile.spriteShape === 'sparkle') return getSparkleParticleTexture();
+    return getSoftGlowTexture();
+  }, [profile.spriteShape]);
+
+  // Deterministic floating 3D aura particle seeds & geometry buffers
+  const particleSeeds = useMemo(
+    () => generateAuraParticleSeeds(profile.particleCount, seedHash),
+    [profile.particleCount, seedHash],
+  );
+
+  const rgbPalette = useMemo(
+    () => ({
+      primary: parseHexRgb(profile.primaryHex),
+      secondary: parseHexRgb(profile.secondaryHex),
+      core: parseHexRgb(profile.coreHex),
+    }),
+    [profile.primaryHex, profile.secondaryHex, profile.coreHex],
+  );
+
+  const particleGeom = useMemo(() => {
+    const geom = new THREE.BufferGeometry();
+    const count = particleSeeds.length;
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const tmp = { x: 0, y: 0, z: 0 };
+
+    for (let i = 0; i < count; i++) {
+      const seed = particleSeeds[i];
+      const bright = evaluateAuraParticlePosition(seed, profile.particlePattern, phaseOffset, tmp);
+      positions[i * 3] = tmp.x;
+      positions[i * 3 + 1] = tmp.y;
+      positions[i * 3 + 2] = tmp.z;
+
+      const mixT = seed.colorMix;
+      const baseC =
+        mixT < 0.45
+          ? rgbPalette.primary
+          : mixT < 0.82
+            ? rgbPalette.secondary
+            : rgbPalette.core;
+      colors[i * 3] = baseC.r * bright;
+      colors[i * 3 + 1] = baseC.g * bright;
+      colors[i * 3 + 2] = baseC.b * bright;
+    }
+
+    geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geom.computeBoundingSphere();
+    return geom;
+  }, [particleSeeds, profile.particlePattern, phaseOffset, rgbPalette]);
+
+  // Volumetric vertical energy pillar shader (smooth vertical fade + rising spiral bands)
+  const pillarMat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uPrimaryColor: { value: new THREE.Color(profile.primaryHex) },
+          uSecondaryColor: { value: new THREE.Color(profile.secondaryHex) },
+          uCoreColor: { value: new THREE.Color(profile.coreHex) },
+          uScrollSpeed: { value: profile.category === 'speed' ? 4.8 : profile.category === 'attack' ? 3.8 : 2.2 },
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vNormal;
+          varying vec3 vViewDir;
+          void main() {
+            vUv = uv;
+            vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+            vNormal = normalize(normalMatrix * normal);
+            vViewDir = normalize(-mvPos.xyz);
+            gl_Position = projectionMatrix * mvPos;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform vec3 uPrimaryColor;
+          uniform vec3 uSecondaryColor;
+          uniform vec3 uCoreColor;
+          uniform float uScrollSpeed;
+          varying vec2 vUv;
+          varying vec3 vNormal;
+          varying vec3 vViewDir;
+          void main() {
+            // Smooth top & bottom vertical taper so cylinder has zero hard edges
+            float bottomFade = smoothstep(0.0, 0.16, vUv.y);
+            float topFade = pow(1.0 - vUv.y, 1.65);
+            float edgeSoft = pow(abs(dot(normalize(vNormal), normalize(vViewDir))), 0.65);
+
+            // Animated rising helical energy ribbons
+            float ribbonA = 0.5 + 0.5 * sin(vUv.y * 13.0 - uTime * uScrollSpeed + vUv.x * 12.56637);
+            float ribbonB = 0.5 + 0.5 * sin(vUv.y * 7.0 - uTime * (uScrollSpeed * 0.65) - vUv.x * 6.28318);
+            float bands = mix(0.45, 1.15, ribbonA * 0.65 + ribbonB * 0.35);
+
+            vec3 col = mix(uPrimaryColor, uSecondaryColor, vUv.y * 0.75 + ribbonA * 0.25);
+            col = mix(col, uCoreColor, pow(ribbonA * ribbonB, 2.2) * 0.55);
+
+            float alpha = bottomFade * topFade * edgeSoft * bands * 0.44;
+            gl_FragColor = vec4(col, alpha);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      }),
+    [profile.primaryHex, profile.secondaryHex, profile.coreHex, profile.category],
+  );
+
+  // Fresnel spherical energy aura wrapping the floating emblem
+  const fresnelMat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uPrimaryColor: { value: new THREE.Color(profile.primaryHex) },
+          uCoreColor: { value: new THREE.Color(profile.coreHex) },
+          uBaseOpacity: { value: profile.fresnelOpacity },
+          uPulseSpeed: { value: profile.pulseSpeed },
+        },
+        vertexShader: `
+          varying vec3 vNormal;
+          varying vec3 vViewDir;
+          varying vec3 vLocalPos;
+          void main() {
+            vLocalPos = position;
+            vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+            vNormal = normalize(normalMatrix * normal);
+            vViewDir = normalize(-mvPos.xyz);
+            gl_Position = projectionMatrix * mvPos;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform vec3 uPrimaryColor;
+          uniform vec3 uCoreColor;
+          uniform float uBaseOpacity;
+          uniform float uPulseSpeed;
+          varying vec3 vNormal;
+          varying vec3 vViewDir;
+          varying vec3 vLocalPos;
+          void main() {
+            float ndotv = abs(dot(normalize(vNormal), normalize(vViewDir)));
+            float fresnel = pow(1.0 - ndotv, 2.15);
+            float shimmer = 0.85 + 0.15 * sin(vLocalPos.y * 7.5 - uTime * uPulseSpeed * 1.4);
+            float pulse = 0.86 + 0.14 * sin(uTime * uPulseSpeed);
+
+            vec3 col = mix(uPrimaryColor, uCoreColor, fresnel * 0.62);
+            float alpha = (0.08 + fresnel * uBaseOpacity) * shimmer * pulse;
+            gl_FragColor = vec4(col, alpha);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.FrontSide,
+      }),
+    [profile.primaryHex, profile.coreHex, profile.fresnelOpacity, profile.pulseSpeed],
+  );
+
+  // Orbiting 3D micro-mote geometry & material (InstancedMesh) — saturated NormalBlending stays vivid on sunlit sand
+  const orbiterGeom = useMemo(() => new THREE.OctahedronGeometry(0.095, 0), []);
+  const orbiterMat = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: profile.primaryHex,
+        transparent: true,
+        opacity: 0.94,
+        depthWrite: false,
+      }),
+    [profile.primaryHex],
+  );
+
+  // Seed initial orbiter transforms on mount (clean frame-0 placement) & dispose GPU resources on unmount
+  useEffect(() => {
+    if (orbitersRef.current) {
+      const count = profile.orbiterCount;
+      for (let i = 0; i < count; i++) {
+        const frac = i / count;
+        const angle = frac * Math.PI * 2 + phaseOffset;
+        const radius = 0.84 + (i % 3) * 0.16;
+        const elev = 1.2 + Math.sin(angle * 1.5 + i) * 0.45;
+        _orbiterDummy.position.set(
+          Math.cos(angle) * radius,
+          elev,
+          Math.sin(angle) * radius,
+        );
+        _orbiterDummy.rotation.set(i, i * 1.4, 0);
+        _orbiterDummy.scale.setScalar(1.0);
+        _orbiterDummy.updateMatrix();
+        orbitersRef.current.setMatrixAt(i, _orbiterDummy.matrix);
+      }
+      orbitersRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    return () => {
+      particleGeom.dispose();
+      pillarMat.dispose();
+      fresnelMat.dispose();
+      orbiterGeom.dispose();
+      orbiterMat.dispose();
+    };
+  }, [particleGeom, pillarMat, fresnelMat, orbiterGeom, orbiterMat, profile.orbiterCount, phaseOffset]);
+
+  useFrame((state, dt) => {
+    const t = state.clock.elapsedTime + phaseOffset;
+    const pulse = 0.5 + 0.5 * Math.sin(t * profile.pulseSpeed);
+
+    // Update volumetric pillar & Fresnel aura shader time uniforms
+    pillarMat.uniforms.uTime.value = t;
+    fresnelMat.uniforms.uTime.value = t;
+
+    // Smooth bob & spin on the floating emblem
+    if (floatRef.current) {
+      floatRef.current.position.y = 1.24 + Math.sin(t * 2.8) * 0.22;
+      floatRef.current.rotation.y += dt * (profile.category === 'speed' ? 2.4 : 1.7);
+    }
+
+    // Dual counter-rotating energy halos
+    if (haloRef.current) {
+      haloRef.current.rotation.z += dt * 2.35;
+      haloRef.current.rotation.x = Math.PI / 2.5 + Math.sin(t * 1.9) * 0.28;
+    }
+    if (outerHaloRef.current) {
+      outerHaloRef.current.rotation.z -= dt * 1.75;
+      outerHaloRef.current.rotation.y += dt * 1.3;
+      outerHaloRef.current.rotation.x = -Math.PI / 3 + Math.cos(t * 1.6) * 0.22;
+    }
+
+    // Expanding ground pulse ripple ring
+    if (pulseRingRef.current) {
+      const ripple = (t * 0.72) % 1;
+      const s = 0.55 + ripple * 1.15;
+      pulseRingRef.current.scale.set(s, s, 1);
+      const mat = pulseRingRef.current.material as THREE.MeshBasicMaterial;
+      mat.opacity = Math.sin(ripple * Math.PI) * 0.82;
+    }
+
+    // Soft breathing ground glow pool
+    if (groundGlowRef.current) {
+      const gs = 0.94 + pulse * 0.16;
+      groundGlowRef.current.scale.set(gs, gs, 1);
+      const mat = groundGlowRef.current.material as THREE.MeshBasicMaterial;
+      mat.opacity = 0.58 + pulse * 0.24;
+    }
+
+    // Dynamic color-coded point light breathing
+    if (lightRef.current) {
+      lightRef.current.intensity = profile.lightIntensity * (0.78 + pulse * 0.34);
+    }
+
+    // Zero-allocation update of floating 3D particle aura positions & saturated color brightness
+    const posAttr = particleGeom.attributes.position as THREE.BufferAttribute;
+    const colAttr = particleGeom.attributes.color as THREE.BufferAttribute;
+    const posArr = posAttr.array as Float32Array;
+    const colArr = colAttr.array as Float32Array;
+    const pCount = particleSeeds.length;
+    for (let i = 0; i < pCount; i++) {
+      const seed = particleSeeds[i];
+      const bright = evaluateAuraParticlePosition(
+        seed,
+        profile.particlePattern,
+        t,
+        _auraScratchPos,
+      );
+      const idx = i * 3;
+      posArr[idx] = _auraScratchPos.x;
+      posArr[idx + 1] = _auraScratchPos.y;
+      posArr[idx + 2] = _auraScratchPos.z;
+
+      const mixT = seed.colorMix;
+      const baseC =
+        mixT < 0.62
+          ? rgbPalette.primary
+          : mixT < 0.9
+            ? rgbPalette.secondary
+            : rgbPalette.core;
+      const lum = 0.58 + bright * 0.42;
+      colArr[idx] = baseC.r * lum;
+      colArr[idx + 1] = baseC.g * lum;
+      colArr[idx + 2] = baseC.b * lum;
+    }
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+
+    // Update orbiting 3D geometric crystal motes via InstancedMesh
+    if (orbitersRef.current) {
+      const count = profile.orbiterCount;
+      const speedMult = profile.category === 'speed' ? 2.7 : profile.category === 'attack' ? 2.1 : 1.45;
+      for (let i = 0; i < count; i++) {
+        const frac = i / count;
+        const angle = frac * Math.PI * 2 + t * speedMult * (i % 2 === 0 ? 1 : -0.82);
+        const radius = 0.84 + (i % 3) * 0.16;
+        const elev = 1.24 + Math.sin(angle * 1.5 + i) * 0.45;
+        _orbiterDummy.position.set(
+          Math.cos(angle) * radius,
+          elev,
+          Math.sin(angle) * radius,
+        );
+        _orbiterDummy.rotation.set(t * 2.2 + i, t * 3.1 + i, 0);
+        const sc = 0.72 + 0.42 * (0.5 + 0.5 * Math.sin(t * 4.5 + i * 1.7));
+        _orbiterDummy.scale.setScalar(sc);
+        _orbiterDummy.updateMatrix();
+        orbitersRef.current.setMatrixAt(i, _orbiterDummy.matrix);
+      }
+      orbitersRef.current.instanceMatrix.needsUpdate = true;
+    }
+  });
+
+  return (
+    <group
+      position={[powerUp.x, powerUp.y, powerUp.z]}
+      onClick={(e) => {
+        if (!onClick) return;
+        e.stopPropagation();
+        onClick();
+      }}
+    >
+      {/* Dynamic Color-Coded Arena Illumination */}
+      <pointLight
+        ref={lightRef}
+        position={[0, 1.35, 0]}
+        color={profile.primaryHex}
+        intensity={profile.lightIntensity}
+        distance={profile.lightDistance}
+        decay={2}
+      />
+
+      {/* Grounded Soft Contact Shadow for Figure-Ground Contrast */}
+      <ContactShadowDisc radius={powerUp.radius * 0.82} y={0.08} />
+
+      {/* Color-Coded Floor Glow Pool */}
+      <mesh
+        ref={groundGlowRef}
+        rotation={[-Math.PI / 2, 0, 0]}
+        position={[0, 0.11, 0]}
+        renderOrder={2}
+      >
+        <circleGeometry args={[powerUp.radius * 1.48, 28]} />
+        <meshBasicMaterial
+          map={softGlowTex}
+          color={profile.primaryHex}
+          transparent
+          opacity={0.68}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+          polygonOffset
+          polygonOffsetFactor={-1}
+        />
+      </mesh>
+
+      {/* Crisp Color-Coded Capture Perimeter Ring */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.14, 0]} renderOrder={3}>
+        <ringGeometry args={[powerUp.radius * 0.7, powerUp.radius * 0.92, 32]} />
+        <meshBasicMaterial
+          color={profile.primaryHex}
+          transparent
+          opacity={0.94}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+          polygonOffset
+          polygonOffsetFactor={-2}
+        />
+      </mesh>
+
+      {/* Expanding Ground Pulse Ripple Ring */}
+      <mesh
+        ref={pulseRingRef}
+        rotation={[-Math.PI / 2, 0, 0]}
+        position={[0, 0.16, 0]}
+        renderOrder={4}
+      >
+        <ringGeometry args={[powerUp.radius * 0.56, powerUp.radius * 0.7, 32]} />
+        <meshBasicMaterial
+          color={profile.secondaryHex}
+          transparent
+          opacity={0.75}
+          side={THREE.DoubleSide}
+          depthWrite={false}
+          polygonOffset
+          polygonOffsetFactor={-3}
+        />
+      </mesh>
+
+      {/* Custom GLSL Volumetric Vertical Energy Pillar */}
+      <mesh
+        position={[0, profile.pillarHeight * 0.5 + 0.12, 0]}
+        material={pillarMat}
+        renderOrder={4}
+      >
+        <cylinderGeometry args={[0.26, 0.76, profile.pillarHeight, 20, 1, true]} />
+      </mesh>
+
+      {/* Floating 3D Particle Aura Cloud (Saturated Color-Coded Sprites) */}
+      <points geometry={particleGeom} frustumCulled={false} renderOrder={6}>
+        <pointsMaterial
+          map={particleSpriteTex}
+          size={profile.particleSize * 1.18}
+          sizeAttenuation
+          vertexColors
+          transparent
+          opacity={0.96}
+          alphaTest={0.04}
+          depthWrite={false}
+        />
+      </points>
+
+      {/* Orbiting 3D Luminous Crystal Motes */}
+      <instancedMesh
+        ref={orbitersRef}
+        args={[orbiterGeom, orbiterMat, profile.orbiterCount]}
+        frustumCulled={false}
+        renderOrder={5}
+      />
+
+      {/* Floating Rotating Emblem + Fresnel Energy Aura Shell */}
+      <group ref={floatRef} position={[0, 1.24, 0]}>
+        {/* Volumetric Fresnel Color-Coded Glow Shell */}
+        <mesh material={fresnelMat} renderOrder={5}>
+          <sphereGeometry args={[profile.fresnelRadius, 24, 18]} />
+        </mesh>
+
+        {/* Primary Orbiting Energy Halo */}
+        <mesh ref={haloRef}>
+          <torusGeometry args={[0.74, 0.048, 8, 28]} />
+          <meshStandardMaterial
+            color={profile.coreHex}
+            emissive={profile.primaryHex}
+            emissiveIntensity={2.1}
+            roughness={0.18}
+            metalness={0.45}
+          />
+        </mesh>
+
+        {/* Secondary Counter-Rotating Inner Accent Ring */}
+        <mesh ref={outerHaloRef}>
+          <torusGeometry args={[0.88, 0.028, 8, 28]} />
+          <meshBasicMaterial
+            color={profile.secondaryHex}
+            transparent
+            opacity={0.82}
+            blending={THREE.AdditiveBlending}
+            depthWrite={false}
+          />
+        </mesh>
+
+        {powerUp.kind === 'sea-meat' && (
+          /* Pirate Sea-Meat Feast (Roast Ham on Ivory Bone + Emerald Vitality Halo) */
+          <group rotation={[0.25, 0, 0.35]}>
+            <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
+              <cylinderGeometry args={[0.3, 0.34, 0.72, 12]} />
+              <meshStandardMaterial
+                color="#b91c1c"
+                emissive="#15803d"
+                emissiveIntensity={0.45}
+                roughness={0.42}
+              />
+            </mesh>
+            <mesh rotation={[0, 0, Math.PI / 2]}>
+              <cylinderGeometry args={[0.09, 0.09, 1.18, 8]} />
+              <meshStandardMaterial
+                color="#fef3c7"
+                emissive="#4ade80"
+                emissiveIntensity={0.35}
+                roughness={0.35}
+              />
+            </mesh>
+            <mesh position={[-0.6, 0.06, 0]}>
+              <sphereGeometry args={[0.12, 8, 8]} />
+              <meshStandardMaterial color="#fef3c7" roughness={0.35} />
+            </mesh>
+            <mesh position={[0.6, -0.06, 0]}>
+              <sphereGeometry args={[0.12, 8, 8]} />
+              <meshStandardMaterial color="#fef3c7" roughness={0.35} />
+            </mesh>
+            {/* Floating Emerald Vitality Cross Crest Above Roast */}
+            <group position={[0, 0.56, 0]} rotation={[-0.25, 0, -0.35]}>
+              <mesh>
+                <boxGeometry args={[0.32, 0.09, 0.09]} />
+                <meshStandardMaterial
+                  color="#dcfce7"
+                  emissive="#22c55e"
+                  emissiveIntensity={2.2}
+                  roughness={0.15}
+                />
+              </mesh>
+              <mesh>
+                <boxGeometry args={[0.09, 0.32, 0.09]} />
+                <meshStandardMaterial
+                  color="#dcfce7"
+                  emissive="#22c55e"
+                  emissiveIntensity={2.2}
+                  roughness={0.15}
+                />
+              </mesh>
+            </group>
+          </group>
+        )}
+
+        {powerUp.kind === 'haki-surge' && (
+          /* Blazing Haki Surge Attack Orb with Crossing Molten Energy Bands */
+          <group>
+            <mesh castShadow>
+              <icosahedronGeometry args={[0.42, 1]} />
+              <meshStandardMaterial
+                color="#ff3b1f"
+                emissive="#ff4500"
+                emissiveIntensity={2.0}
+                roughness={0.18}
+                metalness={0.42}
+              />
+            </mesh>
+            <mesh rotation={[Math.PI / 4, Math.PI / 4, 0]}>
+              <torusGeometry args={[0.55, 0.052, 8, 24]} />
+              <meshStandardMaterial
+                color="#fef08a"
+                emissive="#ff8c1a"
+                emissiveIntensity={2.2}
+                roughness={0.18}
+              />
+            </mesh>
+            <mesh rotation={[-Math.PI / 4, Math.PI / 4, 0]}>
+              <torusGeometry args={[0.55, 0.04, 8, 24]} />
+              <meshStandardMaterial
+                color="#ffedd5"
+                emissive="#ff3b1f"
+                emissiveIntensity={2.0}
+                roughness={0.2}
+              />
+            </mesh>
+          </group>
+        )}
+
+        {powerUp.kind === 'gale-boots' && (
+          /* Gale-Step Speed Crystal, Twin Aero Wings & Slipstream Ring */
+          <group>
+            <mesh castShadow>
+              <octahedronGeometry args={[0.42, 0]} />
+              <meshStandardMaterial
+                color="#06b6d4"
+                emissive="#0ea5e9"
+                emissiveIntensity={1.9}
+                roughness={0.15}
+                metalness={0.35}
+              />
+            </mesh>
+            <mesh position={[-0.46, 0.08, 0]} rotation={[0, 0, 0.45]}>
+              <boxGeometry args={[0.48, 0.14, 0.06]} />
+              <meshStandardMaterial
+                color="#e0f2fe"
+                emissive="#38bdf8"
+                emissiveIntensity={1.8}
+                roughness={0.2}
+              />
+            </mesh>
+            <mesh position={[0.46, 0.08, 0]} rotation={[0, 0, -0.45]}>
+              <boxGeometry args={[0.48, 0.14, 0.06]} />
+              <meshStandardMaterial
+                color="#e0f2fe"
+                emissive="#38bdf8"
+                emissiveIntensity={1.8}
+                roughness={0.2}
+              />
+            </mesh>
+            <mesh rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[0.56, 0.032, 8, 24]} />
+              <meshStandardMaterial
+                color="#e0f2fe"
+                emissive="#06b6d4"
+                emissiveIntensity={2.1}
+                roughness={0.15}
+              />
+            </mesh>
+          </group>
+        )}
+
+        {powerUp.kind === 'iron-aegis' && (
+          /* Iron Aegis Hexagonal Bastion Shield Crest */
+          <group>
+            <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <cylinderGeometry args={[0.48, 0.36, 0.18, 6]} />
+              <meshStandardMaterial
+                color="#9333ea"
+                emissive="#7e22ce"
+                emissiveIntensity={1.45}
+                roughness={0.25}
+                metalness={0.78}
+              />
+            </mesh>
+            <mesh position={[0, 0, 0.12]}>
+              <octahedronGeometry args={[0.22, 0]} />
+              <meshStandardMaterial
+                color="#f3e8ff"
+                emissive="#c084fc"
+                emissiveIntensity={2.1}
+                roughness={0.15}
+              />
+            </mesh>
+          </group>
+        )}
+
+        {powerUp.kind === 'smash-core' && (
+          /* Iconic Super Smash Bros.-Style Blazing Cross-Star Core! */
+          <group>
+            <mesh castShadow>
+              <sphereGeometry args={[0.44, 16, 14]} />
+              <meshStandardMaterial
+                color="#facc15"
+                emissive="#eab308"
+                emissiveIntensity={2.1}
+                roughness={0.14}
+                metalness={0.55}
+              />
+            </mesh>
+            {/* Horizontal & Vertical Smash Cross-Bands */}
+            <mesh position={[0, -0.06, 0]}>
+              <boxGeometry args={[1.08, 0.13, 0.98]} />
+              <meshStandardMaterial
+                color="#ffffff"
+                emissive="#fef08a"
+                emissiveIntensity={2.3}
+                roughness={0.15}
+              />
+            </mesh>
+            <mesh position={[-0.1, 0, 0]}>
+              <boxGeometry args={[0.16, 1.08, 0.98]} />
+              <meshStandardMaterial
+                color="#ffffff"
+                emissive="#fef08a"
+                emissiveIntensity={2.3}
+                roughness={0.15}
+              />
+            </mesh>
+          </group>
+        )}
+      </group>
+    </group>
+  );
+}
+
+
 

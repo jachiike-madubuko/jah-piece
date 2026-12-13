@@ -32,6 +32,7 @@ import {
   createInitialClassResource,
   getFighterAttackSlots,
 } from '../game/openWorldCombat';
+import { getFighterWoundState } from '../game/arenaMechanics';
 import {
   ClassResourceWidget,
   ClassStyleIdentityRow,
@@ -256,7 +257,7 @@ export function GameHud() {
   const toggleDockCollapsed = useGameStore((s) => s.toggleDockCollapsed);
   const muted = useGameStore((s) => s.muted);
   const toggleMuted = useGameStore((s) => s.toggleMuted);
-  const setPhase = useGameStore((s) => s.setPhase);
+  const pauseGame = useGameStore((s) => s.pauseGame);
 
   const db = useGameStore((s) => s.db);
   const gold = useGameStore((s) => s.gold);
@@ -316,6 +317,10 @@ export function GameHud() {
   const teleportToSaga2Preview = useGameStore((s) => s.teleportToSaga2Preview);
   const startIslandEscape = useGameStore((s) => s.startIslandEscape);
   const spawnNearbyOpenSeaSquadron = useGameStore((s) => s.spawnNearbyOpenSeaSquadron);
+  const pvpActive = useGameStore((s) => s.pvpActive);
+  const pvpConfig = useGameStore((s) => s.pvpConfig);
+  const rematchPvp = useGameStore((s) => s.rematchPvp);
+  const exitPvpArena = useGameStore((s) => s.exitPvpArena);
 
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
   const [waypointTick, setWaypointTick] = useState(0);
@@ -422,13 +427,17 @@ export function GameHud() {
                   {activeFighter.name}
                 </div>
                 <div className="text-[10px] uppercase tracking-widest text-[#d4a24c]">
-                  Lv.{activeFighter.level} · SPD {activeFighter.stats.speed} · {bountyTier.title}
+                  {pvpActive
+                    ? `STR ${activeFighter.stats.strength} · SPD ${activeFighter.stats.speed} · DEF ${activeFighter.stats.defense}`
+                    : `Lv.${activeFighter.level} · SPD ${activeFighter.stats.speed} · ${bountyTier.title}`}
                 </div>
               </div>
               <div className="text-right shrink-0">
-                <div className="text-[9px] uppercase tracking-widest text-[#9eb4c7]">BOUNTY</div>
+                <div className="text-[9px] uppercase tracking-widest text-[#9eb4c7]">
+                  {pvpActive ? 'TEAM A' : 'BOUNTY'}
+                </div>
                 <div className="font-mono-num text-xs sm:text-sm font-bold text-[#f4c96b]">
-                  ฿ {bounty.toLocaleString()}
+                  {pvpActive ? pvpConfig.format.toUpperCase() : `฿ ${bounty.toLocaleString()}`}
                 </div>
               </div>
             </div>
@@ -473,15 +482,26 @@ export function GameHud() {
               </div>
             </div>
 
-            {/* Compact stats footer: Gold, Hull, Mode */}
+            {/* Compact stats footer: PvP Arena feel summary OR Campaign Gold, Hull, Mode */}
             <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#d4a24c]/20 font-mono-num">
-              <span className="text-[#f2cf72] font-semibold">{gold}G</span>
-              <span className="text-[#9ec7d8]">
-                Hull {ship.hull}/{ship.maxHull}
-              </span>
-              <span className="uppercase text-[10px] px-1.5 py-0.5 rounded bg-[#1b334a] text-[#f5ebd6] font-sans font-semibold">
-                {isSailing ? `${hudSpeedKnots} kt` : hudMode}
-              </span>
+              {pvpActive ? (
+                <>
+                  <span className="text-[#4fd1c5] font-semibold">PvP Sandbox</span>
+                  <span className="text-[#f2cf72]">
+                    {COMBAT_FEEL_PRESETS[combatFeelPreset].label}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="text-[#f2cf72] font-semibold">{gold}G</span>
+                  <span className="text-[#9ec7d8]">
+                    Hull {ship.hull}/{ship.maxHull}
+                  </span>
+                  <span className="uppercase text-[10px] px-1.5 py-0.5 rounded bg-[#1b334a] text-[#f5ebd6] font-sans font-semibold">
+                    {isSailing ? `${hudSpeedKnots} kt` : hudMode}
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
@@ -567,7 +587,7 @@ export function GameHud() {
           )}
 
           {/* Live 3D Story Compass Waypoint (Physical travel auto-triggers at anchor; click opens Chronicle) */}
-          {activeStoryBeat && storyWaypoint && !openWorldFight && !activePanel && (
+          {!pvpActive && activeStoryBeat && storyWaypoint && !openWorldFight && !activePanel && (
             <button
               type="button"
               tabIndex={-1}
@@ -597,7 +617,118 @@ export function GameHud() {
           )}
         </div>
 
-        {/* TOP-RIGHT: Island Location Badge, Utility Buttons & Circular Minimap */}
+        {/* TOP-RIGHT: PvP Arena Control Strip OR Campaign Island Location Badge & Circular Minimap */}
+        {pvpActive ? (
+          <div
+            data-testid="pvp-hud-bar"
+            className="flex flex-col items-end gap-1.5 pointer-events-auto"
+          >
+            <div className="nautical-panel rounded-lg px-3 py-1.5 flex flex-wrap items-center justify-end gap-2 border-[#4fd1c5]/70">
+              <div className="flex items-center gap-1.5 text-[11px] font-display font-bold uppercase tracking-wider text-[#f4c96b]">
+                <Swords className="w-3.5 h-3.5 text-[#4fd1c5]" />
+                <span>PVP {pvpConfig.format.toUpperCase()}</span>
+                <span className="text-[#5e7488]">·</span>
+                <span className="text-[#4fd1c5]">Open-World</span>
+              </div>
+
+              <div className="flex items-center gap-1 border-l border-[#d4a24c]/30 pl-2">
+                {(['balanced', 'anime_brawl', 'heavy_tactical'] as CombatFeelPresetId[]).map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    tabIndex={-1}
+                    data-testid={`pvp-live-feel-${preset}`}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      setCombatFeelPreset(preset);
+                    }}
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase cursor-pointer border transition-colors whitespace-nowrap ${
+                      combatFeelPreset === preset
+                        ? 'bg-[#6b4616] text-[#fff4d4] border-[#f4c96b]'
+                        : 'bg-[#102234] text-[#9eb4c7] border-[#284059] hover:text-[#f7eed9]'
+                    }`}
+                  >
+                    {preset === 'balanced' ? 'Balanced' : preset === 'anime_brawl' ? 'Anime' : 'Heavy'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="combat-mode-toggle"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  toggleCombatMode();
+                }}
+                className="h-8 px-2.5 rounded-md nautical-panel flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#4fd1c5] border-[#2aa89c] hover:border-[#7ef0e4] cursor-pointer whitespace-nowrap"
+              >
+                <Dices className="w-3.5 h-3.5" />
+                <span>Switch to D&amp;D</span>
+              </button>
+
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="lock-on-toggle"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  toggleTargetLock();
+                }}
+                className={`h-8 px-2.5 rounded-md nautical-panel flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap ${
+                  lockOnEnabled
+                    ? 'bg-[#c84236] text-[#fff6e5] border-[#f4c96b]'
+                    : 'text-[#e8dcc2] hover:border-[#f0c869]'
+                }`}
+              >
+                <Crosshair className="w-3.5 h-3.5" />
+                <span>Lock: {lockOnEnabled ? 'ON' : 'OFF'}</span>
+              </button>
+
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="pvp-hud-rematch-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  rematchPvp();
+                }}
+                className="h-8 px-2.5 rounded-md nautical-panel flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[#f4c96b] hover:border-[#f4c96b] cursor-pointer whitespace-nowrap"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Rematch</span>
+              </button>
+
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="pvp-hud-setup-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  exitPvpArena(true);
+                }}
+                className="h-8 px-2.5 rounded-md nautical-panel text-[11px] font-bold uppercase tracking-wider text-[#e8dcc2] hover:border-[#4fd1c5] cursor-pointer whitespace-nowrap"
+              >
+                Setup
+              </button>
+
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="pvp-hud-exit-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  exitPvpArena(false);
+                }}
+                className="h-8 px-2.5 rounded-md nautical-panel text-[11px] font-bold uppercase tracking-wider text-[#ff8a80] border-[#c84236]/60 hover:border-[#ff8a80] cursor-pointer whitespace-nowrap"
+              >
+                Exit
+              </button>
+            </div>
+          </div>
+        ) : (
         <div className="flex items-start gap-2.5">
           <div className="hidden sm:flex flex-col items-end gap-1.5">
             <div
@@ -705,7 +836,7 @@ export function GameHud() {
                 tabIndex={-1}
                 onClick={(e) => {
                   e.currentTarget.blur();
-                  setPhase('paused');
+                  pauseGame();
                 }}
                 aria-label="Pause Game"
                 title="Pause [Esc]"
@@ -751,7 +882,7 @@ export function GameHud() {
                 tabIndex={-1}
                 onClick={(e) => {
                   e.currentTarget.blur();
-                  setPhase('paused');
+                  pauseGame();
                 }}
                 aria-label="Pause Game"
                 className="w-8 h-8 rounded-md nautical-panel flex items-center justify-center text-[#e8dcc2]"
@@ -762,6 +893,7 @@ export function GameHud() {
             <MiniMapWidget onOpenWorldMap={() => setActivePanel('map')} />
           </div>
         </div>
+        )}
       </div>
 
       {/* OPEN-WORLD FREE-ROAM COMBAT ENEMY STRIP & DICE ROLL FEED */}
@@ -769,15 +901,16 @@ export function GameHud() {
         <>
           {/* Top-center compact enemy health bars & dodge telegraph warning (offset cleanly below mobile top HUD) */}
           <div
-            className={`fixed left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 pointer-events-auto w-[94vw] sm:w-auto sm:max-w-[40vw] ${
+            className={`fixed left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1 pointer-events-auto w-[94vw] sm:w-auto sm:max-w-[36vw] ${
               recruitedSquad.length > 1 ? 'top-[224px] sm:top-3' : 'top-[174px] sm:top-3'
             }`}
           >
-            <div className="nautical-panel rounded-lg px-2.5 sm:px-3 py-1.5 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+            <div className="nautical-panel rounded-lg px-2 py-1.5 flex flex-wrap items-center justify-center gap-1.5">
               {openWorldFight.enemies.map((e) => {
                 if (e.hp <= 0) return null;
                 const isLocked = lockOnEnabled && lockedTargetId === e.id;
                 const pct = Math.max(0, Math.round((e.hp / e.maxHp) * 100));
+                const wound = getFighterWoundState(e.hp, e.maxHp);
                 return (
                   <button
                     key={e.id}
@@ -790,7 +923,7 @@ export function GameHud() {
                         lockedTargetLabel: e.name,
                       });
                     }}
-                    className={`rounded px-2.5 py-1 text-left min-w-[128px] cursor-pointer transition-colors border ${
+                    className={`rounded px-2 py-1 text-left min-w-[116px] max-w-[168px] cursor-pointer transition-colors border ${
                       e.telegraphTimer > 0
                         ? 'bg-[#5c1614] border-[#ff5b49]'
                         : isLocked
@@ -817,13 +950,23 @@ export function GameHud() {
                       <span>
                         {Math.ceil(e.hp)}/{e.maxHp} HP
                       </span>
-                      {e.telegraphTimer > 0 && (
+                      {e.telegraphTimer > 0 ? (
                         <span className="text-[#ff8375] font-bold truncate max-w-[110px]">
                           {e.isBoss && e.telegraphAttackName ? e.telegraphAttackName : 'DODGE!'}
                         </span>
-                      )}
+                      ) : (wound.tier === 'bloodied' || wound.tier === 'critical') ? (
+                        <span
+                          className="font-bold uppercase tracking-wider px-1 rounded-xs"
+                          style={{
+                            color: '#fff',
+                            backgroundColor: wound.badgeColor,
+                          }}
+                        >
+                          {wound.label}
+                        </span>
+                      ) : null}
                     </div>
-                    {e.statuses.length > 0 && (
+                    {(e.statuses.length > 0 || (e.activeBuffs?.length ?? 0) > 0) && (
                       <div className="flex flex-wrap items-center gap-1 mt-1">
                         {e.statuses.map((st) => {
                           const meta = STATUS_BADGE_STYLES[st.id];
@@ -836,12 +979,36 @@ export function GameHud() {
                             </span>
                           );
                         })}
+                        {(e.activeBuffs ?? []).map((buff) => (
+                          <span
+                            key={buff.kind}
+                            className="px-1 py-0.2 rounded-xs border text-[8.5px] font-mono-num font-bold text-[#0b1521]"
+                            style={{
+                              backgroundColor: buff.color,
+                              borderColor: '#ffffffaa',
+                            }}
+                          >
+                            {buff.label} {Math.ceil(buff.timeLeft)}s
+                          </span>
+                        ))}
                       </div>
                     )}
                   </button>
                 );
               })}
             </div>
+            {openWorldFight.isPvpArena && (openWorldFight.powerUps?.length ?? 0) > 0 && (
+              <div
+                data-testid="ow-arena-powerups-badge"
+                className="px-2.5 py-0.5 rounded bg-[#0f1f30]/92 border border-[#facc15]/60 text-[10px] font-mono-num font-bold text-[#fef08a] flex items-center gap-1 shadow-md"
+              >
+                <Sparkles className="w-3 h-3 text-[#facc15]" />
+                <span>
+                  {openWorldFight.powerUps?.length} Arena Power-Up
+                  {openWorldFight.powerUps?.length === 1 ? '' : 's'} Active
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Right-side Foldable Open-World Dice Log (folded to 1 line by default) */}
@@ -873,8 +1040,8 @@ export function GameHud() {
           className={`fixed left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 w-[90vw] max-w-md pointer-events-none ${
             openWorldFight
               ? recruitedSquad.length > 1
-                ? 'top-[296px] sm:top-[82px]'
-                : 'top-[248px] sm:top-[82px]'
+                ? 'top-[304px] sm:top-[116px]'
+                : 'top-[256px] sm:top-[116px]'
               : recruitedSquad.length > 1
                 ? 'top-[224px] sm:top-4'
                 : 'top-[174px] sm:top-4'
@@ -949,6 +1116,31 @@ export function GameHud() {
                   BRACED {openWorldFight.bracedBuffTimer.toFixed(1)}s
                 </span>
               )}
+
+              {(() => {
+                const playerWound = getFighterWoundState(activeFighter.stats.hp, activeFighter.stats.maxHp);
+                if (playerWound.tier !== 'bloodied' && playerWound.tier !== 'critical') return null;
+                return (
+                  <span
+                    data-testid="ow-player-wound-badge"
+                    className="px-2 py-0.5 rounded-sm text-[10px] font-mono-num font-bold uppercase text-white border border-white/30"
+                    style={{ backgroundColor: playerWound.badgeColor }}
+                  >
+                    {playerWound.label}
+                  </span>
+                );
+              })()}
+
+              {(openWorldFight.fighterBuffs?.[activeFighter.id] ?? []).map((buff) => (
+                <span
+                  key={buff.kind}
+                  data-testid={`ow-buff-${buff.kind}`}
+                  className="px-2 py-0.5 rounded-sm text-[10px] font-mono-num font-bold uppercase text-[#09131e] border border-white/60"
+                  style={{ backgroundColor: buff.color }}
+                >
+                  {buff.label} {Math.ceil(buff.timeLeft)}s
+                </span>
+              ))}
 
               {openWorldFight.aimFeedbackCue && openWorldFight.aimFeedbackTimer > 0 && (
                 <span
@@ -1482,8 +1674,8 @@ export function GameHud() {
           </div>
         )}
 
-        {/* Folded Secondary Tools Tray (Escape Drill, Lab, Save/JSON, Debug) */}
-        {moreToolsOpen && !dockCollapsed && !activePanel && (
+        {/* Folded Secondary Tools Tray (Escape Drill, Lab, Save/JSON, Debug) — Campaign Only */}
+        {!pvpActive && moreToolsOpen && !dockCollapsed && !activePanel && (
           <div
             data-testid="hud-more-tools-tray"
             className="pointer-events-auto nautical-panel rounded-lg px-2 py-1.5 flex flex-wrap items-center justify-center gap-1.5 max-w-[96vw]"
@@ -1559,7 +1751,8 @@ export function GameHud() {
           </div>
         )}
 
-        {/* Unified Streamlined Collapsible Bottom Control Dock */}
+        {/* Unified Streamlined Collapsible Bottom Control Dock — Campaign Only */}
+        {!pvpActive && (
         <div className="flex flex-col items-center max-w-[96vw] pointer-events-auto">
           <button
             type="button"
@@ -1685,6 +1878,7 @@ export function GameHud() {
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );

@@ -10,6 +10,7 @@ import { ManagementDrawers } from './components/ManagementDrawers';
 import { CampaignDrawer } from './components/CampaignDrawer';
 import { StoryBeatModal } from './components/StoryBeatModal';
 import { PauseModal } from './components/PauseModal';
+import { PvpArenaModal } from './components/PvpArenaModal';
 import { useGameStore } from './game/store';
 import { inputController } from './game/input';
 
@@ -40,24 +41,45 @@ export default function App() {
 
       const st = useGameStore.getState();
       if (e.code === 'Escape') {
-        if (st.activeStoryBeatModalId) {
+        if (st.pvpLobbyOpen) {
+          st.closePvpLobby();
+        } else if (st.activeStoryBeatModalId) {
           st.closeStoryBeatModal();
         } else if (st.activePanel) {
           st.setActivePanel(null);
-        } else if (st.phase === 'playing') {
-          st.setPhase('paused');
+        } else if (st.phase === 'combat' && st.combat?.pendingAction) {
+          st.combatCancelTargeting();
+        } else if (
+          st.phase === 'playing' ||
+          st.phase === 'combat' ||
+          st.phase === 'naval' ||
+          st.phase === 'escape'
+        ) {
+          st.pauseGame();
         } else if (st.phase === 'paused') {
-          st.setPhase('playing');
+          st.resumeGame();
         }
-      } else if (e.code === 'KeyM' && st.phase === 'playing') {
+      } else if (e.code === 'KeyM' && st.phase === 'playing' && !st.pvpActive && !st.pvpLobbyOpen) {
         st.setActivePanel('map');
-      } else if (e.code === 'KeyB' && st.phase === 'playing') {
+      } else if (e.code === 'KeyB' && st.phase === 'playing' && !st.pvpActive && !st.pvpLobbyOpen) {
         st.setActivePanel('build');
-      } else if (e.code === 'KeyC' && st.phase === 'playing' && !st.openWorldFight) {
+      } else if (
+        e.code === 'KeyC' &&
+        st.phase === 'playing' &&
+        !st.openWorldFight &&
+        !st.pvpActive &&
+        !st.pvpLobbyOpen
+      ) {
         st.setActivePanel('story');
-      } else if (e.code === 'KeyL' && st.phase === 'playing' && !st.openWorldFight) {
+      } else if (
+        e.code === 'KeyL' &&
+        st.phase === 'playing' &&
+        !st.openWorldFight &&
+        !st.pvpActive &&
+        !st.pvpLobbyOpen
+      ) {
         st.setActivePanel('log');
-      } else if (e.code === 'Tab' && st.phase === 'playing') {
+      } else if (e.code === 'Tab' && st.phase === 'playing' && !st.pvpLobbyOpen) {
         e.preventDefault();
         st.toggleTargetLock();
       } else if (
@@ -66,7 +88,8 @@ export default function App() {
         st.phase === 'playing' &&
         !st.isSailing &&
         st.openWorldFight &&
-        !st.activePanel
+        !st.activePanel &&
+        !st.pvpLobbyOpen
       ) {
         st.toggleTargetLock();
       }
@@ -90,7 +113,7 @@ export default function App() {
       {/* Isolated full-bleed 3D WebGL Ocean World */}
       <OceanWorld />
 
-      {/* Title Screen -> Playing HUD -> Naval Battle HUD -> Tactical Combat HUD -> Escape Mode -> Drawers -> Story -> Pause */}
+      {/* Title Screen -> Playing HUD -> Naval Battle HUD -> Tactical Combat HUD -> Escape Mode -> Drawers -> Story -> Pause -> PvP Arena */}
       <TitleOverlay />
       <GameHud />
       <OpenSeaNavalHud />
@@ -101,6 +124,7 @@ export default function App() {
       <CampaignDrawer />
       <StoryBeatModal />
       <PauseModal />
+      <PvpArenaModal />
     </main>
   );
 }

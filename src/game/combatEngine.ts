@@ -13,6 +13,28 @@ import {
   WeaponData,
   resolveFightingStyle,
 } from '../data/schema';
+import {
+  ARENA_POWERUP_SPECS,
+  ActiveArenaBuff,
+  ArenaPowerUp,
+  BloodSplatterMark,
+  computeKnockbackImpulse,
+  createBuffFromPowerUp,
+  evaluateAiPowerUpTarget,
+  getBuffDamageMultiplier,
+  getBuffDamageReduction,
+  resolveTurnBasedKnockbackPosition,
+  spawnArenaPowerUp,
+  tickActiveArenaBuffsTurn,
+  upsertArenaBuff,
+} from './arenaMechanics';
+import {
+  CombatHitPopup,
+  appendCombatHitPopup,
+  createCombatHitPopup,
+  pruneCombatHitPopups,
+} from './combatHitFeedback';
+import type { BossArchetypeId, TelegraphStyleId } from './variations';
 
 const DEFAULT_CLASS_KITS = classKitsJson as ClassKitData[];
 
@@ -87,6 +109,10 @@ export interface Combatant {
   powerCooldowns?: Record<string, number>;
   riposteArmed?: boolean;
   markedTargetId?: string | null;
+  isBoss?: boolean;
+  bossArchetype?: BossArchetypeId;
+  bossPhase?: 1 | 2;
+  telegraphStyle?: TelegraphStyleId;
   hp: number;
   maxHp: number;
   stamina: number;
@@ -115,6 +141,7 @@ export interface Combatant {
   goldDrop?: number;
   bountyIncrease?: number;
   lootTable?: Array<{ itemId: string; qty: number }>;
+  activeBuffs?: ActiveArenaBuff[];
 }
 
 export interface DiceRollEntry {
@@ -197,6 +224,12 @@ export interface CombatState {
   activeZones?: CombatZone[];
   tauntActorId?: string | null;
   tauntTurnsLeft?: number;
+  isPvp?: boolean;
+  pvpOpponentControl?: 'ai' | 'local-2p';
+  bloodSplatters?: BloodSplatterMark[];
+  hitPopups?: CombatHitPopup[];
+  powerUps?: ArenaPowerUp[];
+  powerUpSpawnRound?: number;
   outcome: 'ongoing' | 'victory' | 'defeat';
   victorySummary?: {
     xpGained: number;
@@ -692,16 +725,84 @@ export function moveCombatant(
     }
   }
 
-  updatedCombatants[actorIdx] = {
+  let remainingPowerUps = [...(state.powerUps ?? [])];
+  let nextMovePopups = pruneCombatHitPopups(state.hitPopups, Date.now());
+  let updatedActor: Combatant = {
     ...updatedCombatants[actorIdx],
     position: { x: nx, y: ny, z: nz },
     movementLeft: Math.max(0, Number((active.movementLeft - step).toFixed(1))),
     inCover: isPositionInCover({ x: nx, z: nz }, state.coverPoints),
   };
 
+  // Auto-collect any Arena Power-Up passed over or landed on during tactical movement!
+  if (updatedActor.hp > 0 && remainingPowerUps.length > 0) {
+    const startX = active.position.x;
+    const startZ = active.position.z;
+    const segDx = nx - startX;
+    const segDz = nz - startZ;
+    const segLenSq = segDx * segDx + segDz * segDz;
+
+    const kept: ArenaPowerUp[] = [];
+    for (const p of remainingPowerUps) {
+      let t = 1;
+      if (segLenSq > 0.001) {
+        t = Math.max(0, Math.min(1, ((p.x - startX) * segDx + (p.z - startZ) * segDz) / segLenSq));
+      }
+      const closestX = startX + segDx * t;
+      const closestZ = startZ + segDz * t;
+      const distToPickup = Math.hypot(p.x - closestX, p.z - closestZ);
+
+      if (distToPickup <= p.radius + 0.6) {
+        const spec = ARENA_POWERUP_SPECS[p.kind];
+        if (spec.healPct && spec.healPct > 0) {
+          const healAmt = Math.max(12, Math.round(updatedActor.maxHp * spec.healPct));
+          updatedActor.hp = Math.min(updatedActor.maxHp, updatedActor.hp + healAmt);
+          updatedActor.statuses = updatedActor.statuses.filter(
+            (s) => s.id !== 'burning' && s.id !== 'bleeding' && s.id !== 'stunned',
+          );
+          nextMovePopups = appendCombatHitPopup(
+            nextMovePopups,
+            createCombatHitPopup({
+              pos: updatedActor.position,
+              amount: healAmt,
+              isHeal: true,
+              rng,
+            }),
+          );
+        }
+        if (spec.resourceGainPct && updatedActor.classResource) {
+          const gain = Math.max(1, Math.round(updatedActor.classResource.max * spec.resourceGainPct));
+          updatedActor.classResource = adjustResource(updatedActor.classResource, gain);
+        }
+        if (spec.bonusTurnMove) {
+          updatedActor.movementLeft = Number((updatedActor.movementLeft + spec.bonusTurnMove).toFixed(1));
+        }
+        const buff = createBuffFromPowerUp(p.kind);
+        if (buff) {
+          updatedActor.activeBuffs = upsertArenaBuff(updatedActor.activeBuffs, buff);
+        }
+        newFeed.push({
+          id: `roll-${rollSeq++}`,
+          timestamp: Date.now(),
+          actorName: updatedActor.name,
+          label: `POWER-UP · ${spec.shortLabel}`,
+          total: spec.healPct ? Math.round(updatedActor.maxHp * spec.healPct) : spec.durationTurns,
+          detail: `${updatedActor.name} claimed ${spec.name}! ${spec.description}`,
+        });
+      } else {
+        kept.push(p);
+      }
+    }
+    remainingPowerUps = kept;
+  }
+
+  updatedCombatants[actorIdx] = updatedActor;
+
   return {
     ...state,
     combatants: updatedCombatants,
+    powerUps: remainingPowerUps,
+    hitPopups: nextMovePopups,
     moveMode: false,
     diceFeed: newFeed.slice(-16),
   };
@@ -907,9 +1008,20 @@ export function executeCombatAction(params: {
       const livingAllies = combatants.filter((c) => c.team === actor.team && c.hp > 0);
       const lowestAlly = [...livingAllies].sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0] ?? actor;
       const recipient = target.team === actor.team && target.hp > 0 ? target : lowestAlly;
+      let healPopups = pruneCombatHitPopups(state.hitPopups, Date.now());
       if (power.healAmount) {
         recipient.hp = Math.min(recipient.maxHp, recipient.hp + power.healAmount);
         details.push(`${recipient.name} +${power.healAmount} HP`);
+        healPopups = appendCombatHitPopup(
+          healPopups,
+          createCombatHitPopup({
+            pos: recipient.position,
+            amount: power.healAmount,
+            power,
+            isHeal: true,
+            rng,
+          }),
+        );
       }
       if (power.id === 'pwr-triage-dart' || power.turnBased?.cleanseStatuses?.length) {
         const toCleanse = power.turnBased?.cleanseStatuses ?? ['burning', 'bleeding'];
@@ -925,6 +1037,32 @@ export function executeCombatAction(params: {
         });
         details.push(`Applied ${power.statusEffect.toUpperCase()}`);
       }
+
+      feed.push({
+        id: `roll-${rollSeq++}`,
+        timestamp: Date.now(),
+        actorName: actor.name,
+        label: power.name,
+        total: power.healAmount ?? 0,
+        detail: details.length > 0 ? details.join(' · ') : `${actor.name} used ${power.name}.`,
+      });
+
+      return evaluateOutcome(
+        {
+          ...state,
+          combatants,
+          coverPoints: nextCoverPoints,
+          activeZones: nextZones,
+          bloodSplatters: [],
+          hitPopups: healPopups,
+          detonatedThisRound: nextDetonated,
+          diceFeed: feed.slice(-16),
+          selectedPowerId: null,
+          pendingAction: null,
+          aoeHoverPoint: null,
+        },
+        encounter,
+      );
     }
 
     feed.push({
@@ -942,6 +1080,7 @@ export function executeCombatAction(params: {
         combatants,
         coverPoints: nextCoverPoints,
         activeZones: nextZones,
+        bloodSplatters: [],
         detonatedThisRound: nextDetonated,
         diceFeed: feed.slice(-16),
         selectedPowerId: null,
@@ -1070,6 +1209,9 @@ export function executeCombatAction(params: {
   let statusApplied: StatusEffectId | undefined;
   let detonatedStatus: StatusEffectId | null = null;
   let bracedReduced = false;
+  let knockbackMoved = 0;
+  let knockbackHeavy = false;
+  let nextHitPopups = pruneCombatHitPopups(state.hitPopups, Date.now());
 
   if (isHit) {
     const diceExpr = power ? power.damageDice : weapon?.damageDice ?? actor.attackDice;
@@ -1088,6 +1230,11 @@ export function executeCombatAction(params: {
         totalDamage += rollDiceExpression(bonusDieExpr, rng).total;
       }
     }
+
+    // Apply Arena Power-Up Surge & Aegis multipliers
+    const atkBuffMult = getBuffDamageMultiplier(actor.activeBuffs);
+    const tgtAegisRed = getBuffDamageReduction(target.activeBuffs);
+    totalDamage = Math.max(1, Math.round(totalDamage * atkBuffMult * (1 - tgtAegisRed)));
 
     if (isCrit) totalDamage = Math.round(totalDamage * 1.6);
 
@@ -1131,23 +1278,56 @@ export function executeCombatAction(params: {
       nextTauntTurnsLeft = 2;
     }
 
-    // Knockback displacement on Gale Palm / Hull-Breaker Slam
-    if (power && (power.id === 'pwr-gale-palm' || power.id === 'pwr-hull-breaker') && target.hp > 0) {
-      const pushDist = power.id === 'pwr-gale-palm' ? 2.6 : 1.8;
-      const dx = target.position.x - actor.position.x;
-      const dz = target.position.z - actor.position.z;
-      const d = Math.hypot(dx, dz) || 1;
-      const rawX = target.position.x + (dx / d) * pushDist;
-      const rawZ = target.position.z + (dz / d) * pushDist;
+    // Universal Knockback Physics (heavier moves & low-HP Smash scaling send targets flying!)
+    const hitPosSnapshot = { ...target.position };
+    const kb = computeKnockbackImpulse({
+      power,
+      weapon,
+      damage: totalDamage,
+      targetHpAfter: target.hp,
+      targetMaxHp: target.maxHp,
+      isCrit,
+      isTeamCombo: power?.kitSlot === 'burst',
+      attackerBuffs: actor.activeBuffs,
+      targetBuffs: target.activeBuffs,
+    });
+    const extraPush =
+      power?.id === 'pwr-gale-palm' ? 1.4 : power?.id === 'pwr-hull-breaker' ? 1.0 : 0;
+    const tbPushDistance = Number(Math.min(7.5, kb.distance * 0.72 + extraPush).toFixed(2));
+    knockbackHeavy = kb.heavy || tbPushDistance >= 2.6;
+
+    if (tbPushDistance >= 1.1 && target.hp > 0) {
+      const pushed = resolveTurnBasedKnockbackPosition({
+        attackerPos: actor.position,
+        targetPos: target.position,
+        arenaCenter: state.arenaCenter,
+        distance: tbPushDistance,
+      });
       const deckPos =
         state.arenaKind === 'ship-deck'
-          ? clampPointToShipDeck(rawX, rawZ, state.arenaCenter)
+          ? clampPointToShipDeck(pushed.x, pushed.z, state.arenaCenter)
           : null;
       target.position = deckPos
         ? { x: deckPos.x, y: deckPos.y, z: deckPos.z }
-        : { ...target.position, x: rawX, z: rawZ };
+        : { x: pushed.x, y: pushed.y, z: pushed.z };
       target.inCover = isPositionInCover(target.position, nextCoverPoints);
+      knockbackMoved = pushed.movedDistance;
     }
+
+    // Ephemeral damage-type-colored floating number + brief hit-impact burst
+    nextHitPopups = appendCombatHitPopup(
+      nextHitPopups,
+      createCombatHitPopup({
+        pos: hitPosSnapshot,
+        amount: totalDamage,
+        power,
+        weapon,
+        statusEffect: statusApplied,
+        isCrit,
+        isHeavy: knockbackHeavy,
+        rng,
+      }),
+    );
   }
 
   const tags: string[] = [];
@@ -1158,6 +1338,7 @@ export function executeCombatAction(params: {
   else if (isCrit) tags.push('CRIT!');
   if (detonatedStatus) tags.push(`DETONATED ${detonatedStatus.toUpperCase()} (+1 die)`);
   if (bracedReduced) tags.push('BRACED -30%');
+  if (knockbackMoved >= 1.2) tags.push(`KB ${knockbackMoved.toFixed(1)}m${knockbackHeavy ? '!' : ''}`);
   if (statusApplied && isHit) tags.push(`+${statusApplied.toUpperCase()}`);
 
   feed.push({
@@ -1177,11 +1358,11 @@ export function executeCombatAction(params: {
       : `d20(${d20})+${attackMod}=${totalRoll} vs AC ${targetAc} → MISSED${tags.length ? ` [${tags.join(', ')}]` : ''}`,
   });
 
-  // Auto-select next alive enemy if current target fell
+  // Auto-select next alive opposing combatant if current target fell
   let nextSelectedTarget = state.selectedTargetId;
   if (target.hp <= 0) {
-    const nextEnemy = combatants.find((c) => c.team === 'enemy' && c.hp > 0);
-    nextSelectedTarget = nextEnemy?.id ?? null;
+    const nextOpp = combatants.find((c) => c.team !== actor.team && c.hp > 0);
+    nextSelectedTarget = nextOpp?.id ?? null;
   }
 
   return evaluateOutcome(
@@ -1190,6 +1371,8 @@ export function executeCombatAction(params: {
       combatants,
       coverPoints: nextCoverPoints,
       activeZones: nextZones,
+      bloodSplatters: [],
+      hitPopups: nextHitPopups,
       detonatedThisRound: nextDetonated,
       tauntActorId: nextTauntActorId,
       tauntTurnsLeft: nextTauntTurnsLeft,
@@ -1391,7 +1574,7 @@ export function executeAoeCombatAction(params: {
 
   const enemiesInZone = combatants.filter(
     (c) =>
-      c.team === 'enemy' &&
+      c.team !== actor.team &&
       c.hp > 0 &&
       Math.hypot(c.position.x - clampedCenter.x, c.position.z - clampedCenter.z) <= radius + 0.35,
   );
@@ -1432,7 +1615,9 @@ export function executeAoeCombatAction(params: {
 
   let hitsCount = 0;
   let totalDealt = 0;
+  let nextHitPopups = pruneCombatHitPopups(state.hitPopups, Date.now());
   const perTargetNotes: string[] = [];
+  const atkBuffMult = getBuffDamageMultiplier(actor.activeBuffs);
 
   for (const target of enemiesInZone) {
     const markedBonus = hasStatus(target, 'marked') ? 2 : 0;
@@ -1460,9 +1645,61 @@ export function executeAoeCombatAction(params: {
       }
     }
 
+    const tgtAegisRed = getBuffDamageReduction(target.activeBuffs);
+    dmg = Math.max(1, Math.round(dmg * atkBuffMult * (1 - tgtAegisRed)));
+
+    const hitPosSnapshot = { ...target.position };
     target.hp = Math.max(0, target.hp - dmg);
     totalDealt += dmg;
     if (directHit) hitsCount += 1;
+
+    // AoE radial blast knockback outward from blast center (or actor if centered directly on target)
+    const kb = computeKnockbackImpulse({
+      power,
+      damage: dmg,
+      targetHpAfter: target.hp,
+      targetMaxHp: target.maxHp,
+      isCrit,
+      isTeamCombo: power.kitSlot === 'burst',
+      attackerBuffs: actor.activeBuffs,
+      targetBuffs: target.activeBuffs,
+    });
+    const radialOrigin =
+      Math.hypot(target.position.x - clampedCenter.x, target.position.z - clampedCenter.z) > 0.3
+        ? clampedCenter
+        : actor.position;
+    let kbTag = '';
+    const tbAoeDist = Number(Math.min(7.5, kb.distance * 0.78).toFixed(2));
+    if (tbAoeDist >= 1.2 && target.hp > 0) {
+      const pushed = resolveTurnBasedKnockbackPosition({
+        attackerPos: radialOrigin,
+        targetPos: target.position,
+        arenaCenter: state.arenaCenter,
+        distance: tbAoeDist,
+      });
+      const deckPos =
+        state.arenaKind === 'ship-deck'
+          ? clampPointToShipDeck(pushed.x, pushed.z, state.arenaCenter)
+          : null;
+      target.position = deckPos
+        ? { x: deckPos.x, y: deckPos.y, z: deckPos.z }
+        : { x: pushed.x, y: pushed.y, z: pushed.z };
+      target.inCover = isPositionInCover(target.position, nextCoverPoints);
+      if (pushed.movedDistance >= 1.2) kbTag = ` KB ${pushed.movedDistance.toFixed(1)}m`;
+    }
+
+    nextHitPopups = appendCombatHitPopup(
+      nextHitPopups,
+      createCombatHitPopup({
+        pos: hitPosSnapshot,
+        amount: dmg,
+        power,
+        statusEffect: directHit ? power.statusEffect : undefined,
+        isCrit,
+        isHeavy: kb.heavy,
+        rng,
+      }),
+    );
 
     if (directHit && power.statusEffect && target.hp > 0) {
       target.statuses = target.statuses.filter((s) => s.id !== power.statusEffect);
@@ -1472,7 +1709,7 @@ export function executeAoeCombatAction(params: {
       });
     }
     perTargetNotes.push(
-      `${target.name.split(' ')[0]} ${dmg}${isCrit ? ' CRIT' : directHit ? '' : ' (glanced)'}${detonatedTag}`,
+      `${target.name.split(' ')[0]} ${dmg}${isCrit ? ' CRIT' : directHit ? '' : ' (glanced)'}${detonatedTag}${kbTag}`,
     );
   }
 
@@ -1489,8 +1726,8 @@ export function executeAoeCombatAction(params: {
 
   let nextSelectedTarget = state.selectedTargetId;
   const currentSelected = combatants.find((c) => c.id === nextSelectedTarget);
-  if (!currentSelected || currentSelected.hp <= 0) {
-    nextSelectedTarget = combatants.find((c) => c.team === 'enemy' && c.hp > 0)?.id ?? null;
+  if (!currentSelected || currentSelected.hp <= 0 || currentSelected.team === actor.team) {
+    nextSelectedTarget = combatants.find((c) => c.team !== actor.team && c.hp > 0)?.id ?? null;
   }
 
   return evaluateOutcome(
@@ -1499,6 +1736,8 @@ export function executeAoeCombatAction(params: {
       combatants,
       coverPoints: nextCoverPoints,
       activeZones: nextZones,
+      bloodSplatters: [],
+      hitPopups: nextHitPopups,
       detonatedThisRound: nextDetonated,
       selectedTargetId: nextSelectedTarget,
       selectedPowerId: null,
@@ -1696,6 +1935,9 @@ export function advanceCombatTurn(state: CombatState, encounter: EncounterData):
   let nextTauntActorId = state.tauntActorId ?? null;
   let nextTauntTurnsLeft = state.tauntTurnsLeft ?? 0;
 
+  let nextPowerUps = [...(state.powerUps ?? [])];
+  let nextPowerUpSpawnRound = state.powerUpSpawnRound ?? 2;
+
   if (roundWrapped) {
     const expiredBarricades = nextZones.filter((z) => z.kind === 'barricade' && z.turnsLeft <= 1);
     nextZones = nextZones
@@ -1718,10 +1960,33 @@ export function advanceCombatTurn(state: CombatState, encounter: EncounterData):
       nextTauntTurnsLeft = Math.max(0, nextTauntTurnsLeft - 1);
       if (nextTauntTurnsLeft === 0) nextTauntActorId = null;
     }
+
+    // Spawn a fresh Super Smash Bros.-style Arena Power-Up every 2 rounds in PvP Battle Arena
+    if (state.isPvp && nextRound >= nextPowerUpSpawnRound) {
+      const spawned = spawnArenaPowerUp({
+        center: state.arenaCenter,
+        existing: nextPowerUps,
+        nowSec: nextRound,
+      });
+      if (spawned) {
+        nextPowerUps = [...nextPowerUps, spawned];
+        feed.push({
+          id: `roll-${rollSeq++}`,
+          timestamp: Date.now(),
+          actorName: 'Arena Drop',
+          label: `${spawned.shortLabel} Spawned!`,
+          total: nextRound,
+          detail: `${spawned.name} dropped onto the arena — race to claim it!`,
+        });
+      }
+      nextPowerUpSpawnRound = nextRound + 2;
+    }
   }
 
   const nextActor = combatants[nextIdx];
-  nextActor.movementLeft = nextActor.maxMovement;
+  nextActor.activeBuffs = tickActiveArenaBuffsTurn(nextActor.activeBuffs);
+  const hasGaleBuff = (nextActor.activeBuffs ?? []).some((b) => b.kind === 'gale-boots');
+  nextActor.movementLeft = nextActor.maxMovement + (hasGaleBuff ? 3 : 0);
   nextActor.actionAvailable = true;
   nextActor.bonusAvailable = true;
   nextActor.reactionAvailable = true;
@@ -1816,6 +2081,8 @@ export function advanceCombatTurn(state: CombatState, encounter: EncounterData):
       combatants,
       coverPoints: nextCoverPoints,
       activeZones: nextZones,
+      powerUps: nextPowerUps,
+      powerUpSpawnRound: nextPowerUpSpawnRound,
       detonatedThisRound: nextDetonated,
       tauntActorId: nextTauntActorId,
       tauntTurnsLeft: nextTauntTurnsLeft,
@@ -1835,7 +2102,8 @@ export function advanceCombatTurn(state: CombatState, encounter: EncounterData):
 }
 
 /**
- * Distinct Enemy AI decision policy based on archetype:
+ * Distinct Enemy AI decision policy based on archetype + Strategic Arena Power-Up Hunting:
+ *  - Evaluates high-value Smash power-ups (low HP -> Sea-Meat Heal, healthy -> Smash Core / Haki Surge / Iron Aegis)
  *  - ranged: holds distance/cover, kites back if target too close, shoots from afar
  *  - commander: bolsters self/allies with Guarded before striking
  *  - rusher / bruiser / flanker: closes distance toward nearest or lowest-HP party member
@@ -1899,17 +2167,48 @@ export function runEnemyTurnAI(params: {
     };
   }
 
-  const dist = Math.hypot(chosenTarget.position.x - actor.position.x, chosenTarget.position.z - actor.position.z);
+  // Strategic Smash-style Power-Up Contest: divert to grab high-value Heal / Surge / Smash Core!
+  let chasedPowerUp = false;
+  const aiActorNow = getActiveCombatant(s);
+  if (aiActorNow && aiActorNow.hp > 0 && aiActorNow.movementLeft > 0.5 && (s.powerUps?.length ?? 0) > 0) {
+    const decision = evaluateAiPowerUpTarget({
+      fighterPos: aiActorNow.position,
+      hp: aiActorNow.hp,
+      maxHp: aiActorNow.maxHp,
+      archetype: aiActorNow.archetype,
+      role: aiActorNow.role,
+      enemyPos: chosenTarget.position,
+      powerUps: s.powerUps,
+      activeBuffs: aiActorNow.activeBuffs,
+      maxChaseDistance: aiActorNow.movementLeft + 3.5,
+    });
+    if (decision) {
+      chasedPowerUp = true;
+      s = moveCombatant(s, decision.pickup.x, decision.pickup.z, getGroundHeight, rng);
+    }
+  }
 
-  // Ranged AI kites away if a melee pirate is too close
-  if (actor.archetype === 'ranged' && dist < 4.0 && actor.movementLeft > 1) {
-    const awayX = actor.position.x + (actor.position.x - chosenTarget.position.x);
-    const awayZ = actor.position.z + (actor.position.z - chosenTarget.position.z);
+  const afterPickupActor = getActiveCombatant(s);
+  const dist = Math.hypot(
+    chosenTarget.position.x - afterPickupActor.position.x,
+    chosenTarget.position.z - afterPickupActor.position.z,
+  );
+
+  // Ranged AI kites away if a melee pirate is too close (or closes in if it didn't spend all move on power-up)
+  if (!chasedPowerUp && afterPickupActor.archetype === 'ranged' && dist < 4.0 && afterPickupActor.movementLeft > 1) {
+    const awayX = afterPickupActor.position.x + (afterPickupActor.position.x - chosenTarget.position.x);
+    const awayZ = afterPickupActor.position.z + (afterPickupActor.position.z - chosenTarget.position.z);
     s = moveCombatant(s, awayX, awayZ, getGroundHeight, rng);
-  } else if (dist > actor.attackRange && actor.movementLeft > 0.5) {
+  } else if (dist > afterPickupActor.attackRange && afterPickupActor.movementLeft > 0.5) {
     // Move toward target
-    const moveTargetX = chosenTarget.position.x - ((chosenTarget.position.x - actor.position.x) / Math.max(0.1, dist)) * (actor.attackRange * 0.8);
-    const moveTargetZ = chosenTarget.position.z - ((chosenTarget.position.z - actor.position.z) / Math.max(0.1, dist)) * (actor.attackRange * 0.8);
+    const moveTargetX =
+      chosenTarget.position.x -
+      ((chosenTarget.position.x - afterPickupActor.position.x) / Math.max(0.1, dist)) *
+        (afterPickupActor.attackRange * 0.8);
+    const moveTargetZ =
+      chosenTarget.position.z -
+      ((chosenTarget.position.z - afterPickupActor.position.z) / Math.max(0.1, dist)) *
+        (afterPickupActor.attackRange * 0.8);
     s = moveCombatant(s, moveTargetX, moveTargetZ, getGroundHeight, rng);
   }
 

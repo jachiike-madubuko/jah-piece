@@ -46,6 +46,8 @@ export interface InputSnapshot {
 class InputController {
   private held = new Set<string>();
   private justPressed = new Set<string>();
+  /** Keys physically held at transition flush time; ignored until released via keyup. */
+  private suppressedUntilKeyUp = new Set<string>();
   private virtualMoveX = 0;
   private virtualMoveZ = 0;
   private pointerDragging = false;
@@ -97,8 +99,25 @@ class InputController {
     this.virtualMoveX = 0;
     this.virtualMoveZ = 0;
     this.pointerDragging = false;
+    this.pointerMovedDist = 0;
     this.rightMouseHeld = false;
     this.canvasPrimaryClickPending = false;
+    this.orbitDeltaX = 0;
+    this.orbitDeltaY = 0;
+    this.zoomDelta = 0;
+  }
+
+  /**
+   * Flushes all held keys, buffered justPressed edges (including mobile triggerAction
+   * edges), virtual stick axes, pointer drag/clicks, and camera deltas on a mode switch.
+   * Any key currently held down is suppressed until keyup so OS key-repeat or a physically
+   * held key cannot immediately fire in the destination mode.
+   */
+  public flushForTransition() {
+    for (const code of this.held) {
+      this.suppressedUntilKeyUp.add(code);
+    }
+    this.clearHeld();
   }
 
   public setVirtualMove(x: number, z: number) {
@@ -129,6 +148,23 @@ class InputController {
     this.justPressed.add(code);
   }
 
+  /** Processes a keydown code (shared by DOM events and deterministic tests). */
+  public handleKeyDownCode(code: string) {
+    if (this.suppressedUntilKeyUp.has(code)) {
+      return;
+    }
+    if (!this.held.has(code)) {
+      this.justPressed.add(code);
+    }
+    this.held.add(code);
+  }
+
+  /** Processes a keyup code (clears held state and releases transition suppression). */
+  public handleKeyUpCode(code: string) {
+    this.held.delete(code);
+    this.suppressedUntilKeyUp.delete(code);
+  }
+
   private isTypingInField(target: EventTarget | null): boolean {
     if (!(target instanceof HTMLElement)) return false;
     const tag = target.tagName;
@@ -137,22 +173,23 @@ class InputController {
 
   private onKeyDown = (e: KeyboardEvent) => {
     if (this.isTypingInField(e.target)) return;
-    if (!this.held.has(e.code)) {
-      this.justPressed.add(e.code);
-    }
-    this.held.add(e.code);
+    this.handleKeyDownCode(e.code);
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
-    this.held.delete(e.code);
+    this.handleKeyUpCode(e.code);
   };
 
   private onBlur = () => {
+    this.suppressedUntilKeyUp.clear();
     this.clearHeld();
   };
 
   private onVisibility = () => {
-    if (document.hidden) this.clearHeld();
+    if (document.hidden) {
+      this.suppressedUntilKeyUp.clear();
+      this.clearHeld();
+    }
   };
 
   private onContextMenu = (e: MouseEvent) => {

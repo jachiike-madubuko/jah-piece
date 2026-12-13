@@ -4,11 +4,13 @@ import { useGameStore } from '../game/store';
 export function TitleOverlay() {
   const phase = useGameStore((s) => s.phase);
   const hasSave = useGameStore((s) => s.hasSave);
+  const pvpLobbyOpen = useGameStore((s) => s.pvpLobbyOpen);
   const startGame = useGameStore((s) => s.startGame);
   const loadGame = useGameStore((s) => s.loadGame);
+  const openPvpLobby = useGameStore((s) => s.openPvpLobby);
 
   useEffect(() => {
-    if (phase !== 'title') return;
+    if (phase !== 'title' || pvpLobbyOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Enter' || e.code === 'Space') {
         e.preventDefault();
@@ -17,7 +19,7 @@ export function TitleOverlay() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase, startGame]);
+  }, [phase, pvpLobbyOpen, startGame]);
 
   if (phase !== 'title') return null;
 
@@ -39,7 +41,7 @@ export function TitleOverlay() {
           viewBox="0 0 560 180"
           className="w-full max-w-[540px] h-auto mb-5 drop-shadow-[0_6px_18px_rgba(0,0,0,0.65)]"
           role="img"
-          aria-label="Azure Horizon: Grand Sea Chronicles"
+          aria-label="JAH PIECE : GPT"
         >
           {/* Brass Compass Rose Emblem */}
           <g transform="translate(46, 56)">
@@ -111,16 +113,25 @@ export function TitleOverlay() {
             type="button"
             data-start="true"
             onClick={() => startGame()}
-            className="px-7 py-3.5 rounded-md font-display font-bold text-base tracking-wider uppercase bg-[#c84236] hover:bg-[#dc4e41] active:translate-y-px text-[#fdf6e6] border-2 border-[#e7be5d] shadow-[0_8px_24px_rgba(0,0,0,0.5)] transition-colors cursor-pointer"
+            className="px-7 py-3.5 rounded-md font-display font-bold text-base tracking-wider uppercase bg-[#c84236] hover:bg-[#dc4e41] active:translate-y-px text-[#fdf6e6] border-2 border-[#e7be5d] shadow-[0_8px_24px_rgba(0,0,0,0.5)] transition-colors cursor-pointer whitespace-nowrap"
           >
             Set Sail
+          </button>
+
+          <button
+            type="button"
+            data-testid="title-pvp-arena-btn"
+            onClick={() => openPvpLobby()}
+            className="px-5 py-3.5 rounded-md font-display font-bold text-sm tracking-wider uppercase bg-[#153147] hover:bg-[#1e4665] active:translate-y-px text-[#f4e5c4] border-2 border-[#4fd1c5] shadow-[0_6px_18px_rgba(0,0,0,0.45)] transition-colors cursor-pointer whitespace-nowrap"
+          >
+            Battle Arena
           </button>
 
           {hasSave && (
             <button
               type="button"
               onClick={() => loadGame()}
-              className="px-5 py-3.5 rounded-md font-display font-semibold text-sm tracking-wider uppercase bg-[#15293e] hover:bg-[#1e3956] text-[#f4e5c4] border border-[#d4a24c] shadow-[0_6px_18px_rgba(0,0,0,0.45)] transition-colors cursor-pointer"
+              className="px-5 py-3.5 rounded-md font-display font-semibold text-sm tracking-wider uppercase bg-[#15293e] hover:bg-[#1e3956] text-[#f4e5c4] border border-[#d4a24c] shadow-[0_6px_18px_rgba(0,0,0,0.45)] transition-colors cursor-pointer whitespace-nowrap"
             >
               Continue Voyage
             </button>

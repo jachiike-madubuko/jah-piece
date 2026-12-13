@@ -27,11 +27,14 @@ export interface CompanionSimState {
   attackCooldown: number;
   hitFlashTimer: number;
   lungeTimer: number;
+  kbVx?: number;
+  kbVz?: number;
 }
 
 export interface SimWorldState {
   playerPos: { x: number; y: number; z: number };
   playerVel: { x: number; y: number; z: number };
+  playerKnockbackVel: { x: number; z: number };
   playerYaw: number;
   playerMode: MovementMode;
   playerGrounded: boolean;
@@ -94,6 +97,7 @@ export function createInitialSimState(): SimWorldState {
     // Spawn on enlarged Windward Cay landing zone facing inland toward Blossom Valley, Plateau & Amber Crest Mountain
     playerPos: { x: 0, y: 1.5, z: 76 },
     playerVel: { x: 0, y: 0, z: 0 },
+    playerKnockbackVel: { x: 0, z: 0 },
     playerYaw: Math.PI, // facing -Z (north toward Windward Beacon Lighthouse & mountains)
     playerMode: 'walk',
     playerGrounded: true,
@@ -151,3 +155,18 @@ export function createInitialSimState(): SimWorldState {
 }
 
 export const simWorld: SimWorldState = createInitialSimState();
+
+/**
+ * Resets transient combat/aim/camera-shake simulation fields during mode transitions
+ * without wiping voyage positions (playerPos, shipPos, cameraYaw, companions).
+ */
+export function resetTransientCombatSim(sim: SimWorldState = simWorld): void {
+  sim.dodgeDashTimer = 0;
+  sim.freeAimWorldPos = null;
+  sim.hoveredPreviewSlot = null;
+  sim.cameraShake = 0;
+  sim.playerKnockbackVel = { x: 0, z: 0 };
+  sim.jumpBufferTimer = 0;
+  sim.isPlayerMoving = false;
+}
+

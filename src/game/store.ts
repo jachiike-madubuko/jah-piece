@@ -39,8 +39,29 @@ import {
   getWorldTerrainHeight,
   isTinyIntermediateIslet,
 } from './worldMath';
-import { CompanionBehavior, MovementMode, createInitialSimState, simWorld } from './simState';
+import {
+  CompanionBehavior,
+  MovementMode,
+  createInitialSimState,
+  resetTransientCombatSim,
+  simWorld,
+} from './simState';
+import { inputController } from './input';
+import {
+  GameMode,
+  ModeExitCleanup,
+  ModeSnapshot,
+  PreservedPayloadSnapshot,
+  TransitionReason,
+  assertModeInvariants,
+  checkTransitionAllowed,
+  deriveLogicalMode,
+  deriveUnderlyingMode,
+  planExitCleanup,
+  snapshotPreservedPayload,
+} from './modeTransition';
 import { soundFx } from './audio';
+import { loadDamageVisualsPreference, saveDamageVisualsPreference } from './combatHitFeedback';
 import {
   OpenWorldFightState,
   cancelOpenWorldCharge,
@@ -52,6 +73,7 @@ import {
   resolveOpenWorldAllyAction,
   resolveOpenWorldEnemyAttack,
   resolveOpenWorldPlayerAction,
+  resolveOpenWorldPowerUpPickup,
   resolveOpenWorldTeamCombo,
   tickOpenWorldTimers,
   triggerOpenWorldDodge,
@@ -155,6 +177,7 @@ import {
   applyWantedHeatForAction,
   buildPostBoardingSettlement,
   computeCrewNavalAssists,
+  createInitialHydrodynamicsBody,
   createInitialOpenSeaNavalState,
   createOpenSeaEnemyVessel,
   cycleNavalFiringOption,
@@ -165,6 +188,36 @@ import {
   stepSailGear,
   validateGrappleBoarding,
 } from './openSeaNavalEngine';
+import {
+  DEFAULT_PVP_CONFIG,
+  PVP_FORMAT_SIZE,
+  PvpMatchConfig,
+  PvpMatchResult,
+  buildPvpOpenWorldFight,
+  buildPvpTeamRoster,
+  buildPvpTurnBasedCombat,
+  buildSyntheticEnemyTemplatesFromCrew,
+  getPvpArenaStage,
+  getPvpStageCenter,
+  randomizePvpMatchup,
+  resizeTeamSelection,
+} from './pvpArena';
+
+export interface PvpCampaignSnapshot {
+  phase: AppPhase;
+  crew: CrewMemberData[];
+  activeCrewId: string;
+  playerPos: { x: number; y: number; z: number };
+  playerYaw: number;
+  cameraYaw: number;
+  currentIslandId: string;
+  combatMode: CombatMode;
+  combatFeelPreset: CombatFeelPresetId;
+  isSailing: boolean;
+  lockedTargetId: string | null;
+  lockedTargetLabel: string | null;
+  lockOnEnabled: boolean;
+}
 
 export interface CrewDialogueEntry {
   id: string;
@@ -342,6 +395,7 @@ export interface GameStoreState {
 
   // Combat Settings, Active Open-World Fighter & Fight States
   combatMode: CombatMode;
+  showDamageVisuals: boolean;
   activeCrewId: string;
   companionStatuses: Record<string, CompanionBehavior>;
   combat: CombatState | null;
@@ -349,6 +403,7 @@ export interface GameStoreState {
   openSeaNaval: OpenSeaNavalState;
   openWorldFight: OpenWorldFightState | null;
   escapeState: EscapeState | null;
+  pausedFromPhase: AppPhase | null;
   lastOutcome: 'victory' | 'defeat' | null;
 
   // Version 2 Story & Oda Campaign Runtime Save State
@@ -366,13 +421,29 @@ export interface GameStoreState {
   cloudBackendKind: 'neon-postgres' | 'local-server' | 'browser';
   cloudSyncBusy: boolean;
 
+  // Standalone PvP Battle Arena (outside campaign progression)
+  pvpLobbyOpen: boolean;
+  pvpActive: boolean;
+  pvpConfig: PvpMatchConfig;
+  pvpReturnPhase: 'title' | 'playing';
+  pvpMatchResult: PvpMatchResult | null;
+  pvpCampaignSnapshot: PvpCampaignSnapshot | null;
+
   // Notifications & Centralized Activity Logbook
   toasts: ToastMessage[];
   activityLog: ActivityLogEntry[];
 
   // Lifecycle Actions
   startGame: (silent?: boolean) => void;
+  pauseGame: () => void;
+  resumeGame: () => void;
+  quitToTitle: () => void;
   setPhase: (phase: AppPhase) => void;
+  applyLoadedVoyageSnapshot: (
+    parsed: PersistedSaveData,
+    source?: 'load_local' | 'load_cloud',
+    extraPatch?: Partial<GameStoreState>,
+  ) => boolean;
   setActivePanel: (panel: ActivePanel) => void;
   toggleDockCollapsed: () => void;
   toggleMuted: () => void;
@@ -407,6 +478,7 @@ export interface GameStoreState {
   cycleLockOnTarget: (dir?: 1 | -1) => void;
   setCombatMode: (mode: CombatMode) => void;
   toggleCombatMode: () => void;
+  setShowDamageVisuals: (enabled: boolean) => void;
   setActiveCrewMember: (crewId: string) => void;
   triggerNearbyInteraction: () => void;
   fastTravelToIsland: (islandId: string) => void;
@@ -462,6 +534,11 @@ export interface GameStoreState {
     updatedEnemies: OpenWorldFightState['enemies'],
     triggeredAttacks: Array<{ enemyId: string; targetCrewId: string }>,
     triggeredAllyIds?: string[],
+    collectedPowerUps?: Array<{
+      pickupId: string;
+      collectorTeam: 'teamA' | 'teamB';
+      collectorId: string;
+    }>,
   ) => void;
   openWorldFlee: () => void;
   combatSelectTarget: (combatantId: string) => void;
@@ -581,6 +658,16 @@ export interface GameStoreState {
   ) => Promise<boolean>;
   resetCampaignTableOverrides: () => Promise<boolean>;
 
+  // Standalone PvP Battle Arena Actions
+  openPvpLobby: () => void;
+  closePvpLobby: () => void;
+  updatePvpConfig: (patch: Partial<PvpMatchConfig>) => void;
+  randomizePvpTeams: () => void;
+  swapPvpTeams: () => void;
+  startPvpMatch: (overrideConfig?: PvpMatchConfig) => void;
+  rematchPvp: () => void;
+  exitPvpArena: (reopenLobby?: boolean) => void;
+
   // Save / Load / JSON Database Import-Export
   saveGame: () => boolean;
   loadGame: () => boolean;
@@ -683,113 +770,495 @@ function placeCompanionsNearPlayer(db: GameDatabase, activeCrewId: string) {
   simWorld.companions = nextCompanions;
 }
 
+function buildPvpMatchSummary(params: {
+  config: PvpMatchConfig;
+  winner: 'teamA' | 'teamB';
+  combatMode: CombatMode;
+  roundsOrSeconds: number;
+  teamASurvivors: number;
+  teamBSurvivors: number;
+  baseCrew: CrewMemberData[];
+}): PvpMatchResult {
+  const stage = getPvpArenaStage(params.config.stageId);
+  const labelFor = (id: string) => params.baseCrew.find((c) => c.id === id)?.name ?? id;
+  return {
+    winner: params.winner,
+    format: params.config.format,
+    combatMode: params.combatMode,
+    opponentControl: params.config.opponentControl,
+    feelPreset: params.config.feelPreset,
+    stageName: stage.name,
+    roundsOrSeconds: params.roundsOrSeconds,
+    teamASurvivors: params.teamASurvivors,
+    teamBSurvivors: params.teamBSurvivors,
+    teamSize: PVP_FORMAT_SIZE[params.config.format],
+    teamALabels: params.config.teamACrewIds.map(labelFor),
+    teamBLabels: params.config.teamBCrewIds.map(labelFor),
+  };
+}
+
 let toastSeq = 1;
+let transitionInProgress = false;
 const INITIAL_SEED_DB = createSeedDatabase();
 const INITIAL_STORY_STATE = createInitialStorySaveState(INITIAL_SEED_DB);
 const INITIAL_CREW_AUTONOMY = createInitialCrewAutonomyMap(INITIAL_SEED_DB, INITIAL_STORY_STATE);
 
-export const useGameStore = create<GameStoreState>((set, get) => ({
-  phase: 'title',
-  activePanel: null,
-  dockCollapsed: false,
-  muted: false,
-  hasSave: hasSavedStorage(),
+function syncDocumentPhaseState(phase: AppPhase): void {
+  if (typeof document !== 'undefined') {
+    document.body.dataset.state =
+      phase === 'combat' || phase === 'naval' || phase === 'escape' ? 'playing' : phase;
+  }
+}
 
-  db: INITIAL_SEED_DB,
+function buildModeSnapshotFromStore(state: GameStoreState): ModeSnapshot {
+  return {
+    phase: state.phase,
+    isSailing: state.isSailing,
+    playerMode: simWorld.playerMode,
+    openWorldFight: state.openWorldFight,
+    combat: state.combat,
+    navalBattle: state.navalBattle,
+    escapeState: state.escapeState,
+    openSeaInCombat: state.openSeaNaval.inCombat,
+  };
+}
 
-  gold: 180,
-  bounty: 1500000,
-  inventory: createDefaultInventory(),
-  unlockedIslands: ['windward-cay', 'coralhaven-atoll'],
-  discoveredLandmarks: ['lm-windward-beacon'],
-  openedChests: [],
-  gatheredNodes: [],
-  clearedEncounters: [],
-  placedBuilds: [],
-  selectedBuildBlueprintId: 'ramp',
+function buildCleanupPatchFromPlan(
+  state: GameStoreState,
+  cleanup: ModeExitCleanup,
+): Partial<GameStoreState> {
+  const patch: Partial<GameStoreState> = {};
+  if (cleanup.clearOpenWorldFight) patch.openWorldFight = null;
+  if (cleanup.clearCombat) patch.combat = null;
+  if (cleanup.clearNavalBattle) patch.navalBattle = null;
+  if (cleanup.clearEscapeState) patch.escapeState = null;
+  if (cleanup.clearOpenSeaCombat && state.openSeaNaval.inCombat) {
+    patch.openSeaNaval = { ...state.openSeaNaval, inCombat: false };
+  }
+  if (cleanup.clearLockOn) {
+    patch.lockOnEnabled = false;
+    patch.lockedTargetId = null;
+    patch.lockedTargetLabel = null;
+  }
+  if (cleanup.closePanels) patch.activePanel = null;
+  if (cleanup.closeStoryModal) patch.activeStoryBeatModalId = null;
+  return patch;
+}
 
-  ship: createDefaultShip(),
-  isSailing: false,
-  hudMode: 'walk',
-  hudSpeedKnots: 0,
-  hudSailGear: 'stopped',
-  hudWaveRegime: 'beam',
-  hudIsPivoting: false,
-  hudStamina: 100,
-  hudMaxStamina: 100,
-  currentIslandId: 'windward-cay',
-  currentZoneName: INITIAL_SEED_DB.islands[0]?.zones?.[0]?.name ?? 'Blossom Harbor Quay',
-  currentSeason: INITIAL_SEED_DB.islands[0]?.seasonProfile?.primarySeason ?? 'spring',
-  nearbyPrompt: null,
-  lockOnEnabled: false,
-  lockedTargetId: null,
-  lockedTargetLabel: null,
+export const useGameStore = create<GameStoreState>((set, get) => {
+  /**
+   * Centralized Mode-Transition Coordinator (Cycle 2, C1-1).
+   * Enforces re-entrancy locking, guard matrix legality, payload snapshotting,
+   * exit cleanup (input flush, sim transient reset, exclusive blob teardown),
+   * and post-transition invariant checks.
+   */
+  const transitionToMode = (
+    to: GameMode,
+    reason: TransitionReason,
+    apply: (ctx: {
+      from: GameMode;
+      cleanup: ModeExitCleanup;
+      cleanupPatch: Partial<GameStoreState>;
+      payload: PreservedPayloadSnapshot;
+    }) => void,
+    opts?: { silentOnBlock?: boolean },
+  ): boolean => {
+    if (transitionInProgress) {
+      return false;
+    }
 
-  crewAutonomy: INITIAL_CREW_AUTONOMY,
-  islandStealthCover: 88,
-  stealthAlertLevel: 'hidden',
-  crewAgentBusyId: null,
-  crewRosterAiBusy: false,
-  crewAgentError: null,
-  activeTalkCrewId: null,
-  crewDialogueHistory: {},
-  crewAiFeed: [],
-  unreadCrewAiCount: 0,
+    const preState = get();
+    const from = deriveLogicalMode(buildModeSnapshotFromStore(preState));
+    const guard = checkTransitionAllowed(from, to, reason);
+    if (!guard.ok) {
+      if (!opts?.silentOnBlock && guard.message) {
+        preState.pushToast(guard.message, 'navy');
+      }
+      return false;
+    }
 
-  timeOfDay: 10.5,
-  weather: 'clear',
-  timePaused: false,
+    transitionInProgress = true;
+    try {
+      const payload = snapshotPreservedPayload({
+        playerPos: simWorld.playerPos,
+        playerVel: simWorld.playerVel,
+        playerYaw: simWorld.playerYaw,
+        playerMode: simWorld.playerMode,
+        shipPos: simWorld.shipPos,
+        shipYaw: simWorld.shipYaw,
+        shipHull: preState.ship.hull,
+        shipMaxHull: preState.ship.maxHull,
+        isSailing: preState.isSailing,
+        crew: preState.db.crew,
+        activeCrewId: preState.activeCrewId,
+        currentIslandId: preState.currentIslandId,
+        clearedEncounters: preState.clearedEncounters,
+        completedStoryBeats: Object.entries(preState.story.beatStates ?? {})
+          .filter(([, b]) => b.status === 'completed')
+          .map(([id]) => id),
+        bounty: preState.bounty,
+        openSeaWantedTier: preState.openSeaNaval.wanted.tier,
+        combatMode: preState.combatMode,
+        cameraYaw: simWorld.cameraYaw,
+        cameraPitch: simWorld.cameraPitch,
+        cameraZoom: simWorld.cameraZoom,
+      });
 
-  combatMode: 'open-world',
-  activeCrewId: 'capt-rowan',
-  companionStatuses: {},
-  combat: null,
-  navalBattle: null,
-  openSeaNaval: createInitialOpenSeaNavalState(),
-  openWorldFight: null,
-  escapeState: null,
-  lastOutcome: null,
-  story: INITIAL_STORY_STATE,
-  activeStoryBeatModalId: null,
+      const cleanup = planExitCleanup(from, to, reason);
+      if (cleanup.flushInput) {
+        inputController.flushForTransition();
+      }
+      if (cleanup.resetSimTransients) {
+        resetTransientCombatSim(simWorld);
+      }
 
-  combatFeelPreset: 'balanced',
-  audioSoundscape: 'brass',
-  bossArchetype: 'vane_titan',
-  telegraphStyle: 'ring',
-  saga2Biome: 'volcanic_spire',
-  variationsBarOpen: false,
-  cloudSaveSlots: [1, 2, 3].map((slot) => ({
-    slot,
-    label: `Log Pose Slot ${slot}`,
-    islandName: 'Empty Slot',
-    activeArcTitle: 'Not Started',
-    bounty: 0,
-    gold: 0,
-    updatedAt: null,
-    hasData: false,
-  })),
-  cloudBackendKind: 'local-server',
-  cloudSyncBusy: false,
-  toasts: [],
-  activityLog: [],
+      const cleanupPatch = buildCleanupPatchFromPlan(preState, cleanup);
+      apply({ from, cleanup, cleanupPatch, payload });
 
-  startGame: (silent = false) => {
-    if (typeof document !== 'undefined') {
-      document.body.dataset.state = 'playing';
-      if (document.activeElement instanceof HTMLElement) {
+      const postState = get();
+      syncDocumentPhaseState(postState.phase);
+
+      const inv = assertModeInvariants(buildModeSnapshotFromStore(postState));
+      if (!inv.ok) {
+        console.warn(
+          `[modeTransition] Invariant violation on ${from} -> ${to} (${reason}):`,
+          inv.violations,
+        );
+      }
+      return true;
+    } finally {
+      transitionInProgress = false;
+    }
+  };
+
+  /**
+   * Shared load teardown & hydration helper used by both loadGame and loadFromCloudSlot (F2).
+   * Always lands in clean 'playing' exploration or sailing with Option A sea-state reset.
+   */
+  const applyLoadedVoyage = (
+    parsed: PersistedSaveData,
+    source: 'load_local' | 'load_cloud',
+    extraPatch?: Partial<GameStoreState>,
+  ): boolean => {
+    if (!parsed || !parsed.db || !Array.isArray(parsed.db.islands)) return false;
+
+    const seed = createSeedDatabase();
+    const hydratedCrew = (parsed.db.crew ?? seed.crew).map((c) => ({
+      ...c,
+      fightingStyle: resolveFightingStyle(c),
+    }));
+    const hydratedDb: GameDatabase = {
+      ...seed,
+      ...parsed.db,
+      crew: hydratedCrew,
+      classKits:
+        Array.isArray(parsed.db.classKits) && parsed.db.classKits.length > 0
+          ? parsed.db.classKits
+          : seed.classKits,
+      story: parsed.db.story ?? seed.story,
+    };
+    const restoredStory = parsed.story ?? createInitialStorySaveState(hydratedDb);
+    const restoredIsSailing = Boolean(parsed.isSailing);
+    const targetMode: GameMode = restoredIsSailing ? 'sailing' : 'exploration';
+
+    return transitionToMode(targetMode, source, ({ cleanupPatch }) => {
+      simWorld.playerPos = { ...parsed.playerPos };
+      simWorld.playerVel = { x: 0, y: 0, z: 0 };
+      simWorld.shipPos = { ...parsed.shipPos };
+      simWorld.shipYaw = parsed.shipYaw ?? 0;
+      simWorld.shipHydro = createInitialHydrodynamicsBody(
+        parsed.shipPos.x,
+        parsed.shipPos.z,
+        parsed.shipYaw ?? 0,
+      );
+      simWorld.playerMode = restoredIsSailing ? 'sail' : 'walk';
+      simWorld.sailOpen = restoredIsSailing;
+      const restoredActiveCrewId = parsed.activeCrewId ?? 'capt-rowan';
+      placeCompanionsNearPlayer(hydratedDb, restoredActiveCrewId);
+
+      set({
+        ...cleanupPatch,
+        db: hydratedDb,
+        story: restoredStory,
+        activeStoryBeatModalId: null,
+        gold: parsed.gold,
+        bounty: parsed.bounty,
+        inventory: parsed.inventory,
+        unlockedIslands: parsed.unlockedIslands,
+        discoveredLandmarks: parsed.discoveredLandmarks,
+        openedChests: parsed.openedChests,
+        gatheredNodes: parsed.gatheredNodes,
+        clearedEncounters: parsed.clearedEncounters,
+        placedBuilds: parsed.placedBuilds ?? [],
+        ship: parsed.ship,
+        timeOfDay: parsed.timeOfDay ?? 10.5,
+        weather: parsed.weather ?? 'clear',
+        isSailing: restoredIsSailing,
+        hudMode: restoredIsSailing ? 'sail' : 'walk',
+        hudSailGear: simWorld.shipHydro.sailGear,
+        combatMode: parsed.combatMode ?? 'open-world',
+        activeCrewId: restoredActiveCrewId,
+        companionStatuses: {},
+        combat: null,
+        navalBattle: null,
+        escapeState: null,
+        openWorldFight: null,
+        openSeaNaval: createInitialOpenSeaNavalState(),
+        lockOnEnabled: false,
+        lockedTargetId: null,
+        lockedTargetLabel: null,
+        pausedFromPhase: null,
+        pvpActive: false,
+        pvpLobbyOpen: false,
+        pvpMatchResult: null,
+        pvpCampaignSnapshot: null,
+        phase: 'playing',
+        activePanel: null,
+        ...(extraPatch ?? {}),
+      });
+    });
+  };
+
+  return {
+    phase: 'title',
+    activePanel: null,
+    dockCollapsed: false,
+    muted: false,
+    hasSave: hasSavedStorage(),
+
+    db: INITIAL_SEED_DB,
+
+    gold: 180,
+    bounty: 1500000,
+    inventory: createDefaultInventory(),
+    unlockedIslands: ['windward-cay', 'coralhaven-atoll'],
+    discoveredLandmarks: ['lm-windward-beacon'],
+    openedChests: [],
+    gatheredNodes: [],
+    clearedEncounters: [],
+    placedBuilds: [],
+    selectedBuildBlueprintId: 'ramp',
+
+    ship: createDefaultShip(),
+    isSailing: false,
+    hudMode: 'walk',
+    hudSpeedKnots: 0,
+    hudSailGear: 'stopped',
+    hudWaveRegime: 'beam',
+    hudIsPivoting: false,
+    hudStamina: 100,
+    hudMaxStamina: 100,
+    currentIslandId: 'windward-cay',
+    currentZoneName: INITIAL_SEED_DB.islands[0]?.zones?.[0]?.name ?? 'Blossom Harbor Quay',
+    currentSeason: INITIAL_SEED_DB.islands[0]?.seasonProfile?.primarySeason ?? 'spring',
+    nearbyPrompt: null,
+    lockOnEnabled: false,
+    lockedTargetId: null,
+    lockedTargetLabel: null,
+
+    crewAutonomy: INITIAL_CREW_AUTONOMY,
+    islandStealthCover: 88,
+    stealthAlertLevel: 'hidden',
+    crewAgentBusyId: null,
+    crewRosterAiBusy: false,
+    crewAgentError: null,
+    activeTalkCrewId: null,
+    crewDialogueHistory: {},
+    crewAiFeed: [],
+    unreadCrewAiCount: 0,
+
+    timeOfDay: 10.5,
+    weather: 'clear',
+    timePaused: false,
+
+    combatMode: 'open-world',
+    showDamageVisuals: loadDamageVisualsPreference(),
+    activeCrewId: 'capt-rowan',
+    companionStatuses: {},
+    combat: null,
+    navalBattle: null,
+    openSeaNaval: createInitialOpenSeaNavalState(),
+    openWorldFight: null,
+    escapeState: null,
+    pausedFromPhase: null,
+    lastOutcome: null,
+    story: INITIAL_STORY_STATE,
+    activeStoryBeatModalId: null,
+
+    combatFeelPreset: 'balanced',
+    audioSoundscape: 'brass',
+    bossArchetype: 'vane_titan',
+    telegraphStyle: 'ring',
+    saga2Biome: 'volcanic_spire',
+    variationsBarOpen: false,
+    cloudSaveSlots: [1, 2, 3].map((slot) => ({
+      slot,
+      label: `Log Pose Slot ${slot}`,
+      islandName: 'Empty Slot',
+      activeArcTitle: 'Not Started',
+      bounty: 0,
+      gold: 0,
+      updatedAt: null,
+      hasData: false,
+    })),
+    cloudBackendKind: 'local-server',
+    cloudSyncBusy: false,
+    pvpLobbyOpen: false,
+    pvpActive: false,
+    pvpConfig: DEFAULT_PVP_CONFIG,
+    pvpReturnPhase: 'title',
+    pvpMatchResult: null,
+    pvpCampaignSnapshot: null,
+    toasts: [],
+    activityLog: [],
+
+    startGame: (silent = false) => {
+      if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
-    }
-    set({ phase: 'playing', activePanel: null });
-    if (!silent) soundFx.playSailHorn();
-  },
+      const state = get();
+      const targetMode: GameMode = state.isSailing ? 'sailing' : 'exploration';
+      const ok = transitionToMode(targetMode, 'start_game', ({ cleanupPatch }) => {
+        set({
+          ...cleanupPatch,
+          phase: 'playing',
+          pausedFromPhase: null,
+          activePanel: null,
+          activeStoryBeatModalId: null,
+          openWorldFight: null,
+          combat: null,
+          navalBattle: null,
+          escapeState: null,
+        });
+      });
+      if (ok && !silent) soundFx.playSailHorn();
+    },
 
-  setPhase: (phase) => {
-    if (typeof document !== 'undefined') {
-      document.body.dataset.state = phase === 'combat' || phase === 'naval' || phase === 'escape' ? 'playing' : phase;
-    }
-    set({ phase });
-  },
+    pauseGame: () => {
+      const state = get();
+      if (state.phase === 'title' || state.phase === 'paused') return;
+      transitionToMode(
+        'paused',
+        'pause',
+        ({ cleanupPatch }) => {
+          set({
+            ...cleanupPatch,
+            phase: 'paused',
+            pausedFromPhase: state.phase,
+          });
+        },
+        { silentOnBlock: true },
+      );
+    },
+
+    resumeGame: () => {
+      const state = get();
+      if (state.phase !== 'paused') return;
+      const inferredPhase: AppPhase =
+        state.pausedFromPhase &&
+        state.pausedFromPhase !== 'paused' &&
+        state.pausedFromPhase !== 'title' &&
+        state.pausedFromPhase !== 'gameover'
+          ? state.pausedFromPhase
+          : state.combat
+            ? 'combat'
+            : state.navalBattle
+              ? 'naval'
+              : state.escapeState
+                ? 'escape'
+                : 'playing';
+      const targetMode = deriveUnderlyingMode({
+        ...buildModeSnapshotFromStore(state),
+        phase: inferredPhase,
+      });
+      if (targetMode === 'title') return;
+      transitionToMode(
+        targetMode,
+        'resume',
+        ({ cleanupPatch }) => {
+          set({
+            ...cleanupPatch,
+            phase: inferredPhase,
+            pausedFromPhase: null,
+          });
+        },
+        { silentOnBlock: true },
+      );
+    },
+
+    quitToTitle: () => {
+      transitionToMode(
+        'title',
+        'quit_to_title',
+        ({ cleanupPatch }) => {
+          set({
+            ...cleanupPatch,
+            phase: 'title',
+            pausedFromPhase: null,
+            openWorldFight: null,
+            combat: null,
+            navalBattle: null,
+            escapeState: null,
+            openSeaNaval: { ...get().openSeaNaval, inCombat: false },
+            lockOnEnabled: false,
+            lockedTargetId: null,
+            lockedTargetLabel: null,
+            activePanel: null,
+            activeStoryBeatModalId: null,
+            pvpActive: false,
+            pvpLobbyOpen: false,
+            pvpMatchResult: null,
+            pvpCampaignSnapshot: null,
+          });
+        },
+        { silentOnBlock: true },
+      );
+    },
+
+    setPhase: (phase) => {
+      const state = get();
+      if (phase === 'paused') {
+        state.pauseGame();
+        return;
+      }
+      if (phase === 'title') {
+        state.quitToTitle();
+        return;
+      }
+      if (phase === 'playing') {
+        if (state.phase === 'paused') {
+          state.resumeGame();
+          return;
+        }
+        if (state.phase === 'title') {
+          state.startGame(true);
+          return;
+        }
+        if (state.phase === 'playing') {
+          return;
+        }
+        const targetMode: GameMode = state.isSailing ? 'sailing' : 'exploration';
+        transitionToMode(
+          targetMode,
+          'set_phase',
+          ({ cleanupPatch }) => {
+            set({
+              ...cleanupPatch,
+              phase: 'playing',
+              pausedFromPhase: null,
+            });
+          },
+          { silentOnBlock: true },
+        );
+        return;
+      }
+      console.warn(
+        `[modeTransition] Ignored direct setPhase('${phase}'); use the dedicated mode transition action.`,
+      );
+    },
+
+    applyLoadedVoyageSnapshot: (parsed, source = 'load_cloud', extraPatch) =>
+      applyLoadedVoyage(parsed, source, extraPatch),
 
   setActivePanel: (panel) => {
     set((s) => {
@@ -1068,6 +1537,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     state.pushToast(`Locked Target: ${next.name}`, 'crimson');
   },
 
+  setShowDamageVisuals: (enabled) => {
+    saveDamageVisualsPreference(enabled);
+    set({ showDamageVisuals: enabled });
+  },
+
   setCombatMode: (mode) => {
     const state = get();
     if (state.combatMode === mode) return;
@@ -1111,16 +1585,24 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         weaponsDb: state.db.weapons,
         classKitsDb: state.db.classKits,
         coverPoints,
+        isPvp: state.pvpActive,
+        pvpOpponentControl: state.pvpActive ? state.pvpConfig.opponentControl : undefined,
       });
 
-      set({
-        combatMode: mode,
-        phase: 'combat',
-        activePanel: null,
-        combat: handoff.combat,
-        openWorldFight: null,
-        isSailing: false,
+      const ok = transitionToMode('turn_based_combat', 'combat_mode_handoff', ({ cleanupPatch }) => {
+        set({
+          ...cleanupPatch,
+          combatMode: mode,
+          phase: 'combat',
+          pausedFromPhase: null,
+          activePanel: null,
+          combat: handoff.combat,
+          openWorldFight: null,
+          isSailing: false,
+          ...(state.pvpActive ? { pvpConfig: { ...state.pvpConfig, combatMode: mode } } : {}),
+        });
       });
+      if (!ok) return;
       soundFx.playDiceRoll();
       state.pushToast(
         handoff.cancelledCharge
@@ -1133,67 +1615,84 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     // Bidirectional Handoff: Turn-Based -> Open-World preserving HP, positions, resources, statuses & cooldowns
     if (mode === 'open-world' && state.phase === 'combat' && state.combat) {
       if (state.combat.arenaKind === 'ship-deck') {
-        state.pushToast('Ship-deck boarding stays in Turn-Based Tactical mode.', 'navy');
+        // Routed through guard matrix to enforce Invariant 6 (boarding stays Turn-Based)
+        transitionToMode('open_world_combat', 'combat_mode_handoff', () => {});
         return;
       }
       const activeParty = state.db.crew.filter((c) => c.recruited).slice(0, 4);
+      const baseCrew = state.pvpCampaignSnapshot?.crew ?? state.db.crew;
+      const enemiesDbForHandoff = state.pvpActive
+        ? [
+            ...state.db.enemies,
+            ...buildSyntheticEnemyTemplatesFromCrew(baseCrew, state.db.weapons, state.db.classKits),
+          ]
+        : state.db.enemies;
       const handoff = convertTurnBasedToOpenWorldFight({
         combat: state.combat,
         party: activeParty,
         activeCrewId: state.activeCrewId,
-        enemiesDb: state.db.enemies,
+        enemiesDb: enemiesDbForHandoff,
         classKitsDb: state.db.classKits,
         feelPreset: state.combatFeelPreset,
       });
 
-      simWorld.playerPos = { ...handoff.playerPos };
-      simWorld.playerVel = { x: 0, y: 0, z: 0 };
-      simWorld.playerMode = 'walk';
-      for (const [cid, pos] of Object.entries(handoff.companionPositions)) {
-        const existing = simWorld.companions[cid];
-        simWorld.companions[cid] = {
-          crewId: cid,
-          x: pos.x,
-          y: pos.y,
-          z: pos.z,
-          yaw: existing?.yaw ?? simWorld.playerYaw,
-          walkDistance: 0,
-          behavior: (handoff.updatedPartyVitals[cid]?.hp ?? 1) <= 0 ? 'ko' : 'combat',
-          wanderAngle: 0,
-          wanderTimer: 2,
-          gatherTargetNodeId: null,
-          gatherTimer: 0,
-          attackCooldown: 1.0,
-          hitFlashTimer: 0,
-          lungeTimer: 0,
-        };
-      }
-      delete simWorld.companions[handoff.nextActiveCrewId];
+      const ok = transitionToMode('open_world_combat', 'combat_mode_handoff', ({ cleanupPatch }) => {
+        simWorld.playerPos = { ...handoff.playerPos };
+        simWorld.playerVel = { x: 0, y: 0, z: 0 };
+        simWorld.playerMode = 'walk';
+        for (const [cid, pos] of Object.entries(handoff.companionPositions)) {
+          const existing = simWorld.companions[cid];
+          simWorld.companions[cid] = {
+            crewId: cid,
+            x: pos.x,
+            y: pos.y,
+            z: pos.z,
+            yaw: existing?.yaw ?? simWorld.playerYaw,
+            walkDistance: 0,
+            behavior: (handoff.updatedPartyVitals[cid]?.hp ?? 1) <= 0 ? 'ko' : 'combat',
+            wanderAngle: 0,
+            wanderTimer: 2,
+            gatherTargetNodeId: null,
+            gatherTimer: 0,
+            attackCooldown: 1.0,
+            hitFlashTimer: 0,
+            lungeTimer: 0,
+          };
+        }
+        delete simWorld.companions[handoff.nextActiveCrewId];
 
-      const nextCrew = state.db.crew.map((m) => {
-        const vitals = handoff.updatedPartyVitals[m.id];
-        if (!vitals) return m;
-        return {
-          ...m,
-          stats: { ...m.stats, hp: vitals.hp, stamina: vitals.stamina },
-        };
+        const nextCrew = state.db.crew.map((m) => {
+          const vitals = handoff.updatedPartyVitals[m.id];
+          if (!vitals) return m;
+          return {
+            ...m,
+            stats: { ...m.stats, hp: vitals.hp, stamina: vitals.stamina },
+          };
+        });
+        const firstLiving = handoff.fight.enemies.find((e) => e.hp > 0);
+        set({
+          ...cleanupPatch,
+          combatMode: mode,
+          phase: 'playing',
+          pausedFromPhase: null,
+          combat: null,
+          openWorldFight: handoff.fight,
+          activeCrewId: handoff.nextActiveCrewId,
+          db: { ...state.db, crew: nextCrew },
+          lockedTargetId: state.lockOnEnabled && firstLiving ? firstLiving.id : null,
+          lockedTargetLabel: state.lockOnEnabled && firstLiving ? firstLiving.name : null,
+          ...(state.pvpActive ? { pvpConfig: { ...state.pvpConfig, combatMode: mode } } : {}),
+        });
       });
-      const firstLiving = handoff.fight.enemies.find((e) => e.hp > 0);
-      set({
-        combatMode: mode,
-        phase: 'playing',
-        combat: null,
-        openWorldFight: handoff.fight,
-        activeCrewId: handoff.nextActiveCrewId,
-        db: { ...state.db, crew: nextCrew },
-        lockedTargetId: state.lockOnEnabled && firstLiving ? firstLiving.id : null,
-        lockedTargetLabel: state.lockOnEnabled && firstLiving ? firstLiving.name : null,
-      });
+      if (!ok) return;
       soundFx.playDiceRoll();
       state.pushToast('Open-World Handoff — HP, positions, resources & statuses preserved!', 'gold');
       return;
     }
-    set({ combatMode: mode });
+    set({
+      combatMode: mode,
+      ...(state.pvpActive ? { pvpConfig: { ...state.pvpConfig, combatMode: mode } } : {}),
+    });
     state.pushToast(
       mode === 'open-world'
         ? 'Combat Mode: OPEN-WORLD FREE-ROAM (Style Kits + Live Geometry + Dodge)'
@@ -2053,46 +2552,54 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
     // OPEN-WORLD FREE-ROAM FIGHTING MODE (DBZ-style real-time + cooldowns + dice rolls + speed-scaled dodge)
     if (state.combatMode === 'open-world') {
-      const activeFighter = getActiveCrewMember(state.db, state.activeCrewId);
-      // If engaged from Map/far away or while sailing, position player cleanly facing the skirmish clearing
-      const distToArena = Math.hypot(simWorld.playerPos.x - arenaX, simWorld.playerPos.z - arenaZ);
-      if (state.isSailing || distToArena > 22) {
-        const px = arenaX;
-        const pz = arenaZ + 8.5;
-        const py = Math.max(0.5, getWorldTerrainHeight(state.db.islands, px, pz).height);
-        simWorld.playerPos.x = px;
-        simWorld.playerPos.y = py + 0.1;
-        simWorld.playerPos.z = pz;
-        simWorld.playerVel = { x: 0, y: 0, z: 0 };
-        simWorld.playerYaw = Math.PI; // face north toward enemies
-        simWorld.cameraYaw = 0; // camera right behind character
-        simWorld.playerMode = 'walk';
-      }
-      // Pull recruited companions into skirmish flanking positions near the active fighter
-      placeCompanionsNearPlayer(state.db, activeFighter.id);
+      const ok = transitionToMode('open_world_combat', 'start_encounter', ({ cleanupPatch }) => {
+        const activeFighter = getActiveCrewMember(state.db, state.activeCrewId);
+        // If engaged from Map/far away or while sailing, position player cleanly facing the skirmish clearing
+        const distToArena = Math.hypot(simWorld.playerPos.x - arenaX, simWorld.playerPos.z - arenaZ);
+        if (state.isSailing || distToArena > 22) {
+          const px = arenaX;
+          const pz = arenaZ + 8.5;
+          const py = Math.max(0.5, getWorldTerrainHeight(state.db.islands, px, pz).height);
+          simWorld.playerPos.x = px;
+          simWorld.playerPos.y = py + 0.1;
+          simWorld.playerPos.z = pz;
+          simWorld.playerVel = { x: 0, y: 0, z: 0 };
+          simWorld.playerYaw = Math.PI; // face north toward enemies
+          simWorld.cameraYaw = 0; // camera right behind character
+          simWorld.playerMode = 'walk';
+        }
+        // Pull recruited companions into skirmish flanking positions near the active fighter
+        placeCompanionsNearPlayer(state.db, activeFighter.id);
 
-      const owFight = createOpenWorldFightState({
-        encounter,
-        activeFighter,
-        squad: state.db.crew.filter((c) => c.recruited),
-        enemiesDb: state.db.enemies,
-        classKitsDb: state.db.classKits,
-        centerPos: { x: arenaX, y: arenaY, z: arenaZ },
-        getGroundHeight: (x, z) => getWorldTerrainHeight(state.db.islands, x, z).height,
-      });
+        const owFight = createOpenWorldFightState({
+          encounter,
+          activeFighter,
+          squad: state.db.crew.filter((c) => c.recruited),
+          enemiesDb: state.db.enemies,
+          classKitsDb: state.db.classKits,
+          centerPos: { x: arenaX, y: arenaY, z: arenaZ },
+          getGroundHeight: (x, z) => getWorldTerrainHeight(state.db.islands, x, z).height,
+        });
 
-      const firstEnemy = owFight.enemies[0];
-      set({
-        phase: 'playing',
-        activePanel: null,
-        isSailing: false,
-        hudMode: 'walk',
-        currentIslandId: island.id,
-        openWorldFight: owFight,
-        combat: null,
-        lockedTargetId: state.lockOnEnabled && firstEnemy ? firstEnemy.id : state.lockedTargetId,
-        lockedTargetLabel: state.lockOnEnabled && firstEnemy ? firstEnemy.name : state.lockedTargetLabel,
+        const firstEnemy = owFight.enemies[0];
+        set({
+          ...cleanupPatch,
+          phase: 'playing',
+          activePanel: null,
+          activeStoryBeatModalId: null,
+          isSailing: false,
+          hudMode: 'walk',
+          currentIslandId: island.id,
+          openWorldFight: owFight,
+          combat: null,
+          navalBattle: null,
+          escapeState: null,
+          lockOnEnabled: state.lockOnEnabled,
+          lockedTargetId: state.lockOnEnabled && firstEnemy ? firstEnemy.id : null,
+          lockedTargetLabel: state.lockOnEnabled && firstEnemy ? firstEnemy.name : null,
+        });
       });
+      if (!ok) return;
       soundFx.playDiceRoll();
       state.pushToast(
         `Team Clash: ${encounter.name}! [J] Strike · [K/L] Powers · [I] Burst · [R] Aim Mode · [U] Dodge`,
@@ -2102,35 +2609,42 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
 
     // TURN-BASED TACTICAL COMBAT MODE (BG3 / D&D)
-    const coverPoints: CombatCoverPoint[] = [
-      { x: arenaX - 4.2, y: arenaY, z: arenaZ + 1.5, radius: 1.4, label: 'Basalt Cover' },
-      { x: arenaX + 4.4, y: arenaY, z: arenaZ - 1.2, radius: 1.4, label: 'Timber Crates' },
-    ];
-    for (const b of state.placedBuilds) {
-      if (b.grantsCover && Math.hypot(b.x - arenaX, b.z - arenaZ) < 35) {
-        coverPoints.push({ x: b.x, y: b.y, z: b.z, radius: 1.8, label: b.name });
+    const ok = transitionToMode('turn_based_combat', 'start_encounter', ({ cleanupPatch }) => {
+      const coverPoints: CombatCoverPoint[] = [
+        { x: arenaX - 4.2, y: arenaY, z: arenaZ + 1.5, radius: 1.4, label: 'Basalt Cover' },
+        { x: arenaX + 4.4, y: arenaY, z: arenaZ - 1.2, radius: 1.4, label: 'Timber Crates' },
+      ];
+      for (const b of state.placedBuilds) {
+        if (b.grantsCover && Math.hypot(b.x - arenaX, b.z - arenaZ) < 35) {
+          coverPoints.push({ x: b.x, y: b.y, z: b.z, radius: 1.8, label: b.name });
+        }
       }
-    }
 
-    const activeParty = state.db.crew.filter((c) => c.recruited).slice(0, 4);
-    const combatState = createCombatState({
-      encounter,
-      party: activeParty,
-      enemiesDb: state.db.enemies,
-      weaponsDb: state.db.weapons,
-      classKitsDb: state.db.classKits,
-      arenaCenter: { x: arenaX, y: arenaY, z: arenaZ },
-      coverPoints,
-      getGroundHeight: (x, z) => getWorldTerrainHeight(state.db.islands, x, z).height,
-    });
+      const activeParty = state.db.crew.filter((c) => c.recruited).slice(0, 4);
+      const combatState = createCombatState({
+        encounter,
+        party: activeParty,
+        enemiesDb: state.db.enemies,
+        weaponsDb: state.db.weapons,
+        classKitsDb: state.db.classKits,
+        arenaCenter: { x: arenaX, y: arenaY, z: arenaZ },
+        coverPoints,
+        getGroundHeight: (x, z) => getWorldTerrainHeight(state.db.islands, x, z).height,
+      });
 
-    set({
-      phase: 'combat',
-      activePanel: null,
-      combat: combatState,
-      openWorldFight: null,
-      isSailing: false,
+      set({
+        ...cleanupPatch,
+        phase: 'combat',
+        activePanel: null,
+        activeStoryBeatModalId: null,
+        combat: combatState,
+        openWorldFight: null,
+        navalBattle: null,
+        escapeState: null,
+        isSailing: false,
+      });
     });
+    if (!ok) return;
     soundFx.playDiceRoll();
     state.pushToast(`Tactical Combat: ${encounter.name} — Roll for Initiative!`, 'crimson');
   },
@@ -2205,12 +2719,35 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     soundFx.playDiceRoll();
     if (res.hitLanded) {
       soundFx.playSlash();
-      simWorld.cameraShake = 0.28;
+      simWorld.cameraShake = res.heavyKnockback ? 0.44 : 0.28;
     }
 
     // Check if all enemies are defeated!
     const living = res.fight.enemies.filter((e) => e.hp > 0);
     if (living.length === 0 && !res.fight.victoryRewardClaimed) {
+      if (state.pvpActive) {
+        const teamASurvivors = nextDb.crew.filter((c) => c.recruited && c.stats.hp > 0).length;
+        const result = buildPvpMatchSummary({
+          config: state.pvpConfig,
+          winner: 'teamA',
+          combatMode: 'open-world',
+          roundsOrSeconds: Math.max(1, Math.round(res.fight.elapsedFightTime)),
+          teamASurvivors,
+          teamBSurvivors: 0,
+          baseCrew: state.pvpCampaignSnapshot?.crew ?? state.db.crew,
+        });
+        set({
+          openWorldFight: null,
+          lockedTargetId: null,
+          lockedTargetLabel: null,
+          lastOutcome: 'victory',
+          pvpMatchResult: result,
+          db: nextDb,
+        });
+        soundFx.playVictory();
+        state.pushToast(`PvP Arena: Team A Victory (${state.pvpConfig.format.toUpperCase()})!`, 'gold');
+        return;
+      }
       const encounter = state.db.encounters.find((e) => e.id === res.fight.encounterId);
       const totalXp = res.fight.enemies.reduce((sum, e) => sum + e.xpReward, 0);
       const totalGold = res.fight.enemies.reduce((sum, e) => sum + e.goldDrop, 0);
@@ -2398,11 +2935,34 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     soundFx.playDiceRoll();
     if (res.hitLanded) {
       soundFx.playVictory();
-      simWorld.cameraShake = 0.42;
+      simWorld.cameraShake = res.heavyKnockback ? 0.56 : 0.42;
     }
 
     const living = res.fight.enemies.filter((e) => e.hp > 0);
     if (living.length === 0 && !res.fight.victoryRewardClaimed) {
+      if (state.pvpActive) {
+        const teamASurvivors = nextDb.crew.filter((c) => c.recruited && c.stats.hp > 0).length;
+        const result = buildPvpMatchSummary({
+          config: state.pvpConfig,
+          winner: 'teamA',
+          combatMode: 'open-world',
+          roundsOrSeconds: Math.max(1, Math.round(res.fight.elapsedFightTime)),
+          teamASurvivors,
+          teamBSurvivors: 0,
+          baseCrew: state.pvpCampaignSnapshot?.crew ?? state.db.crew,
+        });
+        set({
+          openWorldFight: null,
+          lockedTargetId: null,
+          lockedTargetLabel: null,
+          lastOutcome: 'victory',
+          pvpMatchResult: result,
+          db: nextDb,
+        });
+        soundFx.playVictory();
+        state.pushToast(`PvP Arena: Team A Combo Finish (${state.pvpConfig.format.toUpperCase()})!`, 'gold');
+        return;
+      }
       const encounter = state.db.encounters.find((e) => e.id === res.fight.encounterId);
       const totalXp = res.fight.enemies.reduce((sum, e) => sum + e.xpReward, 0);
       const totalGold = res.fight.enemies.reduce((sum, e) => sum + e.goldDrop, 0);
@@ -2548,7 +3108,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set({ openWorldFight: res.fight });
   },
 
-  openWorldStepSimulation: (dt, updatedEnemies, triggeredAttacks, triggeredAllyIds = []) => {
+  openWorldStepSimulation: (
+    dt,
+    updatedEnemies,
+    triggeredAttacks,
+    triggeredAllyIds = [],
+    collectedPowerUps = [],
+  ) => {
     const state = get();
     if (!state.openWorldFight || state.phase !== 'playing') return;
 
@@ -2562,6 +3128,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       activePos: simWorld.playerPos,
       isPlayerMoving: simWorld.isPlayerMoving,
       classKitsDb: state.db.classKits,
+      getGroundHeight: (x, z) => getWorldTerrainHeight(state.db.islands, x, z).height,
     });
 
     let nextCrew = [...state.db.crew];
@@ -2646,9 +3213,66 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       }
     }
 
+    // 1.5 Resolve Smash-style Arena Power-Up pickups (Player, AI companions, or strategic Team B rivals)
+    for (const pReq of collectedPowerUps) {
+      if (pReq.collectorTeam === 'teamA') {
+        const collector = nextCrew.find(
+          (c) => c.id === pReq.collectorId && c.recruited && c.stats.hp > 0,
+        );
+        if (!collector) continue;
+        const pRes = resolveOpenWorldPowerUpPickup({
+          fight,
+          pickupId: pReq.pickupId,
+          collectorTeam: 'teamA',
+          collectorId: collector.id,
+          collectorName: collector.name,
+          collectorMaxHp: collector.stats.maxHp,
+          collectorFighter: collector,
+          classKitsDb: state.db.classKits,
+        });
+        fight = pRes.fight;
+        if (pRes.collected) {
+          soundFx.playVictory();
+          state.pushToast(`${collector.name} grabbed ${pRes.collected.name}!`, 'gold');
+          if (pRes.healTeamACrewId && pRes.healAmount) {
+            crewMutated = true;
+            nextCrew = nextCrew.map((c) =>
+              c.id === pRes.healTeamACrewId
+                ? {
+                    ...c,
+                    stats: {
+                      ...c.stats,
+                      hp: Math.min(c.stats.maxHp, c.stats.hp + pRes.healAmount!),
+                    },
+                  }
+                : c,
+            );
+          }
+        }
+      } else {
+        const rival = fight.enemies.find((e) => e.id === pReq.collectorId && e.hp > 0);
+        if (!rival) continue;
+        const pRes = resolveOpenWorldPowerUpPickup({
+          fight,
+          pickupId: pReq.pickupId,
+          collectorTeam: 'teamB',
+          collectorId: rival.id,
+          collectorName: rival.name,
+          collectorMaxHp: rival.maxHp,
+          classKitsDb: state.db.classKits,
+        });
+        fight = pRes.fight;
+        if (pRes.collected) {
+          soundFx.playGather();
+          state.pushToast(`${rival.name} snatched ${pRes.collected.name}!`, 'crimson');
+        }
+      }
+    }
+
     // 2. Resolve Enemy attacks against active player OR targeted AI companion
     let dodgedAny = false;
     let activePlayerHit = false;
+    let activePlayerHeavyKb = false;
 
     for (const atkReq of triggeredAttacks) {
       const enemy = fight.enemies.find((e) => e.id === atkReq.enemyId && e.hp > 0);
@@ -2658,12 +3282,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       );
       if (!targetMember) continue;
       const isPlayerTarget = targetMember.id === state.activeCrewId;
+      const compTarget = !isPlayerTarget ? simWorld.companions[targetMember.id] : undefined;
+      const targetPos = isPlayerTarget
+        ? { ...simWorld.playerPos }
+        : compTarget
+          ? { x: compTarget.x, y: compTarget.y, z: compTarget.z }
+          : { ...simWorld.playerPos };
 
       const atk = resolveOpenWorldEnemyAttack({
         fight,
         enemy,
         player: targetMember,
+        playerPos: targetPos,
         isActivePlayerTarget: isPlayerTarget,
+        classKitsDb: state.db.classKits,
       });
       fight = atk.fight;
       if (atk.perfectDodged) dodgedAny = true;
@@ -2672,8 +3304,19 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         crewMutated = true;
         if (isPlayerTarget) {
           activePlayerHit = true;
+          if (atk.knockbackVel) {
+            simWorld.playerKnockbackVel.x += atk.knockbackVel.vx;
+            simWorld.playerKnockbackVel.z += atk.knockbackVel.vz;
+            if (atk.knockbackVel.heavy) activePlayerHeavyKb = true;
+          }
         } else if (simWorld.companions[targetMember.id]) {
           simWorld.companions[targetMember.id].hitFlashTimer = 0.28;
+          if (atk.knockbackVel) {
+            simWorld.companions[targetMember.id].kbVx =
+              (simWorld.companions[targetMember.id].kbVx ?? 0) + atk.knockbackVel.vx;
+            simWorld.companions[targetMember.id].kbVz =
+              (simWorld.companions[targetMember.id].kbVz ?? 0) + atk.knockbackVel.vz;
+          }
         }
         nextCrew = nextCrew.map((c) =>
           c.id === targetMember.id
@@ -2689,7 +3332,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
     if (activePlayerHit) {
       soundFx.playDiceRoll();
-      simWorld.cameraShake = 0.25;
+      simWorld.cameraShake = activePlayerHeavyKb ? 0.42 : 0.25;
     }
 
     // 3. Check Active Fighter KO -> Auto-handoff to next standing crewmate (defeat only if whole squad falls!)
@@ -2739,6 +3382,29 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           'crimson',
         );
       } else {
+        if (state.pvpActive) {
+          const teamBSurvivors = fight.enemies.filter((e) => e.hp > 0).length;
+          const result = buildPvpMatchSummary({
+            config: state.pvpConfig,
+            winner: 'teamB',
+            combatMode: 'open-world',
+            roundsOrSeconds: Math.max(1, Math.round(fight.elapsedFightTime)),
+            teamASurvivors: 0,
+            teamBSurvivors,
+            baseCrew: state.pvpCampaignSnapshot?.crew ?? state.db.crew,
+          });
+          set({
+            openWorldFight: null,
+            lockedTargetId: null,
+            lockedTargetLabel: null,
+            lastOutcome: 'defeat',
+            pvpMatchResult: result,
+            db: { ...state.db, crew: nextCrew },
+          });
+          soundFx.playAlarmBell();
+          state.pushToast(`PvP Arena: Team B Victory (${state.pvpConfig.format.toUpperCase()})!`, 'crimson');
+          return;
+        }
         // Entire squad defeated -> regroup at Windward Cay harbor
         const starter = state.db.islands[0];
         const land = getIslandLandingWorldPos(starter);
@@ -2772,6 +3438,30 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     // 4. Check if AI allies or DoTs defeated the final enemy!
     const living = fight.enemies.filter((e) => e.hp > 0);
     if (living.length === 0 && !fight.victoryRewardClaimed) {
+      if (state.pvpActive) {
+        const teamASurvivors = nextCrew.filter((c) => c.recruited && c.stats.hp > 0).length;
+        const result = buildPvpMatchSummary({
+          config: state.pvpConfig,
+          winner: 'teamA',
+          combatMode: 'open-world',
+          roundsOrSeconds: Math.max(1, Math.round(fight.elapsedFightTime)),
+          teamASurvivors,
+          teamBSurvivors: 0,
+          baseCrew: state.pvpCampaignSnapshot?.crew ?? state.db.crew,
+        });
+        set({
+          openWorldFight: null,
+          lockedTargetId: null,
+          lockedTargetLabel: null,
+          activeCrewId: nextActiveCrewId,
+          lastOutcome: 'victory',
+          pvpMatchResult: result,
+          db: { ...state.db, crew: nextCrew },
+        });
+        soundFx.playVictory();
+        state.pushToast(`PvP Arena: Team A Victory (${state.pvpConfig.format.toUpperCase()})!`, 'gold');
+        return;
+      }
       const encounter = state.db.encounters.find((e) => e.id === fight.encounterId);
       const totalXp = fight.enemies.reduce((s, e) => s + e.xpReward, 0);
       const totalGold = fight.enemies.reduce((s, e) => s + e.goldDrop, 0);
@@ -2864,8 +3554,38 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   openWorldFlee: () => {
-    set({ openWorldFight: null, lockedTargetId: null, lockedTargetLabel: null });
-    get().pushToast('Disengaged from open-world skirmish.', 'navy');
+    // F7 Policy: Fleeing clears the active open-world skirmish and target lock, preserves party HP,
+    // flushes input, resets combat sim transients, and leaves the encounter re-triggerable
+    // (no story writeback and no encounter clearing).
+    const state = get();
+    if (state.pvpActive) {
+      transitionToMode('exploration', 'open_world_flee', ({ cleanupPatch }) => {
+        set({
+          ...cleanupPatch,
+          openWorldFight: null,
+          lockOnEnabled: false,
+          lockedTargetId: null,
+          lockedTargetLabel: null,
+          pvpLobbyOpen: true,
+          pvpMatchResult: null,
+        });
+      });
+      state.pushToast('Returned to Battle Arena Lobby.', 'navy');
+      return;
+    }
+    const targetMode: GameMode = state.isSailing ? 'sailing' : 'exploration';
+    const ok = transitionToMode(targetMode, 'open_world_flee', ({ cleanupPatch }) => {
+      set({
+        ...cleanupPatch,
+        openWorldFight: null,
+        lockOnEnabled: false,
+        lockedTargetId: null,
+        lockedTargetLabel: null,
+      });
+    });
+    if (ok) {
+      state.pushToast('Disengaged from open-world skirmish.', 'navy');
+    }
   },
 
   combatSelectTarget: (combatantId) =>
@@ -2906,7 +3626,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const state = get();
     if (!state.combat || state.combat.outcome !== 'ongoing') return;
     const actor = getActiveCombatant(state.combat);
-    if (!actor || actor.team !== 'party' || actor.hp <= 0) return;
+    const canControl = actor.team === 'party' || state.combat.pvpOpponentControl === 'local-2p';
+    if (!actor || !canControl || actor.hp <= 0) return;
 
     const power = powerId ? state.db.powers.find((p) => p.id === powerId) : undefined;
     const weapon = actor.weaponId ? state.db.weapons.find((w) => w.id === actor.weaponId) : undefined;
@@ -2927,10 +3648,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const range = power ? power.range : weapon?.range ?? actor.attackRange;
     const aoeRadius = power?.aoeRadius ?? 0;
 
-    // Default initial AoE hover onto currently selected or first living enemy so preview ring appears immediately
+    // Default initial AoE hover onto currently selected or first living opposing combatant
     const defaultEnemy =
-      state.combat.combatants.find((c) => c.id === state.combat!.selectedTargetId && c.hp > 0) ??
-      state.combat.combatants.find((c) => c.team === 'enemy' && c.hp > 0);
+      state.combat.combatants.find(
+        (c) => c.id === state.combat!.selectedTargetId && c.team !== actor.team && c.hp > 0,
+      ) ?? state.combat.combatants.find((c) => c.team !== actor.team && c.hp > 0);
 
     set({
       combat: {
@@ -3055,11 +3777,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const power = powerId ? state.db.powers.find((p) => p.id === powerId) : undefined;
     const weapon = actor.weaponId ? state.db.weapons.find((w) => w.id === actor.weaponId) : undefined;
 
+    const validSelected = state.combat.combatants.find(
+      (c) => c.id === state.combat!.selectedTargetId && c.team !== actor.team && c.hp > 0,
+    );
     const targetId =
-      power && (power.healAmount || power.damageDice === '0d0')
+      power && power.id !== 'pwr-hunters-mark' && (power.healAmount || power.damageDice === '0d0')
         ? actor.id
-        : state.combat.selectedTargetId ??
-          state.combat.combatants.find((c) => c.team === 'enemy' && c.hp > 0)?.id;
+        : validSelected?.id ??
+          state.combat.combatants.find((c) => c.team !== actor.team && c.hp > 0)?.id;
 
     if (!targetId) return;
 
@@ -3169,30 +3894,42 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     });
 
     if (openSeaVesselId) {
-      soundFx.playAlarmBell();
-      set({
-        phase: 'playing',
-        isSailing: true,
-        combat: null,
-        db: { ...state.db, crew: nextCrew },
-        ship: {
-          ...state.ship,
-          hull: Math.max(15, state.ship.hull - 22),
-        },
+      const targetMode: GameMode = state.openSeaNaval.inCombat ? 'open_sea_naval' : 'sailing';
+      const ok = transitionToMode(targetMode, 'boarding_retreat', ({ cleanupPatch }) => {
+        simWorld.playerMode = 'sail';
+        set({
+          ...cleanupPatch,
+          phase: 'playing',
+          isSailing: true,
+          hudMode: 'sail',
+          combat: null,
+          navalBattle: null,
+          db: { ...state.db, crew: nextCrew },
+          ship: {
+            ...state.ship,
+            hull: Math.max(15, state.ship.hull - 22),
+          },
+        });
       });
+      if (!ok) return;
+      soundFx.playAlarmBell();
       state.pushToast('Cut grappling lines! Boarding party fell back to Dawnbreaker (-22 Hull).', 'crimson', 'naval');
       return;
     }
 
     if (!state.navalBattle) return;
     const nextNaval = applyBoardingDefeatToNaval(state.navalBattle);
-    soundFx.playAlarmBell();
-    set({
-      phase: 'naval',
-      combat: null,
-      navalBattle: nextNaval,
-      db: { ...state.db, crew: nextCrew },
+    const ok = transitionToMode('dedicated_naval', 'boarding_retreat', ({ cleanupPatch }) => {
+      set({
+        ...cleanupPatch,
+        phase: 'naval',
+        combat: null,
+        navalBattle: nextNaval,
+        db: { ...state.db, crew: nextCrew },
+      });
     });
+    if (!ok) return;
+    soundFx.playAlarmBell();
     state.pushToast('Cut grappling lines! Boarding party fell back to Dawnbreaker (-22 Hull).', 'crimson');
   },
 
@@ -3216,6 +3953,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   combatStepEnemy: () => {
     const state = get();
     if (!state.combat || state.combat.outcome !== 'ongoing') return;
+    if (state.combat.pvpOpponentControl === 'local-2p') return;
     const active = getActiveCombatant(state.combat);
     if (active.team !== 'enemy') return;
     const isDeck = state.combat.arenaKind === 'ship-deck';
@@ -3247,6 +3985,33 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const state = get();
     const combat = state.combat;
     if (!combat) return;
+    if (state.pvpActive) {
+      const won = combat.outcome === 'victory';
+      const teamASurvivors = combat.combatants.filter((c) => c.team === 'party' && c.hp > 0).length;
+      const teamBSurvivors = combat.combatants.filter((c) => c.team === 'enemy' && c.hp > 0).length;
+      const result = buildPvpMatchSummary({
+        config: state.pvpConfig,
+        winner: won ? 'teamA' : 'teamB',
+        combatMode: 'turn-based',
+        roundsOrSeconds: combat.round,
+        teamASurvivors,
+        teamBSurvivors,
+        baseCrew: state.pvpCampaignSnapshot?.crew ?? state.db.crew,
+      });
+      const ok = transitionToMode('exploration', 'combat_end', ({ cleanupPatch }) => {
+        set({
+          ...cleanupPatch,
+          phase: 'playing',
+          combat: null,
+          pvpMatchResult: result,
+          lastOutcome: won ? 'victory' : 'defeat',
+        });
+      });
+      if (!ok) return;
+      if (won) soundFx.playVictory();
+      else soundFx.playAlarmBell();
+      return;
+    }
     const encounter = state.db.encounters.find((e) => e.id === combat.encounterId);
 
     // If this person-to-person battle was a Seamless Open-Sea Boarding Action, return to exact sea coordinates & open Post-Boarding Settlement!
@@ -3267,6 +4032,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         };
       });
 
+      const targetMode: GameMode = state.openSeaNaval.inCombat ? 'open_sea_naval' : 'sailing';
       if (won && capturedVessel) {
         const settlement = buildPostBoardingSettlement(capturedVessel);
         const nextWanted = applyWantedHeatForAction(state.openSeaNaval.wanted, {
@@ -3277,33 +4043,47 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         const nextVessels = state.openSeaNaval.vessels.map((v) =>
           v.id === targetVesselId ? { ...v, status: 'captured' as const, hull: 0 } : v,
         );
-        soundFx.playVictory();
-        set({
-          phase: 'playing',
-          isSailing: true,
-          combat: null,
-          db: { ...state.db, crew: nextCrew },
-          openSeaNaval: {
-            ...state.openSeaNaval,
-            vessels: nextVessels,
-            wanted: nextWanted,
-            pendingSettlement: settlement,
-          },
+        const ok = transitionToMode(targetMode, 'boarding_end', ({ cleanupPatch }) => {
+          simWorld.playerMode = 'sail';
+          set({
+            ...cleanupPatch,
+            phase: 'playing',
+            isSailing: true,
+            hudMode: 'sail',
+            combat: null,
+            navalBattle: null,
+            db: { ...state.db, crew: nextCrew },
+            openSeaNaval: {
+              ...state.openSeaNaval,
+              vessels: nextVessels,
+              wanted: nextWanted,
+              pendingSettlement: settlement,
+            },
+          });
         });
+        if (!ok) return;
+        soundFx.playVictory();
         state.pushToast(
           `Captured ${capturedVessel.name}! Choose Post-Boarding Settlement.`,
           'gold',
           'naval',
         );
       } else {
-        soundFx.playAlarmBell();
-        set({
-          phase: 'playing',
-          isSailing: true,
-          combat: null,
-          db: { ...state.db, crew: nextCrew },
-          ship: { ...state.ship, hull: Math.max(15, state.ship.hull - 24) },
+        const ok = transitionToMode(targetMode, 'boarding_end', ({ cleanupPatch }) => {
+          simWorld.playerMode = 'sail';
+          set({
+            ...cleanupPatch,
+            phase: 'playing',
+            isSailing: true,
+            hudMode: 'sail',
+            combat: null,
+            navalBattle: null,
+            db: { ...state.db, crew: nextCrew },
+            ship: { ...state.ship, hull: Math.max(15, state.ship.hull - 24) },
+          });
         });
+        if (!ok) return;
+        soundFx.playAlarmBell();
         state.pushToast('Boarding assault repelled — returning to Dawnbreaker helm!', 'crimson', 'naval');
       }
       return;
@@ -3330,12 +4110,16 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         };
       });
 
-      set({
-        phase: 'naval',
-        combat: null,
-        navalBattle: nextNaval,
-        db: { ...state.db, crew: nextCrew },
+      const ok = transitionToMode('dedicated_naval', 'boarding_end', ({ cleanupPatch }) => {
+        set({
+          ...cleanupPatch,
+          phase: 'naval',
+          combat: null,
+          navalBattle: nextNaval,
+          db: { ...state.db, crew: nextCrew },
+        });
       });
+      if (!ok) return;
 
       if (won) {
         soundFx.playVictory();
@@ -3375,14 +4159,18 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       const goldGain = won && combat.victorySummary ? combat.victorySummary.goldGained : 0;
       const bountyGain = won && combat.victorySummary ? combat.victorySummary.bountyGained : 0;
 
-      set({
-        phase: 'escape',
-        combat: null,
-        escapeState: updatedEscape,
-        gold: state.gold + goldGain,
-        bounty: state.bounty + bountyGain,
-        db: { ...state.db, crew: nextCrew },
+      const ok = transitionToMode('escape', 'escape_arena_end', ({ cleanupPatch }) => {
+        set({
+          ...cleanupPatch,
+          phase: 'escape',
+          combat: null,
+          escapeState: updatedEscape,
+          gold: state.gold + goldGain,
+          bounty: state.bounty + bountyGain,
+          db: { ...state.db, crew: nextCrew },
+        });
       });
+      if (!ok) return;
       if (won) {
         soundFx.playVictory();
       } else {
@@ -3423,23 +4211,26 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         ? state.clearedEncounters
         : [...state.clearedEncounters, encounter.id];
 
-      // Reposition navy patrol away if it was a sea interception
-      if (encounter.id === 'enc-navy-patrol-sea') {
-        simWorld.patrolPos.x = 75;
-        simWorld.patrolPos.z = -110;
-        simWorld.patrolChasing = false;
-      }
-
-      set({
-        phase: 'playing',
-        combat: null,
-        lastOutcome: 'victory',
-        gold: state.gold + combat.victorySummary.goldGained,
-        bounty: state.bounty + combat.victorySummary.bountyGained,
-        inventory: nextInv,
-        clearedEncounters: cleared,
-        db: { ...state.db, crew: nextCrew },
+      const ok = transitionToMode('exploration', 'combat_end', ({ cleanupPatch }) => {
+        // Reposition navy patrol away if it was a sea interception
+        if (encounter.id === 'enc-navy-patrol-sea') {
+          simWorld.patrolPos.x = 75;
+          simWorld.patrolPos.z = -110;
+          simWorld.patrolChasing = false;
+        }
+        set({
+          ...cleanupPatch,
+          phase: 'playing',
+          combat: null,
+          lastOutcome: 'victory',
+          gold: state.gold + combat.victorySummary!.goldGained,
+          bounty: state.bounty + combat.victorySummary!.bountyGained,
+          inventory: nextInv,
+          clearedEncounters: cleared,
+          db: { ...state.db, crew: nextCrew },
+        });
       });
+      if (!ok) return;
 
       soundFx.playVictory();
       state.pushToast(
@@ -3453,7 +4244,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       }
       get().applyStoryCombatOutcome(encounter.id, 'won');
 
-      // Post-Boss Pursuit check after Turn-Based Boss/Garrison victory
+      // Post-Boss Pursuit check after Turn-Based Boss/Garrison victory (runs as a clean second transition)
       const postState = get();
       const postIsland = postState.db.islands.find((i) => i.id === encounter.islandId);
       const isMajorIslandBoss =
@@ -3480,22 +4271,29 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       // Defeat -> recover at Windward Cay dock with partial hull & HP recovery
       const starter = state.db.islands[0];
       const land = getIslandLandingWorldPos(starter);
-      simWorld.playerPos.x = land.x;
-      simWorld.playerPos.y = land.y + 0.1;
-      simWorld.playerPos.z = land.z;
       const nextCrew = state.db.crew.map((c) =>
         c.recruited
           ? { ...c, stats: { ...c.stats, hp: Math.round(c.stats.maxHp * 0.75), stamina: c.stats.maxStamina } }
           : c,
       );
       const lostEncounterId = combat.encounterId;
-      set({
-        phase: 'playing',
-        combat: null,
-        lastOutcome: 'defeat',
-        currentIslandId: starter.id,
-        db: { ...state.db, crew: nextCrew },
+      const ok = transitionToMode('exploration', 'combat_end', ({ cleanupPatch }) => {
+        simWorld.playerPos.x = land.x;
+        simWorld.playerPos.y = land.y + 0.1;
+        simWorld.playerPos.z = land.z;
+        simWorld.playerMode = 'walk';
+        set({
+          ...cleanupPatch,
+          phase: 'playing',
+          combat: null,
+          isSailing: false,
+          hudMode: 'walk',
+          lastOutcome: 'defeat',
+          currentIslandId: starter.id,
+          db: { ...state.db, crew: nextCrew },
+        });
       });
+      if (!ok) return;
       state.pushToast('Crew regrouped at Windward Cay harbor to recover.', 'crimson');
       get().applyStoryCombatOutcome(lostEncounterId, 'lost');
     }
@@ -3515,23 +4313,39 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const headline =
       opts?.headline ??
       `Navy encirclement sirens blare across ${island.name}! Chart your route to the pier before the blockade seals!`;
+    const transitionReason: TransitionReason = state.escapeState ? 'retry_escape' : 'start_escape';
 
-    const escapeState = createEscapeState({
-      island,
-      recruitedCrew: recruited,
-      triggerReason: reason,
-      triggerHeadline: headline,
-    });
+    const ok = transitionToMode('escape', transitionReason, ({ cleanupPatch }) => {
+      const escapeState = createEscapeState({
+        island,
+        recruitedCrew: recruited,
+        triggerReason: reason,
+        triggerHeadline: headline,
+      });
 
-    set({
-      phase: 'escape',
-      activePanel: null,
-      activeStoryBeatModalId: null,
-      openWorldFight: null,
-      combat: null,
-      escapeState,
+      // F9: Ensure consistent on-foot locomotion on escape entry
+      simWorld.playerMode = 'walk';
+      simWorld.sailOpen = false;
+      simWorld.shipSpeed = 0;
+
+      set({
+        ...cleanupPatch,
+        phase: 'escape',
+        pausedFromPhase: null,
+        activePanel: null,
+        activeStoryBeatModalId: null,
+        isSailing: false,
+        hudMode: 'walk',
+        currentIslandId: island.id,
+        openWorldFight: null,
+        combat: null,
+        navalBattle: null,
+        escapeState,
+      });
     });
-    soundFx.playAlarmBell();
+    if (ok) {
+      soundFx.playAlarmBell();
+    }
   },
 
   chooseEscapeAction: (choiceId) => {
@@ -3626,15 +4440,22 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       getGroundHeight: (x, z) => getWorldTerrainHeight(state.db.islands, x, z).height,
     });
 
-    set({
-      phase: 'combat',
-      escapeState: entered,
-      combat: combatState,
-      openWorldFight: null,
-      activePanel: null,
-      isSailing: false,
+    const ok = transitionToMode('escape_arena', 'start_escape_arena', ({ cleanupPatch }) => {
+      set({
+        ...cleanupPatch,
+        phase: 'combat',
+        escapeState: entered,
+        combat: combatState,
+        openWorldFight: null,
+        navalBattle: null,
+        activePanel: null,
+        isSailing: false,
+        hudMode: 'walk',
+      });
     });
-    soundFx.playAlarmBell();
+    if (ok) {
+      soundFx.playAlarmBell();
+    }
   },
 
   breakoutFromEscapeArena: () => {
@@ -3645,12 +4466,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       result: 'breakout',
       combatRounds: state.combat.round,
     });
-    set({
-      phase: 'escape',
-      combat: null,
-      escapeState: updated,
+    const ok = transitionToMode('escape', 'escape_arena_breakout', ({ cleanupPatch }) => {
+      set({
+        ...cleanupPatch,
+        phase: 'escape',
+        combat: null,
+        escapeState: updated,
+      });
     });
-    soundFx.playDodge();
+    if (ok) {
+      soundFx.playDodge();
+    }
   },
 
   tickEscapeTimer: (deltaSeconds) => {
@@ -3659,12 +4485,23 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (state.phase !== 'escape' && state.phase !== 'combat') return;
     const nextEscape = tickEscapeClock(state.escapeState, deltaSeconds);
     if (nextEscape.outcome?.status === 'captured') {
-      // If time ran out mid-arena battle, pull back to Escape outcome screen immediately
-      set({
-        escapeState: nextEscape,
-        phase: 'escape',
-        combat: null,
-      });
+      // If time ran out mid-arena battle, pull back to Escape outcome screen cleanly via coordinator
+      if (state.phase === 'combat') {
+        transitionToMode('escape', 'escape_arena_end', ({ cleanupPatch }) => {
+          set({
+            ...cleanupPatch,
+            escapeState: nextEscape,
+            phase: 'escape',
+            combat: null,
+          });
+        });
+      } else {
+        set({
+          escapeState: nextEscape,
+          phase: 'escape',
+          combat: null,
+        });
+      }
       soundFx.playAlarmBell();
       return;
     }
@@ -3680,61 +4517,71 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       state.db.islands.find((i) => i.id === esc.islandId) ?? state.db.islands[0];
 
     if (esc.outcome.status === 'escaped') {
-      // Launch ship cleanly out into open water beyond the island dock!
-      const dock = getIslandDockWorldPos(island);
-      const outX = dock.x + Math.sin(dock.yaw) * 18;
-      const outZ = dock.z + Math.cos(dock.yaw) * 18;
-      simWorld.shipPos.x = outX;
-      simWorld.shipPos.y = 0.25;
-      simWorld.shipPos.z = outZ;
-      simWorld.shipYaw = dock.yaw;
-      simWorld.shipSpeed = 7.5;
-      simWorld.sailOpen = true;
-      simWorld.playerMode = 'sail';
-      simWorld.playerPos.x = outX;
-      simWorld.playerPos.y = 1.65;
-      simWorld.playerPos.z = outZ;
-      simWorld.patrolChasing = false;
-      // Push patrol back so player isn't immediately re-caught
-      simWorld.patrolPos.x = island.travelPosition.x + 115;
-      simWorld.patrolPos.z = island.travelPosition.z - 95;
+      const ok = transitionToMode('sailing', 'escape_end', ({ cleanupPatch }) => {
+        // Launch ship cleanly out into open water beyond the island dock!
+        const dock = getIslandDockWorldPos(island);
+        const outX = dock.x + Math.sin(dock.yaw) * 18;
+        const outZ = dock.z + Math.cos(dock.yaw) * 18;
+        simWorld.shipPos.x = outX;
+        simWorld.shipPos.y = 0.25;
+        simWorld.shipPos.z = outZ;
+        simWorld.shipYaw = dock.yaw;
+        simWorld.shipSpeed = 7.5;
+        simWorld.sailOpen = true;
+        simWorld.playerMode = 'sail';
+        simWorld.playerPos.x = outX;
+        simWorld.playerPos.y = 1.65;
+        simWorld.playerPos.z = outZ;
+        simWorld.patrolChasing = false;
+        // Push patrol back so player isn't immediately re-caught
+        simWorld.patrolPos.x = island.travelPosition.x + 115;
+        simWorld.patrolPos.z = island.travelPosition.z - 95;
 
-      set({
-        phase: 'playing',
-        escapeState: null,
-        isSailing: true,
-        hudMode: 'sail',
-        gold: state.gold + esc.outcome.goldReward,
-        bounty: state.bounty + esc.outcome.bountyReward,
+        set({
+          ...cleanupPatch,
+          phase: 'playing',
+          escapeState: null,
+          combat: null,
+          isSailing: true,
+          hudMode: 'sail',
+          gold: state.gold + esc.outcome!.goldReward,
+          bounty: state.bounty + esc.outcome!.bountyReward,
+        });
       });
+      if (!ok) return;
       soundFx.playSailHorn();
       state.pushToast(
         `Escaped ${island.name} (Rank ${esc.outcome.rank})! +${esc.outcome.goldReward}G, +฿${esc.outcome.bountyReward.toLocaleString()} Bounty!`,
         'gold',
       );
     } else {
-      // Captured / Blockaded -> regroup at Windward Cay harbor
-      const starter = state.db.islands[0];
-      const land = getIslandLandingWorldPos(starter);
-      const dock = getIslandDockWorldPos(starter);
-      simWorld.playerPos.x = land.x;
-      simWorld.playerPos.y = land.y + 0.15;
-      simWorld.playerPos.z = land.z;
-      simWorld.playerMode = 'walk';
-      simWorld.shipPos.x = dock.x + Math.sin(dock.yaw) * 4.5;
-      simWorld.shipPos.z = dock.z + Math.cos(dock.yaw) * 4.5;
-      simWorld.shipSpeed = 0;
-      simWorld.sailOpen = false;
-      simWorld.patrolChasing = false;
+      const ok = transitionToMode('exploration', 'escape_end', ({ cleanupPatch }) => {
+        // Captured / Blockaded -> regroup at Windward Cay harbor
+        const starter = state.db.islands[0];
+        const land = getIslandLandingWorldPos(starter);
+        const dock = getIslandDockWorldPos(starter);
+        simWorld.playerPos.x = land.x;
+        simWorld.playerPos.y = land.y + 0.15;
+        simWorld.playerPos.z = land.z;
+        simWorld.playerMode = 'walk';
+        simWorld.shipPos.x = dock.x + Math.sin(dock.yaw) * 4.5;
+        simWorld.shipPos.z = dock.z + Math.cos(dock.yaw) * 4.5;
+        simWorld.shipSpeed = 0;
+        simWorld.sailOpen = false;
+        simWorld.patrolChasing = false;
 
-      set({
-        phase: 'playing',
-        escapeState: null,
-        isSailing: false,
-        hudMode: 'walk',
-        currentIslandId: starter.id,
-        bounty: state.bounty + esc.outcome.bountyReward,
+        set({
+          ...cleanupPatch,
+          phase: 'playing',
+          escapeState: null,
+          combat: null,
+          isSailing: false,
+          hudMode: 'walk',
+          currentIslandId: starter.id,
+          bounty: state.bounty + esc.outcome!.bountyReward,
+        });
       });
+      if (!ok) return;
       state.pushToast('Broke out of the Navy blockade and regrouped at Windward Cay.', 'crimson');
     }
   },
@@ -3888,7 +4735,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const state = get();
     const beat = state.db.story?.beats.find((b) => b.id === beatId);
     if (!beat || !beat.encounterId) return;
-    set({ activeStoryBeatModalId: null, activePanel: null });
+    // Routed through startCombatEncounter's coordinator guard so active naval/escape
+    // cannot be clobbered and story modal/panel close atomically on entry.
     state.startCombatEncounter(beat.encounterId);
   },
 
@@ -3964,61 +4812,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       const raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
       if (!raw) return false;
       const parsed = JSON.parse(raw) as PersistedSaveData;
-      if (!parsed || !parsed.db || !Array.isArray(parsed.db.islands)) return false;
-
-      const seed = createSeedDatabase();
-      const hydratedCrew = (parsed.db.crew ?? seed.crew).map((c) => ({
-        ...c,
-        fightingStyle: resolveFightingStyle(c),
-      }));
-      const hydratedDb: GameDatabase = {
-        ...seed,
-        ...parsed.db,
-        crew: hydratedCrew,
-        classKits:
-          Array.isArray(parsed.db.classKits) && parsed.db.classKits.length > 0
-            ? parsed.db.classKits
-            : seed.classKits,
-        story: parsed.db.story ?? seed.story,
-      };
-      const restoredStory = parsed.story ?? createInitialStorySaveState(hydratedDb);
-
-      simWorld.playerPos = { ...parsed.playerPos };
-      simWorld.shipPos = { ...parsed.shipPos };
-      simWorld.shipYaw = parsed.shipYaw ?? 0;
-      simWorld.playerMode = parsed.isSailing ? 'sail' : 'walk';
-      const restoredActiveCrewId = parsed.activeCrewId ?? 'capt-rowan';
-      placeCompanionsNearPlayer(hydratedDb, restoredActiveCrewId);
-
-      set({
-        db: hydratedDb,
-        story: restoredStory,
-        activeStoryBeatModalId: null,
-        gold: parsed.gold,
-        bounty: parsed.bounty,
-        inventory: parsed.inventory,
-        unlockedIslands: parsed.unlockedIslands,
-        discoveredLandmarks: parsed.discoveredLandmarks,
-        openedChests: parsed.openedChests,
-        gatheredNodes: parsed.gatheredNodes,
-        clearedEncounters: parsed.clearedEncounters,
-        placedBuilds: parsed.placedBuilds ?? [],
-        ship: parsed.ship,
-        timeOfDay: parsed.timeOfDay ?? 10.5,
-        weather: parsed.weather ?? 'clear',
-        isSailing: Boolean(parsed.isSailing),
-        hudMode: parsed.isSailing ? 'sail' : 'walk',
-        combatMode: parsed.combatMode ?? 'open-world',
-        activeCrewId: restoredActiveCrewId,
-        companionStatuses: {},
-        openWorldFight: null,
-        phase: 'playing',
-        activePanel: null,
-        hasSave: true,
-      });
-      if (typeof document !== 'undefined') {
-        document.body.dataset.state = 'playing';
-      }
+      const ok = applyLoadedVoyage(parsed, 'load_local', { hasSave: true });
+      if (!ok) return false;
       get().pushToast('Loaded saved voyage & campaign from localStorage!', 'gold');
       return true;
     } catch {
@@ -4028,47 +4823,55 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   resetNewVoyage: () => {
-    const freshSim = createInitialSimState();
-    const freshDb = createSeedDatabase();
-    Object.assign(simWorld, freshSim);
-    set({
-      db: freshDb,
-      story: createInitialStorySaveState(freshDb),
-      activeStoryBeatModalId: null,
-      gold: 180,
-      bounty: 1500000,
-      inventory: createDefaultInventory(),
-      unlockedIslands: ['windward-cay', 'coralhaven-atoll'],
-      discoveredLandmarks: ['lm-windward-beacon'],
-      openedChests: [],
-      gatheredNodes: [],
-      clearedEncounters: [],
-      placedBuilds: [],
-      ship: createDefaultShip(),
-      isSailing: false,
-      hudMode: 'walk',
-      currentIslandId: 'windward-cay',
-      timeOfDay: 10.5,
-      weather: 'clear',
-      combatMode: 'open-world',
-      activeCrewId: 'capt-rowan',
-      companionStatuses: {},
-      lockOnEnabled: false,
-      lockedTargetId: null,
-      lockedTargetLabel: null,
-      combat: null,
-      navalBattle: null,
-      openWorldFight: null,
-      escapeState: null,
-      crewAiFeed: [],
-      unreadCrewAiCount: 0,
-      activityLog: [],
-      phase: 'playing',
-      activePanel: null,
+    transitionToMode('exploration', 'new_voyage', ({ cleanupPatch }) => {
+      const freshSim = createInitialSimState();
+      const freshDb = createSeedDatabase();
+      Object.assign(simWorld, freshSim);
+      resetTransientCombatSim(simWorld);
+      set({
+        ...cleanupPatch,
+        db: freshDb,
+        story: createInitialStorySaveState(freshDb),
+        activeStoryBeatModalId: null,
+        gold: 180,
+        bounty: 1500000,
+        inventory: createDefaultInventory(),
+        unlockedIslands: ['windward-cay', 'coralhaven-atoll'],
+        discoveredLandmarks: ['lm-windward-beacon'],
+        openedChests: [],
+        gatheredNodes: [],
+        clearedEncounters: [],
+        placedBuilds: [],
+        ship: createDefaultShip(),
+        isSailing: false,
+        hudMode: 'walk',
+        hudSailGear: 'stopped',
+        currentIslandId: 'windward-cay',
+        timeOfDay: 10.5,
+        weather: 'clear',
+        combatMode: 'open-world',
+        activeCrewId: 'capt-rowan',
+        companionStatuses: {},
+        lockOnEnabled: false,
+        lockedTargetId: null,
+        lockedTargetLabel: null,
+        combat: null,
+        navalBattle: null,
+        openSeaNaval: createInitialOpenSeaNavalState(),
+        openWorldFight: null,
+        escapeState: null,
+        pausedFromPhase: null,
+        pvpActive: false,
+        pvpLobbyOpen: false,
+        pvpMatchResult: null,
+        pvpCampaignSnapshot: null,
+        crewAiFeed: [],
+        unreadCrewAiCount: 0,
+        activityLog: [],
+        phase: 'playing',
+        activePanel: null,
+      });
     });
-    if (typeof document !== 'undefined') {
-      document.body.dataset.state = 'playing';
-    }
     get().pushToast('Started a fresh Suncrest Sea campaign voyage.', 'gold');
   },
 
@@ -4088,7 +4891,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           dodgeCooldownDuration: dodge.cooldownSeconds,
         }
       : null;
-    set({ combatFeelPreset: preset, openWorldFight: nextFight });
+    set({
+      combatFeelPreset: preset,
+      openWorldFight: nextFight,
+      ...(state.pvpActive ? { pvpConfig: { ...state.pvpConfig, feelPreset: preset } } : {}),
+    });
     state.pushToast(`Combat Feel: ${COMBAT_FEEL_PRESETS[preset].label}`, 'teal');
   },
 
@@ -4135,39 +4942,47 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const actor = getActiveCrewMember(state.db, state.activeCrewId);
     const allIslands = [...state.db.islands, createSaga2PreviewIsland(state.saga2Biome)];
 
-    // If sailing, disembark cleanly on nearest island landing zone so boss fight has solid terrain
-    if (state.isSailing) {
-      const nearest = findNearestIsland(allIslands, simWorld.shipPos.x, simWorld.shipPos.z).island;
-      const land = getIslandLandingWorldPos(nearest);
-      simWorld.playerPos.x = land.x;
-      simWorld.playerPos.y = land.y;
-      simWorld.playerPos.z = land.z;
-      simWorld.playerMode = 'walk';
-    }
+    const ok = transitionToMode('open_world_combat', 'boss_variation_test', ({ cleanupPatch }) => {
+      // If sailing, disembark cleanly on nearest island landing zone so boss fight has solid terrain
+      if (state.isSailing) {
+        const nearest = findNearestIsland(allIslands, simWorld.shipPos.x, simWorld.shipPos.z).island;
+        const land = getIslandLandingWorldPos(nearest);
+        simWorld.playerPos.x = land.x;
+        simWorld.playerPos.y = land.y;
+        simWorld.playerPos.z = land.z;
+        simWorld.playerMode = 'walk';
+      }
 
-    const fight = createBossTestFightState({
-      archetypeId: state.bossArchetype,
-      telegraphStyle: state.telegraphStyle,
-      feelPreset: state.combatFeelPreset,
-      activeFighter: actor,
-      islandId: state.currentIslandId,
-      centerPos: { ...simWorld.playerPos },
-      facingYaw: simWorld.playerYaw,
-      getGroundHeight: (x, z) => getWorldTerrainHeight(allIslands, x, z).height,
-    });
+      const fight = createBossTestFightState({
+        archetypeId: state.bossArchetype,
+        telegraphStyle: state.telegraphStyle,
+        feelPreset: state.combatFeelPreset,
+        activeFighter: actor,
+        islandId: state.currentIslandId,
+        centerPos: { ...simWorld.playerPos },
+        facingYaw: simWorld.playerYaw,
+        getGroundHeight: (x, z) => getWorldTerrainHeight(allIslands, x, z).height,
+      });
 
-    const boss = fight.enemies[0];
-    set({
-      phase: 'playing',
-      activePanel: null,
-      isSailing: false,
-      hudMode: 'walk',
-      combatMode: 'open-world',
-      openWorldFight: fight,
-      lockOnEnabled: true,
-      lockedTargetId: boss?.id ?? null,
-      lockedTargetLabel: boss?.name ?? null,
+      const boss = fight.enemies[0];
+      set({
+        ...cleanupPatch,
+        phase: 'playing',
+        activePanel: null,
+        activeStoryBeatModalId: null,
+        isSailing: false,
+        hudMode: 'walk',
+        combatMode: 'open-world',
+        openWorldFight: fight,
+        combat: null,
+        navalBattle: null,
+        escapeState: null,
+        lockOnEnabled: true,
+        lockedTargetId: boss?.id ?? null,
+        lockedTargetLabel: boss?.name ?? null,
+      });
     });
+    if (!ok) return;
     soundFx.playBossTelegraph();
     state.pushToast(
       `Staged Boss: ${BOSS_ARCHETYPES[state.bossArchetype].name} (${state.telegraphStyle.toUpperCase()} telegraphs · Phase 1)`,
@@ -4290,58 +5105,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         return false;
       }
 
-      const seed = createSeedDatabase();
-      const hydratedCrew = (raw.db.crew ?? seed.crew).map((c) => ({
-        ...c,
-        fightingStyle: resolveFightingStyle(c),
-      }));
-      const hydratedDb: GameDatabase = {
-        ...seed,
-        ...raw.db,
-        crew: hydratedCrew,
-        classKits:
-          Array.isArray(raw.db.classKits) && raw.db.classKits.length > 0
-            ? raw.db.classKits
-            : seed.classKits,
-        story: raw.db.story ?? seed.story,
-      };
-      const restoredStory = raw.story ?? createInitialStorySaveState(hydratedDb);
-
-      simWorld.playerPos = { ...raw.playerPos };
-      simWorld.shipPos = { ...raw.shipPos };
-      simWorld.shipYaw = raw.shipYaw ?? 0;
-      simWorld.playerMode = raw.isSailing ? 'sail' : 'walk';
-      const restoredActiveCrewId = raw.activeCrewId ?? 'capt-rowan';
-      placeCompanionsNearPlayer(hydratedDb, restoredActiveCrewId);
-
-      set({
-        db: hydratedDb,
-        story: restoredStory,
-        activeStoryBeatModalId: null,
-        gold: raw.gold,
-        bounty: raw.bounty,
-        inventory: raw.inventory,
-        unlockedIslands: raw.unlockedIslands,
-        discoveredLandmarks: raw.discoveredLandmarks,
-        openedChests: raw.openedChests,
-        gatheredNodes: raw.gatheredNodes,
-        clearedEncounters: raw.clearedEncounters,
-        placedBuilds: raw.placedBuilds ?? [],
-        ship: raw.ship,
-        timeOfDay: raw.timeOfDay ?? 10.5,
-        weather: raw.weather ?? 'clear',
-        isSailing: Boolean(raw.isSailing),
-        hudMode: raw.isSailing ? 'sail' : 'walk',
-        combatMode: raw.combatMode ?? 'open-world',
-        activeCrewId: restoredActiveCrewId,
-        companionStatuses: {},
-        openWorldFight: null,
-        phase: 'playing',
-        activePanel: null,
-        cloudSyncBusy: false,
-      });
-      if (typeof document !== 'undefined') {
-        document.body.dataset.state = 'playing';
+      const ok = applyLoadedVoyage(raw, 'load_cloud', { cloudSyncBusy: false });
+      if (!ok) {
+        set({ cloudSyncBusy: false });
+        return false;
       }
       soundFx.playVictory();
       get().pushToast(`Loaded Slot ${slot} voyage!`, 'gold');
@@ -4995,38 +5762,51 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     );
     const seaOrigin = shipClearOfIslands ? shipCandidate : openSeaOrigin;
 
-    const naval = createNavalBattleState({
-      island: targetIsland,
-      bounty: state.bounty,
-      ship: {
-        hull: state.ship.hull,
-        maxHull: state.ship.maxHull,
-        speed: state.ship.baseSpeed,
-        cannonPower: state.ship.cannonPower,
-        upgrades: state.ship.upgradesInstalled,
-      },
-      crewBonuses: {
-        speedBonus: Math.round((state.ship.baseSpeed * bonuses.speedPct) / 100),
-        hullBonus: bonuses.extraHull,
-        cannonBonus: bonuses.cannonBonus,
-        healBonus: bonuses.healPct,
-        yieldBonus: bonuses.yieldPct,
-        moraleBonus: bonuses.moralePct,
-      },
-      seaOrigin,
-      encounterKind: opts?.encounterKind,
-      forcedFleetSize: opts?.forcedFleetSize,
+    let createdNaval: NavalBattleState | null = null;
+    const ok = transitionToMode('dedicated_naval', 'start_naval', ({ cleanupPatch }) => {
+      const naval = createNavalBattleState({
+        island: targetIsland,
+        bounty: state.bounty,
+        ship: {
+          hull: state.ship.hull,
+          maxHull: state.ship.maxHull,
+          speed: state.ship.baseSpeed,
+          cannonPower: state.ship.cannonPower,
+          upgrades: state.ship.upgradesInstalled,
+        },
+        crewBonuses: {
+          speedBonus: Math.round((state.ship.baseSpeed * bonuses.speedPct) / 100),
+          hullBonus: bonuses.extraHull,
+          cannonBonus: bonuses.cannonBonus,
+          healBonus: bonuses.healPct,
+          yieldBonus: bonuses.yieldPct,
+          moraleBonus: bonuses.moralePct,
+        },
+        seaOrigin,
+        encounterKind: opts?.encounterKind,
+        forcedFleetSize: opts?.forcedFleetSize,
+      });
+      createdNaval = naval;
+      simWorld.playerMode = 'sail';
+      set({
+        ...cleanupPatch,
+        phase: 'naval',
+        pausedFromPhase: null,
+        activePanel: null,
+        activeStoryBeatModalId: null,
+        openWorldFight: null,
+        combat: null,
+        escapeState: null,
+        navalBattle: naval,
+        openSeaNaval: { ...state.openSeaNaval, inCombat: false },
+        isSailing: true,
+        hudMode: 'sail',
+      });
     });
+    if (!ok || !createdNaval) return;
 
+    const naval = createdNaval as NavalBattleState;
     soundFx.playAlarmBell();
-    set({
-      phase: 'naval',
-      activePanel: null,
-      openWorldFight: null,
-      combat: null,
-      navalBattle: naval,
-      isSailing: true,
-    });
     state.pushToast(
       `All hands to cannons! ${naval.enemyShips.length} hostile ${naval.enemyShips.length === 1 ? 'warship' : 'warships'} spotted off ${targetIsland.name}!`,
       'crimson',
@@ -5143,12 +5923,19 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       },
     });
 
-    soundFx.playSlash();
-    set({
-      phase: 'combat',
-      combat,
-      navalBattle: { ...naval, activeBoardingShipId: targetShip.id },
+    const ok = transitionToMode('boarding', 'board_dedicated_naval', ({ cleanupPatch }) => {
+      set({
+        ...cleanupPatch,
+        phase: 'combat',
+        combat,
+        navalBattle: { ...naval, activeBoardingShipId: targetShip.id },
+        openWorldFight: null,
+        escapeState: null,
+        openSeaNaval: { ...state.openSeaNaval, inCombat: false },
+      });
     });
+    if (!ok) return;
+    soundFx.playSlash();
     state.pushToast(
       carryover.enemyHpPenaltyPct > 0
         ? `Grappling hooks latched onto ${targetShip.name}! Cannon barrage softened defenders (-${carryover.enemyHpPenaltyPct}% HP)!`
@@ -5161,7 +5948,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const state = get();
     const naval = state.navalBattle;
     if (!naval) {
-      set({ phase: 'playing' });
+      transitionToMode(state.isSailing ? 'sailing' : 'exploration', 'naval_end', ({ cleanupPatch }) => {
+        set({ ...cleanupPatch, phase: 'playing', navalBattle: null, combat: null });
+      });
       return;
     }
 
@@ -5170,27 +5959,38 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       nextInv[l.itemId] = (nextInv[l.itemId] ?? 0) + l.qty;
     }
 
-    // Push open-world Navy patrol safely away so it does not immediately re-trigger
-    simWorld.patrolPos.x = 125;
-    simWorld.patrolPos.z = -115;
-    simWorld.patrolChasing = false;
-
     const syncedHull = Math.max(
       Math.round(state.ship.maxHull * 0.25),
       Math.min(state.ship.maxHull, naval.playerShip.hull),
     );
 
-    set({
-      phase: 'playing',
-      navalBattle: null,
-      combat: null,
-      isSailing: true,
-      gold: state.gold + naval.summary.goldEarned,
-      bounty: state.bounty + naval.summary.bountyEarned,
-      inventory: nextInv,
-      ship: { ...state.ship, hull: syncedHull },
-      lastOutcome: naval.outcome === 'victory' ? 'victory' : naval.outcome === 'defeat' ? 'defeat' : state.lastOutcome,
+    const ok = transitionToMode('sailing', 'naval_end', ({ cleanupPatch }) => {
+      // Push open-world Navy patrol safely away so it does not immediately re-trigger
+      simWorld.patrolPos.x = 125;
+      simWorld.patrolPos.z = -115;
+      simWorld.patrolChasing = false;
+      simWorld.playerMode = 'sail';
+
+      set({
+        ...cleanupPatch,
+        phase: 'playing',
+        navalBattle: null,
+        combat: null,
+        isSailing: true,
+        hudMode: 'sail',
+        gold: state.gold + naval.summary.goldEarned,
+        bounty: state.bounty + naval.summary.bountyEarned,
+        inventory: nextInv,
+        ship: { ...state.ship, hull: syncedHull },
+        lastOutcome:
+          naval.outcome === 'victory'
+            ? 'victory'
+            : naval.outcome === 'defeat'
+              ? 'defeat'
+              : state.lastOutcome,
+      });
     });
+    if (!ok) return;
 
     if (naval.outcome === 'victory') {
       soundFx.playVictory();
@@ -5484,116 +6284,142 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   spawnNearbyOpenSeaSquadron: (opts) => {
     const state = get();
-    // Place Dawnbreaker at open sea if currently on foot on an island
-    if (!state.isSailing) {
-      simWorld.shipHydro.x = simWorld.shipPos.x;
-      simWorld.shipHydro.z = simWorld.shipPos.z;
-      simWorld.shipHydro.yaw = simWorld.shipYaw;
-      simWorld.shipHydro.sailGear = 'half';
-      simWorld.sailOpen = true;
+    // F3 & F8: Never spawn open-sea squadron while dedicated naval, escape, or non-boarding combat is active
+    if (
+      state.navalBattle != null ||
+      state.escapeState != null ||
+      (state.combat != null && state.combat.arenaKind !== 'ship-deck')
+    ) {
+      state.pushToast(
+        'Finish the active battle or island escape before engaging an open-sea squadron.',
+        'navy',
+        'naval',
+      );
+      return;
     }
 
-    // If Dawnbreaker is moored right beside an island pier, launch cleanly into open sea water first
-    let px = simWorld.shipHydro.x;
-    let pz = simWorld.shipHydro.z;
-    let pyaw = simWorld.shipHydro.yaw;
-    const allCollidableIslands = [...state.db.islands, ...TINY_INTERMEDIATE_ISLETS];
-    const nearAnyIsland = allCollidableIslands.some(
-      (isl) => Math.hypot(px - isl.travelPosition.x, pz - isl.travelPosition.z) < isl.radius + 26,
-    );
-    if (nearAnyIsland) {
-      px = 148;
-      pz = 92;
-      pyaw = 0.85; // Facing open Suncrest Sea lane (NE-E)
-      simWorld.shipPos.x = px;
-      simWorld.shipPos.y = 0.3;
-      simWorld.shipPos.z = pz;
-      simWorld.playerPos.x = px;
-      simWorld.playerPos.y = 1.8;
-      simWorld.playerPos.z = pz;
-      simWorld.shipYaw = pyaw;
-      simWorld.shipHydro.x = px;
-      simWorld.shipHydro.z = pz;
-      simWorld.shipHydro.yaw = pyaw;
-      simWorld.shipHydro.sailGear = 'half';
-    }
-    // Swing sailing camera behind Dawnbreaker's stern looking forward over the bow at the approaching fleet
-    simWorld.cameraYaw = Math.atan2(Math.sin(pyaw + Math.PI), Math.cos(pyaw + Math.PI));
-    const fwdX = Math.sin(pyaw);
-    const fwdZ = Math.cos(pyaw);
-    const rightX = -fwdZ;
-    const rightZ = fwdX;
+    let spawnedCount = 0;
+    const ok = transitionToMode('open_sea_naval', 'start_open_sea_naval', ({ cleanupPatch }) => {
+      // Place Dawnbreaker at open sea if currently on foot on an island
+      if (!state.isSailing) {
+        simWorld.shipHydro.x = simWorld.shipPos.x;
+        simWorld.shipHydro.z = simWorld.shipPos.z;
+        simWorld.shipHydro.yaw = simWorld.shipYaw;
+        simWorld.shipHydro.sailGear = 'half';
+        simWorld.sailOpen = true;
+      }
+      simWorld.playerMode = 'sail';
 
-    const kind = opts?.kind ?? 'patrol';
-    const rawSpawned =
-      kind === 'legendary'
-        ? [
-            createOpenSeaEnemyVessel({
-              shipClass: 'legendary',
-              x: px + fwdX * 48,
-              z: pz + fwdZ * 48,
-              yaw: pyaw + Math.PI,
-              faction: 'legendary',
-              name: 'HMS Stormcrown Sovereign',
-            }),
-          ]
-        : kind === 'convoy'
+      // If Dawnbreaker is moored right beside an island pier, launch cleanly into open sea water first
+      let px = simWorld.shipHydro.x;
+      let pz = simWorld.shipHydro.z;
+      let pyaw = simWorld.shipHydro.yaw;
+      const allCollidableIslands = [...state.db.islands, ...TINY_INTERMEDIATE_ISLETS];
+      const nearAnyIsland = allCollidableIslands.some(
+        (isl) => Math.hypot(px - isl.travelPosition.x, pz - isl.travelPosition.z) < isl.radius + 26,
+      );
+      if (nearAnyIsland) {
+        px = 148;
+        pz = 92;
+        pyaw = 0.85; // Facing open Suncrest Sea lane (NE-E)
+        simWorld.shipPos.x = px;
+        simWorld.shipPos.y = 0.3;
+        simWorld.shipPos.z = pz;
+        simWorld.playerPos.x = px;
+        simWorld.playerPos.y = 1.8;
+        simWorld.playerPos.z = pz;
+        simWorld.shipYaw = pyaw;
+        simWorld.shipHydro.x = px;
+        simWorld.shipHydro.z = pz;
+        simWorld.shipHydro.yaw = pyaw;
+        simWorld.shipHydro.sailGear = 'half';
+      }
+      // Swing sailing camera behind Dawnbreaker's stern looking forward over the bow at the approaching fleet
+      simWorld.cameraYaw = Math.atan2(Math.sin(pyaw + Math.PI), Math.cos(pyaw + Math.PI));
+      const fwdX = Math.sin(pyaw);
+      const fwdZ = Math.cos(pyaw);
+      const rightX = -fwdZ;
+      const rightZ = fwdX;
+
+      const kind = opts?.kind ?? 'patrol';
+      const rawSpawned =
+        kind === 'legendary'
           ? [
               createOpenSeaEnemyVessel({
-                shipClass: 'frigate',
-                x: px + fwdX * 36 + rightX * 14,
-                z: pz + fwdZ * 36 + rightZ * 14,
-                yaw: pyaw + Math.PI * 0.5,
-              }),
-              createOpenSeaEnemyVessel({
-                shipClass: 'brig',
-                x: px + fwdX * 42 - rightX * 16,
-                z: pz + fwdZ * 42 - rightZ * 16,
-                yaw: pyaw - Math.PI * 0.5,
+                shipClass: 'legendary',
+                x: px + fwdX * 48,
+                z: pz + fwdZ * 48,
+                yaw: pyaw + Math.PI,
+                faction: 'legendary',
+                name: 'HMS Stormcrown Sovereign',
               }),
             ]
-          : [
-              createOpenSeaEnemyVessel({
-                shipClass: 'schooner',
-                x: px + fwdX * 32 + rightX * 11,
-                z: pz + fwdZ * 32 + rightZ * 11,
-                yaw: pyaw + Math.PI * 0.65,
-              }),
-              createOpenSeaEnemyVessel({
-                shipClass: 'brig',
-                x: px + fwdX * 40 - rightX * 13,
-                z: pz + fwdZ * 40 - rightZ * 13,
-                yaw: pyaw - Math.PI * 0.65,
-              }),
-            ];
-    const spawned = opts?.maxShips ? rawSpawned.slice(0, Math.max(1, opts.maxShips)) : rawSpawned;
+          : kind === 'convoy'
+            ? [
+                createOpenSeaEnemyVessel({
+                  shipClass: 'frigate',
+                  x: px + fwdX * 36 + rightX * 14,
+                  z: pz + fwdZ * 36 + rightZ * 14,
+                  yaw: pyaw + Math.PI * 0.5,
+                }),
+                createOpenSeaEnemyVessel({
+                  shipClass: 'brig',
+                  x: px + fwdX * 42 - rightX * 16,
+                  z: pz + fwdZ * 42 - rightZ * 16,
+                  yaw: pyaw - Math.PI * 0.5,
+                }),
+              ]
+            : [
+                createOpenSeaEnemyVessel({
+                  shipClass: 'schooner',
+                  x: px + fwdX * 32 + rightX * 11,
+                  z: pz + fwdZ * 32 + rightZ * 11,
+                  yaw: pyaw + Math.PI * 0.65,
+                }),
+                createOpenSeaEnemyVessel({
+                  shipClass: 'brig',
+                  x: px + fwdX * 40 - rightX * 13,
+                  z: pz + fwdZ * 40 - rightZ * 13,
+                  yaw: pyaw - Math.PI * 0.65,
+                }),
+              ];
+      const spawned = opts?.maxShips ? rawSpawned.slice(0, Math.max(1, opts.maxShips)) : rawSpawned;
+      spawnedCount = spawned.length;
+
+      set({
+        ...cleanupPatch,
+        phase: 'playing',
+        isSailing: true,
+        hudMode: 'sail',
+        activePanel: null,
+        activeStoryBeatModalId: null,
+        openWorldFight: null,
+        combat: null,
+        navalBattle: null,
+        escapeState: null,
+        hudSailGear: simWorld.shipHydro.sailGear,
+        openSeaNaval: {
+          ...state.openSeaNaval,
+          inCombat: true,
+          activeSector: 'bow',
+          selectedVesselId: spawned[0]?.id ?? state.openSeaNaval.selectedVesselId,
+          vessels: [...state.openSeaNaval.vessels, ...spawned],
+          log: [
+            ...state.openSeaNaval.log,
+            {
+              id: `oslog-sp-${Date.now()}`,
+              text: `All hands! ${spawned.map((s) => s.name).join(' & ')} closed in on the open Suncrest Sea!`,
+              tone: 'warning' as const,
+            },
+          ].slice(-12),
+        },
+      });
+    });
+    if (!ok) return;
 
     soundFx.playAlarmBell();
-    set({
-      phase: 'playing',
-      isSailing: true,
-      activePanel: null,
-      openWorldFight: null,
-      combat: null,
-      hudSailGear: simWorld.shipHydro.sailGear,
-      openSeaNaval: {
-        ...state.openSeaNaval,
-        inCombat: true,
-        activeSector: 'bow',
-        selectedVesselId: spawned[0]?.id ?? state.openSeaNaval.selectedVesselId,
-        vessels: [...state.openSeaNaval.vessels, ...spawned],
-        log: [
-          ...state.openSeaNaval.log,
-          {
-            id: `oslog-sp-${Date.now()}`,
-            text: `All hands! ${spawned.map((s) => s.name).join(' & ')} closed in on the open Suncrest Sea!`,
-            tone: 'warning' as const,
-          },
-        ].slice(-12),
-      },
-    });
     state.pushToast(
-      `Open-Sea Squadron Engaged! ${spawned.length} hostile vessel${spawned.length > 1 ? 's' : ''} off the bow!`,
+      `Open-Sea Squadron Engaged! ${spawnedCount} hostile vessel${spawnedCount > 1 ? 's' : ''} off the bow!`,
       'crimson',
       'naval',
     );
@@ -5687,12 +6513,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       },
     });
 
-    soundFx.playSlash();
-    set({
-      phase: 'combat',
-      combat,
-      activePanel: null,
+    const ok = transitionToMode('boarding', 'board_open_sea', ({ cleanupPatch }) => {
+      set({
+        ...cleanupPatch,
+        phase: 'combat',
+        combat,
+        navalBattle: null, // F3: clear any stale legacy navalBattle on open-sea boarding
+        openWorldFight: null,
+        escapeState: null,
+        activePanel: null,
+        activeStoryBeatModalId: null,
+      });
     });
+    if (!ok) return false;
+    soundFx.playSlash();
     state.pushToast(
       `Grappled ${target.name}! Fire Pre-Boarding Swivels (5 shots) & seize the enemy deck!`,
       'gold',
@@ -6206,5 +7040,363 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     return { ok: true };
   },
 
+  // =========================================================================
+  // Standalone PvP Battle Arena (1v1 / 2v2 / 3v3 · Open-World & D&D Turn-Based)
+  // =========================================================================
+
+  openPvpLobby: () => {
+    const state = get();
+    const snapshot: PvpCampaignSnapshot =
+      state.pvpCampaignSnapshot ?? {
+        phase: state.phase === 'paused' ? 'playing' : state.phase,
+        crew: state.db.crew.map((c) => ({
+          ...c,
+          stats: { ...c.stats },
+          appearance: { ...c.appearance },
+          skills: [...c.skills],
+        })),
+        activeCrewId: state.activeCrewId,
+        playerPos: { ...simWorld.playerPos },
+        playerYaw: simWorld.playerYaw,
+        cameraYaw: simWorld.cameraYaw,
+        currentIslandId: state.currentIslandId,
+        combatMode: state.combatMode,
+        combatFeelPreset: state.combatFeelPreset,
+        isSailing: state.isSailing,
+        lockedTargetId: state.lockedTargetId,
+        lockedTargetLabel: state.lockedTargetLabel,
+        lockOnEnabled: state.lockOnEnabled,
+      };
+    const returnPhase: 'title' | 'playing' = state.pvpActive
+      ? state.pvpReturnPhase
+      : state.phase === 'title'
+        ? 'title'
+        : 'playing';
+    set({
+      pvpLobbyOpen: true,
+      pvpMatchResult: null,
+      pvpReturnPhase: returnPhase,
+      pvpCampaignSnapshot: snapshot,
+      activePanel: null,
+    });
+  },
+
+  closePvpLobby: () => {
+    const state = get();
+    if (!state.pvpActive) {
+      set({
+        pvpLobbyOpen: false,
+        pvpMatchResult: null,
+        pvpCampaignSnapshot: null,
+        phase: state.pvpReturnPhase,
+      });
+      return;
+    }
+    set({ pvpLobbyOpen: false });
+  },
+
+  updatePvpConfig: (patch) => {
+    const state = get();
+    const baseCrewIds = (state.pvpCampaignSnapshot?.crew ?? state.db.crew).map((c) => c.id);
+    const nextConfig: PvpMatchConfig = {
+      ...state.pvpConfig,
+      ...patch,
+    };
+    if (patch.format && patch.format !== state.pvpConfig.format) {
+      const targetSize = PVP_FORMAT_SIZE[patch.format];
+      nextConfig.teamACrewIds = resizeTeamSelection(nextConfig.teamACrewIds, targetSize, baseCrewIds, 0);
+      nextConfig.teamBCrewIds = resizeTeamSelection(
+        nextConfig.teamBCrewIds,
+        targetSize,
+        baseCrewIds,
+        targetSize,
+      );
+    }
+    set({ pvpConfig: nextConfig });
+  },
+
+  randomizePvpTeams: () => {
+    const state = get();
+    const baseCrewIds = (state.pvpCampaignSnapshot?.crew ?? state.db.crew).map((c) => c.id);
+    const picked = randomizePvpMatchup(state.pvpConfig.format, baseCrewIds);
+    set({
+      pvpConfig: {
+        ...state.pvpConfig,
+        teamACrewIds: picked.teamACrewIds,
+        teamBCrewIds: picked.teamBCrewIds,
+      },
+    });
+    soundFx.playDiceRoll();
+  },
+
+  swapPvpTeams: () => {
+    const state = get();
+    set({
+      pvpConfig: {
+        ...state.pvpConfig,
+        teamACrewIds: [...state.pvpConfig.teamBCrewIds],
+        teamBCrewIds: [...state.pvpConfig.teamACrewIds],
+      },
+    });
+  },
+
+  startPvpMatch: (overrideConfig) => {
+    const state = get();
+    const snapshot: PvpCampaignSnapshot =
+      state.pvpCampaignSnapshot ?? {
+        phase: state.phase === 'paused' ? 'playing' : state.phase,
+        crew: state.db.crew.map((c) => ({
+          ...c,
+          stats: { ...c.stats },
+          appearance: { ...c.appearance },
+          skills: [...c.skills],
+        })),
+        activeCrewId: state.activeCrewId,
+        playerPos: { ...simWorld.playerPos },
+        playerYaw: simWorld.playerYaw,
+        cameraYaw: simWorld.cameraYaw,
+        currentIslandId: state.currentIslandId,
+        combatMode: state.combatMode,
+        combatFeelPreset: state.combatFeelPreset,
+        isSailing: state.isSailing,
+        lockedTargetId: state.lockedTargetId,
+        lockedTargetLabel: state.lockedTargetLabel,
+        lockOnEnabled: state.lockOnEnabled,
+      };
+    const returnPhase: 'title' | 'playing' = state.pvpActive
+      ? state.pvpReturnPhase
+      : state.phase === 'title'
+        ? 'title'
+        : 'playing';
+
+    const baseCrew = snapshot.crew;
+    const baseCrewIds = baseCrew.map((c) => c.id);
+    const rawConfig = overrideConfig ?? state.pvpConfig;
+    const teamSize = PVP_FORMAT_SIZE[rawConfig.format];
+    const config: PvpMatchConfig = {
+      ...rawConfig,
+      teamACrewIds: resizeTeamSelection(rawConfig.teamACrewIds, teamSize, baseCrewIds, 0),
+      teamBCrewIds: resizeTeamSelection(rawConfig.teamBCrewIds, teamSize, baseCrewIds, teamSize),
+    };
+
+    const stage = getPvpArenaStage(config.stageId);
+    const getGroundHeight = (x: number, z: number) =>
+      getWorldTerrainHeight(state.db.islands, x, z).height;
+    const center = getPvpStageCenter(stage, state.db.islands, getGroundHeight);
+
+    const teamA = buildPvpTeamRoster(config.teamACrewIds, 'a', baseCrew);
+    const teamB = buildPvpTeamRoster(config.teamBCrewIds, 'b', baseCrew);
+    const teamAIdSet = new Set(teamA.map((m) => m.id));
+    const pvpCrewList: CrewMemberData[] = [
+      ...teamA,
+      ...baseCrew
+        .filter((c) => !teamAIdSet.has(c.id))
+        .map((c) => ({
+          ...c,
+          recruited: false,
+          stats: { ...c.stats },
+          appearance: { ...c.appearance },
+          skills: [...c.skills],
+        })),
+    ];
+
+    if (typeof document !== 'undefined') {
+      document.body.dataset.state = 'playing';
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+    }
+
+    if (config.combatMode === 'open-world') {
+      const built = buildPvpOpenWorldFight({
+        config,
+        stage,
+        center,
+        teamA,
+        teamB,
+        weaponsDb: state.db.weapons,
+        classKitsDb: state.db.classKits,
+        getGroundHeight,
+      });
+
+      const leadPos = built.teamAPositions[0] ?? center;
+      simWorld.playerPos = { x: leadPos.x, y: leadPos.y, z: leadPos.z };
+      simWorld.playerVel = { x: 0, y: 0, z: 0 };
+      simWorld.playerKnockbackVel = { x: 0, z: 0 };
+      simWorld.playerYaw = Math.PI; // Facing north (-Z) toward Team B
+      simWorld.cameraYaw = Math.PI;
+      simWorld.playerMode = 'walk';
+      simWorld.staminaLive = teamA[0].stats.maxStamina;
+      simWorld.maxStaminaLive = teamA[0].stats.maxStamina;
+
+      const nextCompanions: typeof simWorld.companions = {};
+      teamA.slice(1).forEach((member, idx) => {
+        const pos = built.teamAPositions[idx + 1] ?? {
+          x: leadPos.x + (idx + 1) * 2.4,
+          y: leadPos.y,
+          z: leadPos.z + 1.2,
+        };
+        nextCompanions[member.id] = {
+          crewId: member.id,
+          x: pos.x,
+          y: pos.y,
+          z: pos.z,
+          yaw: Math.PI,
+          walkDistance: 0,
+          behavior: 'combat',
+          wanderAngle: Math.PI,
+          wanderTimer: 2,
+          gatherTargetNodeId: null,
+          gatherTimer: 0,
+          attackCooldown: 1.0,
+          hitFlashTimer: 0,
+          lungeTimer: 0,
+        };
+      });
+      simWorld.companions = nextCompanions;
+
+      const firstEnemy = built.fight.enemies[0];
+      set({
+        phase: 'playing',
+        activePanel: null,
+        isSailing: false,
+        pvpActive: true,
+        pvpLobbyOpen: false,
+        pvpMatchResult: null,
+        pvpReturnPhase: returnPhase,
+        pvpCampaignSnapshot: snapshot,
+        pvpConfig: config,
+        combatMode: 'open-world',
+        combatFeelPreset: config.feelPreset,
+        currentIslandId: stage.islandId,
+        activeCrewId: teamA[0].id,
+        db: { ...state.db, crew: pvpCrewList },
+        openWorldFight: built.fight,
+        combat: null,
+        lockOnEnabled: true,
+        lockedTargetId: firstEnemy?.id ?? null,
+        lockedTargetLabel: firstEnemy?.name ?? null,
+      });
+      soundFx.playSailHorn();
+      get().pushToast(
+        `PvP Arena · ${config.format.toUpperCase()} Open-World live (${COMBAT_FEEL_PRESETS[config.feelPreset].label})!`,
+        'gold',
+      );
+      return;
+    }
+
+    // D&D Turn-Based PvP Arena
+    const combat = buildPvpTurnBasedCombat({
+      config,
+      stage,
+      center,
+      teamA,
+      teamB,
+      weaponsDb: state.db.weapons,
+      classKitsDb: state.db.classKits,
+      getGroundHeight,
+    });
+    simWorld.playerPos = { x: center.x, y: center.y, z: center.z + 5.6 };
+    simWorld.playerVel = { x: 0, y: 0, z: 0 };
+    simWorld.playerKnockbackVel = { x: 0, z: 0 };
+    simWorld.playerYaw = Math.PI;
+    simWorld.cameraYaw = Math.PI;
+    simWorld.companions = {};
+
+    set({
+      phase: 'combat',
+      activePanel: null,
+      isSailing: false,
+      pvpActive: true,
+      pvpLobbyOpen: false,
+      pvpMatchResult: null,
+      pvpReturnPhase: returnPhase,
+      pvpCampaignSnapshot: snapshot,
+      pvpConfig: config,
+      combatMode: 'turn-based',
+      combatFeelPreset: config.feelPreset,
+      currentIslandId: stage.islandId,
+      activeCrewId: teamA[0].id,
+      db: { ...state.db, crew: pvpCrewList },
+      openWorldFight: null,
+      combat,
+      lockedTargetId: null,
+      lockedTargetLabel: null,
+    });
+    soundFx.playDiceRoll();
+    get().pushToast(
+      `PvP Arena · ${config.format.toUpperCase()} D&D Turn-Based (${config.opponentControl === 'local-2p' ? 'Local 2P PvP' : 'Rival AI'})!`,
+      'gold',
+    );
+  },
+
+  rematchPvp: () => {
+    const state = get();
+    state.startPvpMatch(state.pvpConfig);
+  },
+
+  exitPvpArena: (reopenLobby = false) => {
+    const state = get();
+    if (reopenLobby) {
+      set({
+        openWorldFight: null,
+        combat: null,
+        pvpMatchResult: null,
+        pvpLobbyOpen: true,
+        phase: 'playing',
+        lockedTargetId: null,
+        lockedTargetLabel: null,
+      });
+      return;
+    }
+
+    const snap = state.pvpCampaignSnapshot;
+    const nextPhase: AppPhase = snap?.phase ?? state.pvpReturnPhase;
+    if (typeof document !== 'undefined') {
+      document.body.dataset.state = nextPhase === 'title' ? 'title' : 'playing';
+    }
+
+    if (snap) {
+      simWorld.playerPos = { ...snap.playerPos };
+      simWorld.playerVel = { x: 0, y: 0, z: 0 };
+      simWorld.playerYaw = snap.playerYaw;
+      simWorld.cameraYaw = snap.cameraYaw;
+      simWorld.playerMode = snap.isSailing ? 'sail' : 'walk';
+      const restoredDb = { ...state.db, crew: snap.crew };
+      placeCompanionsNearPlayer(restoredDb, snap.activeCrewId);
+      set({
+        phase: nextPhase,
+        pvpActive: false,
+        pvpLobbyOpen: false,
+        pvpMatchResult: null,
+        pvpCampaignSnapshot: null,
+        openWorldFight: null,
+        combat: null,
+        activePanel: null,
+        db: restoredDb,
+        activeCrewId: snap.activeCrewId,
+        currentIslandId: snap.currentIslandId,
+        combatMode: snap.combatMode,
+        combatFeelPreset: snap.combatFeelPreset,
+        isSailing: snap.isSailing,
+        lockedTargetId: snap.lockedTargetId,
+        lockedTargetLabel: snap.lockedTargetLabel,
+        lockOnEnabled: snap.lockOnEnabled,
+      });
+    } else {
+      set({
+        phase: state.pvpReturnPhase,
+        pvpActive: false,
+        pvpLobbyOpen: false,
+        pvpMatchResult: null,
+        pvpCampaignSnapshot: null,
+        openWorldFight: null,
+        combat: null,
+        activePanel: null,
+      });
+    }
+  },
+
   exportDatabaseJson: () => exportGameDatabaseJson(get().db),
-}));
+  };
+});

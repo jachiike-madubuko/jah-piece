@@ -25,8 +25,10 @@ import {
 } from '../game/worldMath';
 import { IslandChunk } from './IslandChunk';
 import {
+  ArenaPowerUpMesh,
   BossCharacterMesh,
   BossTelegraphMesh,
+  CombatHitFeedbackLayer,
   PirateCharacterMesh,
   RivalShipMesh,
   SeaGateBarrierMesh,
@@ -58,6 +60,11 @@ import {
   normalizeAngle,
 } from '../game/openWorldCombat';
 import { resolveMeleeStrikeProfile } from '../game/meleeStrike';
+import {
+  KNOCKBACK_DAMPING_RATE,
+  evaluateAiPowerUpTarget,
+  getBuffSpeedMultiplier,
+} from '../game/arenaMechanics';
 import { getActiveStoryBeat } from '../game/storyEngine';
 import {
   BOSS_ARCHETYPES,
@@ -477,6 +484,7 @@ function TacticalCombatArenaLayer() {
   const combatConfirmAoePoint = useGameStore((s) => s.combatConfirmAoePoint);
   const combatSetAoeHoverPoint = useGameStore((s) => s.combatSetAoeHoverPoint);
   const combatTriggerDeckHazard = useGameStore((s) => s.combatTriggerDeckHazard);
+  const showDamageVisuals = useGameStore((s) => s.showDamageVisuals);
 
   if (!combat) return null;
   const active = getActiveCombatant(combat);
@@ -686,6 +694,22 @@ function TacticalCombatArenaLayer() {
         </mesh>
       )}
 
+      {/* Lightweight Typed Hit Bursts & Floating 3D Damage Numbers */}
+      <CombatHitFeedbackLayer popups={combat.hitPopups} showDamageVisuals={showDamageVisuals} />
+
+      {/* Super Smash Bros.-Style Tactical Arena Power-Ups (Click in Move Mode to sprint onto them!) */}
+      {(combat.powerUps ?? []).map((p) => (
+        <ArenaPowerUpMesh
+          key={p.id}
+          powerUp={p}
+          onClick={() => {
+            if (combat.moveMode) {
+              combatMoveTo(p.x, p.z);
+            }
+          }}
+        />
+      ))}
+
       {/* Tactical Cover Markers (nautical supply crates on ship decks, timber barricades on land) */}
       {combat.coverPoints.map((cp, idx) => (
         <group key={idx} position={[cp.x, cp.y, cp.z]}>
@@ -704,16 +728,17 @@ function TacticalCombatArenaLayer() {
       {combat.combatants.map((c) => {
         if (c.hp <= 0) return null;
         const isActive = active?.id === c.id;
+        const isOpposing = active ? c.team !== active.team : c.team === 'enemy';
         const isSelected = combat.selectedTargetId === c.id;
         const caughtInAoe =
           isAoeAiming &&
-          c.team === 'enemy' &&
+          isOpposing &&
           aoeHover !== null &&
           Math.hypot(c.position.x - aoeHover.x, c.position.z - aoeHover.z) <= pending.aoeRadius + 0.35;
 
         const ringColor = caughtInAoe
           ? '#ffd166'
-          : isDirectAiming && c.team === 'enemy'
+          : isDirectAiming && isOpposing
             ? '#ff6b4a'
             : isSelected
               ? '#ff4d3d'
@@ -729,14 +754,14 @@ function TacticalCombatArenaLayer() {
             position={[c.position.x, c.position.y, c.position.z]}
             rotation={[0, c.team === 'party' ? Math.PI : 0, 0]}
             onPointerMove={(e) => {
-              if (isAoeAiming && c.team === 'enemy') {
+              if (isAoeAiming && isOpposing) {
                 e.stopPropagation();
                 combatSetAoeHoverPoint({ x: c.position.x, z: c.position.z });
               }
             }}
             onClick={(e) => {
               e.stopPropagation();
-              if (c.team === 'enemy') {
+              if (isOpposing) {
                 if (isDirectAiming) {
                   combatConfirmTarget(c.id);
                 } else if (isAoeAiming) {
@@ -750,8 +775,17 @@ function TacticalCombatArenaLayer() {
             <PirateCharacterMesh
               coatColor={c.coatColor}
               accentColor={c.accentColor}
-              hatStyle={c.team === 'enemy' ? 'navy' : c.role === 'captain' ? 'straw' : 'bandana'}
+              hatStyle={
+                c.team === 'enemy' && !combat.isPvp
+                  ? 'navy'
+                  : c.role === 'captain'
+                    ? 'straw'
+                    : 'bandana'
+              }
               highlightRingColor={ringColor}
+              woundRatio={1 - c.hp / Math.max(1, c.maxHp)}
+              showDamageVisuals={showDamageVisuals}
+              buffAuraColor={c.activeBuffs?.[0]?.color}
               scale={isActive || caughtInAoe ? 1.16 : 1.05}
             />
           </group>
@@ -1085,12 +1119,21 @@ function OpenWorldFightLayer() {
   const lockOnEnabled = useGameStore((s) => s.lockOnEnabled);
   const lockedTargetId = useGameStore((s) => s.lockedTargetId);
   const setLockOnEnabled = useGameStore((s) => s.setLockOnEnabled);
+  const showDamageVisuals = useGameStore((s) => s.showDamageVisuals);
 
   if (!fight) return null;
 
   return (
     <group>
       <CombatAimAndMeleePreview />
+
+      {/* Lightweight Typed Hit Bursts & Floating 3D Damage Numbers */}
+      <CombatHitFeedbackLayer popups={fight.hitPopups} showDamageVisuals={showDamageVisuals} />
+
+      {/* Super Smash Bros.-Style Floating Battle Arena Power-Ups */}
+      {(fight.powerUps ?? []).map((p) => (
+        <ArenaPowerUpMesh key={p.id} powerUp={p} />
+      ))}
 
       {/* Active Persistent Zones (Charted Tempest Storm / Drydock Barricade Cover) */}
       {fight.activeZones.map((zone) => (
@@ -1138,7 +1181,7 @@ function OpenWorldFightLayer() {
         return (
           <group key={e.id}>
             <group
-              position={[e.x, e.y, e.z]}
+              position={[e.x, e.y + (e.kbLift ?? 0) * 0.45, e.z]}
               rotation={[0, e.yaw, 0]}
               onClick={(ev) => {
                 ev.stopPropagation();
@@ -1164,8 +1207,11 @@ function OpenWorldFightLayer() {
                 <PirateCharacterMesh
                   coatColor={e.hitFlashTimer > 0 ? '#fff4d6' : e.coatColor}
                   accentColor={e.accentColor}
-                  hatStyle="navy"
+                  hatStyle={e.fightingStyle ? (e.role === 'captain' ? 'straw' : 'bandana') : 'navy'}
                   highlightRingColor={ringColor}
+                  woundRatio={1 - e.hp / Math.max(1, e.maxHp)}
+                  showDamageVisuals={showDamageVisuals}
+                  buffAuraColor={e.activeBuffs?.[0]?.color}
                   scale={e.hitFlashTimer > 0 ? 1.18 : 1.08}
                 />
               )}
@@ -1208,14 +1254,23 @@ function OpenWorldFightLayer() {
         );
       })}
 
-      {/* Expanding DBZ Slash / Energy / Team Combo / Heal / Dodge Shockwave Rings */}
+      {/* Expanding DBZ Slash / Energy / Knockback Shockwave / Power-Up VFX Pulses */}
       {fight.vfxPulses.map((p) => {
-        const isCombo = p.kind === 'combo';
-        const isFlat = p.kind === 'dodge' || p.kind === 'heal' || isCombo || p.kind === 'zone';
+        if (p.kind === 'blood') return null;
+
+        const isCombo = p.kind === 'combo' || p.kind === 'knockback' || p.kind === 'powerup';
+        const isFlat =
+          p.kind === 'dodge' ||
+          p.kind === 'heal' ||
+          p.kind === 'knockback' ||
+          p.kind === 'powerup' ||
+          isCombo ||
+          p.kind === 'zone';
+        const outerR = p.radius ?? (isCombo ? 2.55 : 1.45);
         return (
           <group key={p.id} position={[p.x, p.y, p.z]}>
             <mesh rotation={[isFlat ? -Math.PI / 2 : 0.4, 0, 0]}>
-              <ringGeometry args={isCombo ? [1.1, 2.55, 28] : [0.7, 1.45, 22]} />
+              <ringGeometry args={[Math.max(0.4, outerR * 0.55), outerR, 26]} />
               <meshBasicMaterial
                 color={p.color}
                 transparent
@@ -1274,6 +1329,7 @@ function WorldSimulationController() {
   const story = useGameStore((s) => s.story);
   const saga2Biome = useGameStore((s) => s.saga2Biome);
   const openWorldFight = useGameStore((s) => s.openWorldFight);
+  const showDamageVisuals = useGameStore((s) => s.showDamageVisuals);
   const dbCrew = db.crew;
   const saga2Spec = SAGA2_BIOMES[saga2Biome];
   const activeFighter = useMemo(
@@ -1345,7 +1401,11 @@ function WorldSimulationController() {
       );
       _camTarget.set(focusX, ac.y + (isDeck ? 1.2 : 1.1), focusZ);
       const damp = 1 - Math.exp(-6 * dt);
-      camera.position.lerp(_camDesired, damp);
+      if (camera.position.distanceTo(_camDesired) > 38) {
+        camera.position.copy(_camDesired);
+      } else {
+        camera.position.lerp(_camDesired, damp);
+      }
       if (simWorld.cameraShake > 0.01) {
         camera.position.x += (Math.random() - 0.5) * simWorld.cameraShake;
         camera.position.y += (Math.random() - 0.5) * simWorld.cameraShake;
@@ -1887,6 +1947,9 @@ function WorldSimulationController() {
       } else {
         const wantsRun = inp.sprint && Math.hypot(wishX, wishZ) > 0.1 && simWorld.staminaLive > 4;
         const feelSpeedMult = COMBAT_FEEL_PRESETS[state.combatFeelPreset].moveSpeedMult;
+        const playerBuffSpeedMult = getBuffSpeedMultiplier(
+          state.openWorldFight?.fighterBuffs?.[state.activeCrewId],
+        );
         const baseSpeed = isClimbing
           ? 4.2
           : simWorld.playerMode === 'glide'
@@ -1894,11 +1957,27 @@ function WorldSimulationController() {
             : wantsRun
               ? 11.4
               : 7.0;
-        const speed = baseSpeed * feelSpeedMult;
+        const speed = baseSpeed * feelSpeedMult * playerBuffSpeedMult;
 
-        const nextX = simWorld.playerPos.x + wishX * speed * dt;
-        const nextZ = simWorld.playerPos.z + wishZ * speed * dt;
-        const nextTerrainH = getWorldTerrainHeight(islands, nextX, nextZ).height;
+        // Smooth damped knockback slide velocity on player (keeps player safely on walkable island terrain)
+        const kbDecay = Math.exp(-KNOCKBACK_DAMPING_RATE * dt);
+        const kbStepX = simWorld.playerKnockbackVel.x * dt;
+        const kbStepZ = simWorld.playerKnockbackVel.z * dt;
+        simWorld.playerKnockbackVel.x *= kbDecay;
+        simWorld.playerKnockbackVel.z *= kbDecay;
+        if (Math.hypot(simWorld.playerKnockbackVel.x, simWorld.playerKnockbackVel.z) < 0.08) {
+          simWorld.playerKnockbackVel.x = 0;
+          simWorld.playerKnockbackVel.z = 0;
+        }
+
+        let nextX = simWorld.playerPos.x + wishX * speed * dt + kbStepX;
+        let nextZ = simWorld.playerPos.z + wishZ * speed * dt + kbStepZ;
+        let nextTerrainH = getWorldTerrainHeight(islands, nextX, nextZ).height;
+        if ((Math.abs(kbStepX) > 0.01 || Math.abs(kbStepZ) > 0.01) && nextTerrainH <= 0.25) {
+          nextX = simWorld.playerPos.x + wishX * speed * dt;
+          nextZ = simWorld.playerPos.z + wishZ * speed * dt;
+          nextTerrainH = getWorldTerrainHeight(islands, nextX, nextZ).height;
+        }
 
         // Check if standing atop a built physics structure (ramp/bridge/tower)
         let buildSupportY = -99;
@@ -2072,11 +2151,33 @@ function WorldSimulationController() {
             : allyKit.engagementBand === 'mid'
               ? 3.6
               : 0;
-        const moveSpd = Math.max(4.6, (ally.stats.speed / 12) * 5.2);
+        const allyBuffs = latestState.openWorldFight.fighterBuffs?.[ally.id];
+        const moveSpd =
+          Math.max(4.6, (ally.stats.speed / 12) * 5.2) * getBuffSpeedMultiplier(allyBuffs);
+
+        // Strategic Smash-style Power-Up Hunting for AI Companions
+        const allyPowerUpDecision = evaluateAiPowerUpTarget({
+          fighterPos: comp,
+          hp: ally.stats.hp,
+          maxHp: ally.stats.maxHp,
+          role: ally.role,
+          enemyPos: targetEnemy,
+          powerUps: latestState.openWorldFight.powerUps,
+          activeBuffs: allyBuffs,
+          maxChaseDistance: 15,
+        });
 
         let vx = 0;
         let vz = 0;
-        if (dist > desiredDist + 0.45) {
+        let desiredYaw = Math.atan2(dx, dz);
+        if (allyPowerUpDecision) {
+          const pdx = allyPowerUpDecision.pickup.x - comp.x;
+          const pdz = allyPowerUpDecision.pickup.z - comp.z;
+          const pDist = Math.hypot(pdx, pdz) || 0.01;
+          vx = (pdx / pDist) * moveSpd * 1.18;
+          vz = (pdz / pDist) * moveSpd * 1.18;
+          desiredYaw = Math.atan2(pdx, pdz);
+        } else if (dist > desiredDist + 0.45) {
           vx = (dx / dist) * moveSpd;
           vz = (dz / dist) * moveSpd;
         } else if (kiteFloor > 0 && dist < kiteFloor) {
@@ -2098,16 +2199,23 @@ function WorldSimulationController() {
           }
         }
 
-        const nx = comp.x + vx * dt;
-        const nz = comp.z + vz * dt;
+        // Physical damped knockback velocity on companion
+        const compKbDecay = Math.exp(-KNOCKBACK_DAMPING_RATE * dt);
+        const kbX = comp.kbVx ?? 0;
+        const kbZ = comp.kbVz ?? 0;
+        comp.kbVx = Math.abs(kbX * compKbDecay) < 0.08 ? 0 : kbX * compKbDecay;
+        comp.kbVz = Math.abs(kbZ * compKbDecay) < 0.08 ? 0 : kbZ * compKbDecay;
+
+        const nx = comp.x + (vx + kbX) * dt;
+        const nz = comp.z + (vz + kbZ) * dt;
         const nh = getWorldTerrainHeight(islands, nx, nz).height;
-        if (nh > 0.15) {
+        if (nh > 0.22) {
           comp.x = nx;
           comp.z = nz;
           comp.y = nh;
           comp.walkDistance += Math.hypot(vx, vz) * dt;
         }
-        comp.yaw = dampAngle(comp.yaw, Math.atan2(dx, dz), 12, dt);
+        comp.yaw = dampAngle(comp.yaw, desiredYaw, 12, dt);
       } else {
         const aut = latestState.crewAutonomy[ally.id];
         if (
@@ -2359,11 +2467,53 @@ function WorldSimulationController() {
           }
         }
 
+        const activePowerUps = latestState.openWorldFight.powerUps ?? [];
+        const claimedPickupIds = new Set<string>();
+        const collectedPowerUps: Array<{
+          pickupId: string;
+          collectorTeam: 'teamA' | 'teamB';
+          collectorId: string;
+        }> = [];
+
+        // Check active player & companion pickup collection first
+        if (activePowerUps.length > 0) {
+          for (const p of activePowerUps) {
+            if (claimedPickupIds.has(p.id)) continue;
+            if (
+              activeFighterNow.stats.hp > 0 &&
+              Math.hypot(simWorld.playerPos.x - p.x, simWorld.playerPos.z - p.z) <= p.radius + 0.5
+            ) {
+              claimedPickupIds.add(p.id);
+              collectedPowerUps.push({
+                pickupId: p.id,
+                collectorTeam: 'teamA',
+                collectorId: activeFighterNow.id,
+              });
+              continue;
+            }
+            for (const ally of recruitedAllies) {
+              if (ally.stats.hp <= 0) continue;
+              const comp = simWorld.companions[ally.id];
+              if (comp && Math.hypot(comp.x - p.x, comp.z - p.z) <= p.radius + 0.45) {
+                claimedPickupIds.add(p.id);
+                collectedPowerUps.push({
+                  pickupId: p.id,
+                  collectorTeam: 'teamA',
+                  collectorId: ally.id,
+                });
+                break;
+              }
+            }
+          }
+        }
+
         const feelCfg = COMBAT_FEEL_PRESETS[latestState.combatFeelPreset];
         const tauntedTarget =
           latestState.openWorldFight.tauntCrewId && latestState.openWorldFight.tauntTimer > 0
             ? squadTargets.find((t) => t.id === latestState.openWorldFight!.tauntCrewId)
             : undefined;
+        const enemyKbDecay = Math.exp(-KNOCKBACK_DAMPING_RATE * stepDt);
+
         const updatedEnemies = latestState.openWorldFight.enemies.map((e) => {
           if (e.hp <= 0) return e;
           const isStunned = e.statuses.some((s) => s.id === 'stunned');
@@ -2380,7 +2530,7 @@ function WorldSimulationController() {
           const dx = target.x - e.x;
           const dz = target.z - e.z;
           const dist = Math.hypot(dx, dz) || 0.01;
-          const yawToTarget = Math.atan2(dx, dz);
+          let facingYaw = Math.atan2(dx, dz);
 
           let nx = e.x;
           let nz = e.z;
@@ -2393,6 +2543,26 @@ function WorldSimulationController() {
           let telegraphMaxDuration = e.telegraphMaxDuration;
           let telegraphAttackName = e.telegraphAttackName;
 
+          // Physical damped knockback velocity + launch hop decay on enemy!
+          let kbVx = e.kbVx ?? 0;
+          let kbVz = e.kbVz ?? 0;
+          let kbLift = Math.max(0, (e.kbLift ?? 0) - stepDt * 3.8);
+          const kbMag = Math.hypot(kbVx, kbVz);
+          if (kbMag > 0.1) {
+            const tryKbX = nx + kbVx * stepDt;
+            const tryKbZ = nz + kbVz * stepDt;
+            if (getWorldTerrainHeight(islands, tryKbX, tryKbZ).height > 0.25) {
+              nx = tryKbX;
+              nz = tryKbZ;
+            }
+            kbVx *= enemyKbDecay;
+            kbVz *= enemyKbDecay;
+            if (Math.hypot(kbVx, kbVz) < 0.12) {
+              kbVx = 0;
+              kbVz = 0;
+            }
+          }
+
           // Multi-phase 50% HP Boss Awakening!
           if (e.isBoss && e.bossArchetype && bossPhase !== 2 && e.hp <= e.maxHp * 0.5) {
             const spec = BOSS_ARCHETYPES[e.bossArchetype];
@@ -2402,10 +2572,11 @@ function WorldSimulationController() {
             latestState.pushToast(`${spec.name} Phase 2: ${spec.phase2Shout}`, 'crimson');
           }
 
-          if (!isStunned) {
+          if (!isStunned && kbMag < 4.5) {
             const desiredDist = e.archetype === 'ranged' ? 8.0 : Math.max(2.1, e.attackRange * 0.8);
             const phaseSpeedBoost = e.isBoss && bossPhase === 2 ? 1.24 : 1.0;
-            const moveSpeed = Math.max(2.2, (e.speed / 12) * 3.8 * phaseSpeedBoost);
+            const buffSpeedBoost = getBuffSpeedMultiplier(e.activeBuffs);
+            const moveSpeed = Math.max(2.2, (e.speed / 12) * 3.8 * phaseSpeedBoost * buffSpeedBoost);
 
             if (telegraphTimer > 0) {
               telegraphTimer = Math.max(0, telegraphTimer - stepDt);
@@ -2433,33 +2604,86 @@ function WorldSimulationController() {
                 }
               }
             } else {
-              if (dist > desiredDist + 0.5) {
-                const step = Math.min(dist - desiredDist, moveSpeed * stepDt);
-                nx += (dx / dist) * step;
-                nz += (dz / dist) * step;
-              } else if (e.archetype === 'ranged' && dist < 5.0) {
-                nx -= (dx / dist) * moveSpeed * 0.6 * stepDt;
-                nz -= (dz / dist) * moveSpeed * 0.6 * stepDt;
-              }
+              // Strategic Smash-style Power-Up Contest for Team B Rival AI!
+              const availablePowerUps = activePowerUps.filter((p) => !claimedPickupIds.has(p.id));
+              const aiPowerUpChoice =
+                availablePowerUps.length > 0
+                  ? evaluateAiPowerUpTarget({
+                      fighterPos: { x: nx, z: nz },
+                      hp: e.hp,
+                      maxHp: e.maxHp,
+                      archetype: e.archetype,
+                      role: e.role,
+                      enemyPos: target,
+                      powerUps: availablePowerUps,
+                      activeBuffs: e.activeBuffs,
+                      maxChaseDistance: 16,
+                    })
+                  : null;
 
-              // Start visible telegraph windup when in range & cooldown ready!
-              if (e.isBoss && e.bossArchetype) {
-                const spec = BOSS_ARCHETYPES[e.bossArchetype];
-                const triggerDist = (e.telegraphRadius ?? spec.telegraphRadius) + 2.2;
-                if (dist <= triggerDist && attackCooldown <= 0) {
-                  const baseDur = spec.telegraphDuration / (bossPhase === 2 ? 1.22 : 1.0);
-                  telegraphMaxDuration = Math.max(0.75, baseDur / feelCfg.telegraphSpeedMult);
-                  telegraphTimer = telegraphMaxDuration;
-                  telegraphOriginX = nx;
-                  telegraphOriginZ = nz;
-                  telegraphAngle = yawToTarget;
-                  telegraphAttackName =
-                    bossPhase === 2 ? spec.phase2TelegraphName : spec.primaryTelegraphName;
-                  soundFx.playBossTelegraph();
+              if (aiPowerUpChoice) {
+                const pdx = aiPowerUpChoice.pickup.x - nx;
+                const pdz = aiPowerUpChoice.pickup.z - nz;
+                const pDist = Math.hypot(pdx, pdz) || 0.01;
+                const sprintStep = Math.min(pDist, moveSpeed * 1.24 * stepDt);
+                const candX = nx + (pdx / pDist) * sprintStep;
+                const candZ = nz + (pdz / pDist) * sprintStep;
+                if (getWorldTerrainHeight(islands, candX, candZ).height > 0.22) {
+                  nx = candX;
+                  nz = candZ;
                 }
-              } else if (dist <= e.attackRange + 1.4 && attackCooldown <= 0) {
-                telegraphTimer = 0.7;
+                facingYaw = Math.atan2(pdx, pdz);
+              } else {
+                if (dist > desiredDist + 0.5) {
+                  const step = Math.min(dist - desiredDist, moveSpeed * stepDt);
+                  const candX = nx + (dx / dist) * step;
+                  const candZ = nz + (dz / dist) * step;
+                  if (getWorldTerrainHeight(islands, candX, candZ).height > 0.22) {
+                    nx = candX;
+                    nz = candZ;
+                  }
+                } else if (e.archetype === 'ranged' && dist < 5.0) {
+                  const candX = nx - (dx / dist) * moveSpeed * 0.6 * stepDt;
+                  const candZ = nz - (dz / dist) * moveSpeed * 0.6 * stepDt;
+                  if (getWorldTerrainHeight(islands, candX, candZ).height > 0.22) {
+                    nx = candX;
+                    nz = candZ;
+                  }
+                }
+
+                // Start visible telegraph windup when in range & cooldown ready!
+                if (e.isBoss && e.bossArchetype) {
+                  const spec = BOSS_ARCHETYPES[e.bossArchetype];
+                  const triggerDist = (e.telegraphRadius ?? spec.telegraphRadius) + 2.2;
+                  if (dist <= triggerDist && attackCooldown <= 0) {
+                    const baseDur = spec.telegraphDuration / (bossPhase === 2 ? 1.22 : 1.0);
+                    telegraphMaxDuration = Math.max(0.75, baseDur / feelCfg.telegraphSpeedMult);
+                    telegraphTimer = telegraphMaxDuration;
+                    telegraphOriginX = nx;
+                    telegraphOriginZ = nz;
+                    telegraphAngle = facingYaw;
+                    telegraphAttackName =
+                      bossPhase === 2 ? spec.phase2TelegraphName : spec.primaryTelegraphName;
+                    soundFx.playBossTelegraph();
+                  }
+                } else if (dist <= e.attackRange + 1.4 && attackCooldown <= 0) {
+                  telegraphTimer = 0.7;
+                }
               }
+            }
+          }
+
+          // Check if enemy stepped onto an unclaimed Arena Power-Up!
+          for (const p of activePowerUps) {
+            if (claimedPickupIds.has(p.id)) continue;
+            if (Math.hypot(nx - p.x, nz - p.z) <= p.radius + 0.45) {
+              claimedPickupIds.add(p.id);
+              collectedPowerUps.push({
+                pickupId: p.id,
+                collectorTeam: 'teamB',
+                collectorId: e.id,
+              });
+              break;
             }
           }
 
@@ -2469,7 +2693,10 @@ function WorldSimulationController() {
             x: nx,
             y: ny,
             z: nz,
-            yaw: yawToTarget,
+            yaw: facingYaw,
+            kbVx,
+            kbVz,
+            kbLift,
             attackCooldown,
             telegraphTimer,
             bossPhase,
@@ -2481,7 +2708,13 @@ function WorldSimulationController() {
           };
         });
 
-        latestState.openWorldStepSimulation(stepDt, updatedEnemies, triggeredAttacks, triggeredAllyIds);
+        latestState.openWorldStepSimulation(
+          stepDt,
+          updatedEnemies,
+          triggeredAttacks,
+          triggeredAllyIds,
+          collectedPowerUps,
+        );
       }
     }
 
@@ -2659,7 +2892,11 @@ function WorldSimulationController() {
       _camTarget.set(focusX, focusY, focusZ);
     }
     const camAlpha = 1 - Math.exp(-9.5 * dt);
-    camera.position.lerp(_camDesired, camAlpha);
+    if (camera.position.distanceTo(_camDesired) > 45) {
+      camera.position.copy(_camDesired);
+    } else {
+      camera.position.lerp(_camDesired, camAlpha);
+    }
     if (camera instanceof THREE.PerspectiveCamera) {
       const targetFov = isSpyglass ? 22 : isMortar ? 62 : 54;
       if (Math.abs(camera.fov - targetFov) > 0.25) {
@@ -3011,6 +3248,9 @@ function WorldSimulationController() {
           highlightRingColor={
             openWorldFight && openWorldFight.dodgeIframeTimer > 0 ? '#3be3cf' : undefined
           }
+          woundRatio={1 - activeFighter.stats.hp / Math.max(1, activeFighter.stats.maxHp)}
+          showDamageVisuals={showDamageVisuals}
+          buffAuraColor={openWorldFight?.fighterBuffs?.[activeFighter.id]?.[0]?.color}
           scale={1.08}
         />
       </group>
@@ -3051,6 +3291,9 @@ function WorldSimulationController() {
                 accentColor={ally.appearance.accentColor}
                 hatStyle={ally.appearance.hatStyle}
                 highlightRingColor={ringColor}
+                woundRatio={1 - ally.stats.hp / Math.max(1, ally.stats.maxHp)}
+                showDamageVisuals={showDamageVisuals}
+                buffAuraColor={openWorldFight?.fighterBuffs?.[ally.id]?.[0]?.color}
                 scale={1.04}
               />
             </group>
