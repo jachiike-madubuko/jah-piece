@@ -8,9 +8,10 @@ Isolated, zero-build HTML / Three.js slice for Cycle 3 issue [#9](https://github
 
 Verified in headless Chromium (Three.js canvas renders; relative assets load; zero app/Three.js console errors).
 
-- **Pinned commit (preferred):** _(filled after push — see PR)_  
-  `https://rawcdn.githack.com/jachiike-madubuko/jah-piece/<COMMIT_SHA>/prototypes/c1-5-boss-encounter-mode/index.html`
+- **Pinned commit (preferred):** https://rawcdn.githack.com/jachiike-madubuko/jah-piece/53c5f0d1358980a25e9c3937496fa8e476f05e38/prototypes/c1-5-boss-encounter-mode/index.html
 - **Branch tip:** https://raw.githack.com/jachiike-madubuko/jah-piece/cursor/c1-5-boss-encounter-mode-9dbe/prototypes/c1-5-boss-encounter-mode/index.html
+
+rawgit.hack may show a one-time “Open the page” interstitial before the proto loads.
 
 All asset paths are relative (`./css/...`, `./js/...`).
 
