@@ -8,7 +8,7 @@ Isolated, zero-build HTML / Three.js slice for Cycle 4 issue [#12](https://githu
 
 Verified in headless Chromium (Three.js canvas renders; relative assets load; zero app/Three.js console errors).
 
-- **Pinned commit (preferred):** `PENDING_AFTER_PUSH` — replace with `https://rawcdn.githack.com/jachiike-madubuko/jah-piece/<COMMIT_SHA>/prototypes/c1-3-crew-swap-control/index.html`
+- **Pinned commit (preferred):** https://rawcdn.githack.com/jachiike-madubuko/jah-piece/f608acedee09044966d5ce1bd64c95f065b56d59/prototypes/c1-3-crew-swap-control/index.html
 - **Branch tip:** https://raw.githack.com/jachiike-madubuko/jah-piece/cursor/c1-3-crew-swap-control-4784/prototypes/c1-3-crew-swap-control/index.html
 
 rawgit.hack may show a one-time “Open the page” interstitial before the proto loads.
