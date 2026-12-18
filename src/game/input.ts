@@ -120,6 +120,11 @@ class InputController {
     this.clearHeld();
   }
 
+  /** Alias used by boss Ultimate cutscene exits and combat transitions. */
+  public flush() {
+    this.flushForTransition();
+  }
+
   public setVirtualMove(x: number, z: number) {
     this.virtualMoveX = Math.max(-1, Math.min(1, x));
     this.virtualMoveZ = Math.max(-1, Math.min(1, z));

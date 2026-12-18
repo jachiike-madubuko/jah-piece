@@ -1,0 +1,176 @@
+ROLE AND GOAL
+
+You are implementing Boss Encounter Mode in Jah-Piece ("Azure Horizon: Grand Sea Chronicles"), a 3D React 19 + Three.js (React Three Fiber and drei) + Zustand web game set in the One Piece world, with D&D-style tactical combat, real-time open-world combat, Black Flag-style naval combat, and island escape sequences.
+
+Goal: upgrade the existing boss combat prototype into a full Boss Encounter Mode overlay on open-world and turn-based combat without adding a new AppPhase. Implement:
+
+A canonical 3-phase Vane Titan blueprint (vane_titan) plus data-only mapped stubs for redwake_duelist and marrow_bulwark.
+Arena containment (soft tether, hard ring, boss leash) and default boss auto-lock with Free Aim toggle (R), snap-back, and Titan camera framing.
+Shared ground telegraph geometry (fixing cone visual/hit parity and annular wave dead code) with windup, active, and recovery segments.
+Souls-like deliberate boss cadence, dodge i-frame/recovery/stamina economy, and a boss-scoped aerial kit (double jump, mid-air dash, acrobatic flip) that clears ground telegraphs.
+Stagger/Break gauge and punish windows, plus a shared party Ultimate Meter (0–100) with 8 character-custom auto-connect cutscenes and leak-free exit cleanup.
+Bidirectional modeHandoff.ts preservation of all boss state, turn-based boss expression, and clean post-fight story modal, Escape, and deferred rival-outcome handoffs.
+
+Read these first, in this order:
+
+docs/product/specs/boss-encounter-mode.md (depth spec, audit, Vane blueprint, contracts, §6.1.1 proto findings)
+docs/product/specs/mode-transition-contract.md (no new AppPhase, coordinator invariants, Escape after boss) and docs/product/specs/crew-class-fighting-styles.md (8 styles, primer/detonator, Free Aim vs Target Lock, melee geometry, handoff)
+src/game/variations.ts, src/game/openWorldCombat.ts, src/game/combatEngine.ts, src/game/modeHandoff.ts, src/game/store.ts, src/game/input.ts, src/game/simState.ts, src/game/storyEngine.ts, src/game/escapeEngine.ts
+src/scene/OceanWorld.tsx, src/scene/ProceduralModels.tsx, src/components/GameHud.tsx, src/components/CombatHud.tsx, src/data/enemies.json, src/data/encounters.json
+Reference behavior only (do not import or edit): prototypes/c1-5-boss-encounter-mode/js/bossSpec.js and js/bossLogic.js (verified 80/80 in verify.mjs). Port the logic into TypeScript in src/. Note: the prototype uses flat feel damage values; production uses the dice expressions below through the existing rollDiceExpression and d20 pipeline (Ultimate skips the d20 miss roll for a guaranteed hit).
+CYCLE 3 LOCK-INS AND NON-NEGOTIABLE CONSTRAINTS
+Do not add AppPhase = 'boss'. Keep phase as 'title' | 'playing' | 'paused' | 'combat' | 'naval' | 'escape' | 'gameover'. Store BossEncounterRuntime as an overlay (openWorldFight.bossEncounter and combat.bossEncounter) and derive logical 'boss_fight' from overlay presence.
+One canonical blueprint (vane_titan). Author full 3-phase encounters for vane_titan. Map redwake_duelist and marrow_bulwark onto BossEncounterSpec data-only using existing BOSS_ARCHETYPES fields; do not author full new bespoke content for them in Cycle 3.
+Keybindings (no regressions):
+Ultimate: context-gated KeyF plus a clickable HUD button. On foot during an active boss fight (openWorldFight?.bossEncounter != null) when ultimateReady && !activePanel, KeyF triggers the Ultimate and suppresses triggerNearbyInteraction(). Outside boss fights, while sailing, or when the meter is not full, KeyF retains its normal interactJustPressed behavior.
+Dodge: keep on U / ControlLeft / Gamepad B (dodgeJustPressed). Do not port the prototype's Shift dodge binding, which collides with sprint (ShiftLeft / ShiftRight).
+Lock-on / Free Aim: keep R (aimToggleJustPressed) on foot in combat, and keep R as navalAimHeld while sailing.
+Burst vs Ultimate: keep the party Ultimate Meter (0–100) completely separate from C1-2 per-style class resources and Burst (I).
+Strip prototype-only debug UI. Do not port the prototype's T / "Fill Ult" button or the 8-style Ultimate selector dropdown into production HUD. The Ultimate cutscene always resolves from the active fighter's resolveFightingStyle(). Keep the existing Lab Variations bar for staging archetypes and telegraph styles, with entrySource: 'lab' skipping post-fight Escape.
+Standalone-compatible with main. C1-1's src/game/modeTransition.ts is not yet merged on main. Add inputController.flush() in src/game/input.ts if absent, and enforce exclusive-blob and cutscene guards cleanly in store.ts and modeHandoff.ts while keeping BossEncounterRuntime compatible with C1-1's logical 'boss_fight' mode.
+Backwards-compatible saves. Never serialize live boss fights (openWorldFight, combat, bossEncounter) into PersistedSaveData. Pre-existing saves must load and re-save without error.
+Deferred rival hook only. When postFight.rivalCrewId is set, emit/store RivalBossOutcomeEvent with resolution: 'deferred' on victory. Do not build recruit/destroy UI or world-state cascades.
+Ship-deck boarding stays non-boss. combat.arenaKind === 'ship-deck' still refuses OW handoff.
+VERIFIED CURRENT STATE ON main
+
+Verified against main at 3ee1849 (line numbers approximate; trust symbol names):
+
+BOSS_ARCHETYPES in src/game/variations.ts (~96–169) defines vane_titan (145 HP, def 15, str 18, spd 12, 2d8+4, range 5.2, radius 5.8, dur 1.85), redwake_duelist (120 HP), and marrow_bulwark (132 HP).
+Bug — Vane mis-inference: src/data/enemies.json (~62–65) defines Commander Vane with id: "enemy-navy-commander", name: "Commander Vane", archetype: "commander". createOpenWorldFightState (src/game/openWorldCombat.ts ~427–434) checks tpl.id.includes('vane'), which fails and silently falls through to marrow_bulwark during enc-bastion-commander. Fix this by matching explicit encounterId (postFight.storyEncounterIds) first, then tpl.id / tpl.name.
+Bug — Annular wave dead code: isPositionInsideBossTelegraph (src/game/openWorldCombat.ts ~658–679) returns false on dist > radius before the wave branch, making dist <= radius * 1.15 unreachable and wave identical to a solid ring disk.
+Bug — Hardcoded cone arc: BossTelegraphMesh (src/scene/ProceduralModels.tsx ~1327–1373) hardcodes arc = Math.PI * 0.68, while isPositionInsideBossTelegraph (openWorldCombat.ts ~673) hardcodes Math.PI * 0.34 (61.2° half / 122.4° full). Replace both with a single shared geometry helper parameterized by halfAngle (arc = 2 * halfAngle).
+Bug — Single 50% phase flip: OceanWorld.tsx (~2389–2482) only flips bossPhase = 2 at hp <= maxHp * 0.5 with a single telegraphTimer countdown — no Phase 3, no transition invulnerability, no windup/active/recovery split, no arena bounds, and no stagger gauge.
+Bug — modeHandoff.ts drops boss state: convertOpenWorldFightToTurnBased (~205–249) and convertTurnBasedToOpenWorldFight (~415–448) omit isBoss, bossArchetype, bossPhase, aura/telegraph fields, and bossEncounter. Combatant (src/game/combatEngine.ts ~77–118) and CombatState (~177–207) have no boss fields.
+Bug — Lab Escape leak & modal overlap: store.ts (~2275–2302, ~2458–2485, ~2828–2855, ~3454–3475) runs evaluateEscapeTrigger({ afterBossVictory: true }) for any isBoss enemy (including boss-test-* lab fights) and triggers Escape immediately without deferring behind activeStoryBeatModalId.
+Input (src/game/input.ts ~277–314): KeyF = interactJustPressed; KeyU/ControlLeft = dodgeJustPressed; ShiftLeft/ShiftRight = sprint; KeyR = aimToggleJustPressed (and navalAimHeld); KeyI = teamComboJustPressed; Space = jumpJustPressed. InputController currently has no flush() method.
+FILES YOU MAY TOUCH AND NEW FILES TO CREATE
+
+Existing files allowed:
+
+src/game/variations.ts (keep BOSS_ARCHETYPES compatible; link/seed BossEncounterSpec)
+src/game/openWorldCombat.ts (attach bossEncounter?: BossEncounterRuntime | null, fix createOpenWorldFightState boss inference, integrate hurtbox bonus, stagger/ultimate gains, boss dodge cadence, shared telegraph helper)
+src/game/combatEngine.ts (optional boss fields on Combatant and CombatState, TB telegraph placement/resolve, Break turn skip, Ultimate Action)
+src/game/modeHandoff.ts (preserve full boss state OW <-> TB)
+src/game/store.ts (entry/exit/retry/flee/pause/cutscene guards, entrySource, post-fight modal-before-Escape sequencing, lab Escape skip, deferred rival outcome, auto-lock on boss entry)
+src/game/input.ts (flush() method clearing held, justPressed, orbitDelta*, zoomDelta, canvasPrimaryClickPending)
+src/game/simState.ts (boss aerial/dodge recovery transient timers if kept in simWorld, reset helper on teardown/retry)
+src/game/storyEngine.ts (story beat -> boss launch metadata / RivalBossOutcomeEvent hook if needed)
+src/scene/OceanWorld.tsx (3-phase tick, arena tether/hard ring/leash, Souls cadence, aerial kit, auto-lock/Free Aim/Titan framing, Ultimate cutscene camera & context-gated KeyF)
+src/scene/ProceduralModels.tsx (BossTelegraphMesh parameterized by halfAngle, bandWidth, active flash, Phase 3 support; BossCharacterMesh phase: 1 | 2 | 3 and Break visual)
+src/components/GameHud.tsx and src/components/CombatHud.tsx (Phase badge, Poise/Stagger bar + Break cue, shared Ultimate 0–100 bar + [F] button, Lock-On badge, soft-tether warning, telegraph counterplay cue)
+src/game/rules.test.ts
+
+New files to create:
+
+src/game/bossEncounter.ts — pure TypeScript module (zero DOM/Three.js imports so Node tests run directly) containing BossEncounterSpec, BossEncounterRuntime, Vane 3-phase blueprint + Redwake/Marrow mapped stubs, shared telegraph geometry + annular wave + aerial clearance, arena bounds, stagger/break, Souls cadence helpers, Ultimate Meter + cutscene state machine, and RivalBossOutcomeEvent.
+src/game/bossEncounter.test.ts — unit and store integration tests for all contracts below.
+
+Do NOT edit: src/game/navalEngine.ts, src/game/openSeaNavalEngine.ts, src/game/escapeEngine.ts core pursuit logic, src/components/NavalBattleHud.tsx, src/components/OpenSeaNavalHud.tsx, server/, functions/, drizzle/, prototypes/, docs/.
+
+CORE CONTRACTS AND SPECIFICATIONS
+1. Data Schema & Canonical Vane Titan Blueprint
+
+Define in src/game/bossEncounter.ts (matching docs/product/specs/boss-encounter-mode.md §2.1 & §3.5):
+
+BossEncounterRuntime: specId: BossArchetypeId, encounterId: string, phaseIndex: number (1..3), staggerGauge: number, staggerMax: number, breakWindowRemaining: number (seconds in OW / turns in TB), ultimateMeter: number (0..100), ultimateReady: boolean, ultimateCutsceneActive: boolean, ultimateCutsceneRemaining?: number, arena: BossArenaRuntime, activeTelegraph: ActiveTelegraphRuntime | null, invulnRemaining: number, chainCount: number, idleForcedRemaining: number, turnRateMult: number, hyperArmor: boolean, entrySource: 'story' | 'exploration' | 'lab', rivalCrewId?: string, allowFlee: boolean, preUltCamera?: { lockOnEnabled: boolean; lockedTargetId: string | null; cameraYaw: number; cameraPitch: number; cameraZoom: number }, preUltSnapshot?: { playerPos: { x: number; y: number; z: number }; bossInvulnRemaining: number; attackCooldown: number; breakWindowRemaining: number }, pendingRivalOutcome?: RivalBossOutcomeEvent | null.
+Vane Titan (vane_titan) 3-phase script (seeded from BOSS_ARCHETYPES.vane_titan, maxHp: 145, staggerMax: 100, bodyScale: 1.48, hurtboxRadius: 0.85):
+Phase 1 — Iron Wall (hpRatio <= 1.0): moveSpeedMult: 1.0, telegraphSpeedMult: 1.0, invulnOnEnterSeconds: 0, weights anchor_cleave: 3, citadel_sweep: 1.
+Phase 2 — Sea-Gate Overdrive (hpRatio <= 0.70): moveSpeedMult: 1.24, telegraphSpeedMult: 0.85, invulnOnEnterSeconds: 1.2, shout BOSS_ARCHETYPES.vane_titan.phase2Shout, weights citadel_sweep: 3, shock_band: 2, anchor_cleave: 1.
+Phase 3 — Citadel Collapse (hpRatio <= 0.35): moveSpeedMult: 1.35, telegraphSpeedMult: 0.75, invulnOnEnterSeconds: 1.2, strict alternating anchor_cleave -> citadel_sweep -> shock_band script, telegraph damage ×1.25.
+Phase transition guardrails: on threshold cross, set invulnRemaining = 1.2s (OW) / 1 turn (TB), cancel active telegraph with no damage, end active Break without resetting staggerGauge, snap boss toward arena center if outside soft tether, reset attackCooldown to 1.0s (OW) / skip 1 action (TB), brief camera push-in (<= 0.8s) + shake.
+Vane attack library (TelegraphSpec):
+anchor_cleave (ring, radius 5.8, windup 1.10s, active 0.20s, recovery 0.70s, damageMult: 1.0)
+citadel_sweep (cone, radius 7.2, halfAngle: Math.PI * 0.34, windup 0.95s, active 0.25s, recovery 0.65s, damageMult: 1.0)
+shock_band (wave, radius 12.0, bandWidth: 0.9, windup 1.25s, active 0.35s, recovery 0.75s, damageMult: 0.9)
+Phase 2+ multiplies telegraph radius by 1.2.
+Mapped stubs: redwake_duelist (staggerMax: 85, breakDurationSeconds: 3.0, hardRadius 24, rivalCrewId: 'crimson-wake', Phase 2 at <= 0.50) and marrow_bulwark (staggerMax: 120, breakDurationSeconds: 4.0, softTether 24, hardRadius 30, Phase 2 at <= 0.50) mapped onto BossEncounterSpec data-only.
+2. Shared Telegraph Geometry, Souls Cadence & Arena Bounds
+Single source of truth (src/game/bossEncounter.ts): both BossTelegraphMesh and OW/TB hit tests must use the same geometry constants/helper:
+ring: distXZ <= radius and playerY <= boss.y + 1.35.
+cone: distXZ <= radius, abs(angleDelta(toPlayer, facingYaw)) <= halfAngle (with distXZ < 0.05 always inside), and playerY <= boss.y + 2.4. BossTelegraphMesh must take halfAngle and render arc = 2 * halfAngle (matching citadel_sweep at Math.PI * 0.34 half / Math.PI * 0.68 full).
+wave: annular band outer = radius * waveProgress, inner = max(0, outer - bandWidth) (bandWidth = 0.9); safe inside hollow; playerY <= 1.15 (ground-plane rim).
+Three-segment clock (windup -> active -> recovery):
+Windup divides by feel.telegraphSpeedMult (anime_brawl windup reduction capped at -15% in boss mode so tells stay readable; never remove recovery punish windows).
+Damage resolves only during active.
+During windup and active, boss has hyperArmor = true (no flinch from non-Break hits).
+During recovery, hyperArmor = false and boss turn rate is slowed (×0.4 = clear punish window).
+Min idle between telegraphs >= 0.35s; max 2 chained telegraphs before 0.9s forced idle.
+Souls dodge cadence (boss overlay only, extending computeDodgeProfile):
+I-frame core 0.28s, clamped to [0.28, 0.42]s; 0.22s post-dash recovery (moveSpeed ×0.45, no second ground dodge during recovery); 12 stamina cost from simWorld.staminaLive (block with toast if insufficient); boss dodge charge recharge ×1.15 slower; directional vector from movement input (default away from boss when locked and no input).
+Perfect dodge (i-frames overlap active frames): +5 stagger, +8 Ultimate, brief subtle hit-stop/slow-mo (<= 0.12s), once per telegraph.
+Failed dodge / hit: standard damage, cancels aerial flip, grants 0.35s player hit-stun.
+Show an onboarding toast on boss entry: "Boss Arena: Read the ground tells — one clean dodge, punish recovery."
+Arena containment (BossArenaRuntime): soft tether 22 m (speed ×0.55, inward camera bias, HUD warning "Return to the arena"), hard ring 28 m (cylindrical slide/pushback, fail-safe snap if stuck > 2s), boss leash 14 m (gap-close stride with <= 0.4s boss-only i-frames if kited past leash).
+3. Boss Aerial Kit & Camera Framing
+Boss aerial kit (OW boss overlay only):
+Double jump: Space while airborne once per flight (jumpImpulse * 0.85); resets on land.
+Mid-air dash: U / Ctrl / Gamepad B while airborne, max 1 per flight; spends 1 dodge charge + 8 stamina; dashDistance * 0.85; 0.20s i-frames; brief hover (gravity ×0.35 for 0.15s).
+Acrobatic flip: grounded dodge + jump, or double-jump + dodge within 0.1s; 0.32s i-frames; 0.28s landing recovery.
+Crew swap mid-air: force land cleanly before swapping; no charge refund; preserve ultimateMeter.
+Auto-lock & Titan framing:
+Every boss entry (story, exploration, lab) sets lockOnEnabled = true and lockedTargetId = bossEnemyId, lerping camera within <= 0.45s.
+R toggles Free Aim (lockOnEnabled = false) and keeps boss-framing distance without yanking yaw (soft ±18° magnetic assist only during windup). Re-pressing R snaps lock back to the boss (priority 0 in Q/E cycle). Crew swap preserves lock state.
+Locked OW distance = clamp(baseZoom + 4, 10, 22) for Titan; look-at midpoint between player and boss with lateral player bias; raise pitch floor so Titan head/torso stay in frame; aerial damping + <= 4° FOV punch on flip peak.
+Hurtbox parity (C1-2): melee hit tests add boss hurtbox radius (0.85 Titan / 0.70 Duelist / 0.80 Bulwark) to reach; Free Aim ranged tests use boss capsule radius 0.9 * bodyScale.
+4. Stagger / Break & Party Ultimate Cutscenes
+Stagger / Break:
+Gains (blocked during invulnRemaining > 0 and active Break): basic hit +4, signature non-primer +6, primer apply (primed / marked / burning / resonating) +8, detonator payoff +18 (respecting 4.0s OW / 1/round TB lockout and 2.5s player-priority window), perfect dodge +5, Twin-Tide Riposte during recovery +12, Keel Brace absorb +4.
+On staggerGauge >= staggerMax: reset gauge to 0, open Break for 3.5s (OW) / 1 turn (TB), cancel active telegraph, grant +15 Ultimate, apply -4 defense shred, multiply party damage by 1.75×, pause boss AI/telegraphs.
+Ultimate Meter (0–100, shared party, no decay):
+Gains: perfect dodge +8, landed basic hit +3, signature +6, detonator payoff +10, primer apply +4, Break opened +15, taking damage +0, phase transition +0.
+Trigger (OW): KeyF (context-gated) or HUD Ultimate button when ultimateMeter >= 100, not in cutscene, not in boss phase invuln, not in player hit-stun. Cancel any active C1-2 charge first via cancelOpenWorldCharge (50% resource refund).
+Cutscene sequence (2.8–4.2s, ultimateCutsceneActive = true): snapshot preUltCamera and preUltSnapshot (player XZ, boss invulnRemaining, attackCooldown, breakWindowRemaining); freeze boss AI, telegraphs, DoTs, and party HP; grant both invulnerability; play style-custom camera/VFX beat; at ~55% duration apply guaranteed hit (skip d20 miss, use Break multiplier if active) + style extra effect + style stagger (if not in Break):
+gale-oathblade: 4d8+8, allies in 8 m bolstered (4s / 1 turn), +12 stagger
+twin-tide-bladesman: 5d8+6, apply bleeding, +20 stagger if during Break
+weather-mage: 4d6+10 (powerMastery), apply primed, small storm zone 3s
+hearth-striker: 4d8+7, apply burning, self Heat +20
+keel-bulwark: 3d10+8, defense shred -4 (5s / 1 turn), +15 stagger
+tide-mender: 3d6+6, party heal 14 split, cleanse one DoT on all
+crows-nest-marksman: 5d8+5 (auto-crit presentation), apply marked
+shanty-weaver: 3d8+6, all allies resonating + bolstered (4s / 1 turn), +8 stagger
+Exit cleanup (critical): set ultimateMeter = 0, ultimateReady = false, ultimateCutsceneActive = false; snap player XZ back to preUltSnapshot.playerPos if drifted; clear player cutscene invulnerability and restore preUltSnapshot.bossInvulnRemaining (never leave cutscene invulnerability padding on the boss); unpause telegraph; restore preUltCamera; re-assert Target Lock on boss if alive; call inputController.flush(); resume timers.
+Guards: block pause, flee, mode toggle (setCombatMode), and nested Ultimates while ultimateCutsceneActive is true.
+5. modeHandoff.ts, Turn-Based Boss Expression & Post-Fight Handoffs
+Bidirectional modeHandoff.ts:
+Refuse OW <-> TB toggle if ultimateCutsceneActive is true. Force player grounded before converting.
+Preserve across OW -> TB and TB -> OW: boss hp/maxHp, phaseIndex/bossPhase, staggerGauge, breakWindowRemaining (secondsToTurns / turnsToSeconds at MODE_HANDOFF_SECONDS_PER_TURN = 4.0), ultimateMeter/ultimateReady, arena center/radii, lockOnEnabled <-> selectedTargetId, and boss identity fields (isBoss, bossArchetype, bossAuraColor, coatColor, accentColor) on Combatant and OpenWorldEnemy.
+Cancel any active OW telegraph safely on convert and store cooldown intent so the boss does not re-cast instantly on turn 1.
+Turn-based boss expression:
+Render/preview boss telegraph AoE zone on the TB arena floor; ending movement outside the zone represents the dodge fantasy; Break skips the boss's action turn; Ultimate is an Action when ultimateMeter >= 100 (auto-targets boss, plays modal/letterboxed style clip, guaranteed hit, spends meter); raise TB isometric camera height by +2.5 centered on arenaCenter.
+Post-fight handoffs:
+Victory: clear boss overlay and fight blobs -> apply rewards/XP/bounty/loot/quest/island control -> applyStoryCombatOutcome(encounterId, 'won') -> if rivalCrewId is set, store RivalBossOutcomeEvent (resolution: 'deferred') -> if activeStoryBeatModalId is open, wait until the modal closes before calling evaluateEscapeTrigger({ afterBossVictory: true }) -> skip Escape completely when entrySource === 'lab'.
+Defeat: clear overlay, write story 'lost', discard ultimateMeter, offer story Retry modal (re-enter Phase 1 with boss HP/stagger/ultimate reset and auto-lock re-enabled).
+Flee: allowed in exploration/lab (blocked during ultimateCutsceneActive and when allowFlee === false), step back to arena edge, keep party HP/resources per C1-2, no Escape.
+6. HUD Contracts
+Boss HP bar with [P1] / [P2] / [P3] phase badge, Poise / Stagger gauge, and distinct BREAK! banner during break windows.
+Shared Ultimate Meter (0–100) bar showing the active fighter's style ultimate name and a clickable [F] ULTIMATE button when ready (no test Fill button or style dropdown).
+Soft-tether warning ("Return to the arena") when outside 22 m; Lock-On vs Free Aim indicator ([R]); telegraph attack name + dodge/punish cue.
+Never print undefined in combat log entries.
+VERIFICATION AND TEST CHECKLIST
+
+Run npx tsc --noEmit and npx tsx --test src/game/*.test.ts. All 60 existing tests (rules.test.ts: 30, openSeaNaval.test.ts: 23, fightingStyles.test.ts: 7) must still pass, plus new tests in src/game/bossEncounter.test.ts (and rules.test.ts):
+
+ Archetype inference: createOpenWorldFightState for enc-bastion-commander (enemy-navy-commander) resolves vane_titan (not marrow_bulwark).
+ Telegraph geometry & aerial clears: BossTelegraphMesh cone arc equals 2 * halfAngle from the shared helper; ring clears above boss.y + 1.35, cone clears above boss.y + 2.4, wave has a safe hollow inside outer - bandWidth and clears above 1.15.
+ Souls dodge & aerial kit: ground dodge costs 12 stamina, clamps i-frames to [0.28, 0.42]s, enforces 0.22s recovery (blocks dodge spam), awards +5 stagger and +8 Ultimate on perfect dodge; double jump (max 1), mid-air dash (8 stamina, 0.20s i-frames, max 1), and flip (0.32s i-frames) behave per spec.
+ 3-phase Vane & stagger/break: <= 70% enters Phase 2 (1.2s invuln, cancels telegraph/break, preserves stagger gauge), <= 35% enters Phase 3; stagger max (100) opens 3.5s Break (1.75× damage, -4 def, +15 Ultimate).
+ Ultimate & exit cleanup: meter fills 0–100 (0 on damage/phase); cutscene pauses timers, applies guaranteed hit once at ~55%, resets meter to 0, restores pre-cutscene boss invuln, restores preUltCamera + boss lock, snaps drifted player XZ, calls inputController.flush(), and blocks pause/flee/mode-toggle while active.
+ modeHandoff.ts round-trip: OW -> TB -> OW mid-Phase-2 preserves boss HP, phaseIndex, staggerGauge, Break remaining, ultimateMeter, lockOnEnabled, arena, and isBoss/bossArchetype; refuses handoff during cutscene.
+ Post-fight & regressions: entrySource: 'lab' victory skips Escape; story victory with activeStoryBeatModalId sequences modal confirm before Escape; KeyF still interacts outside boss fights and while sailing; Shift still sprints; R still holds naval aim while sailing; boarding still refuses OW; old saves load cleanly.
+ Manual smoke: (1) Lab spawn Vane -> auto-locked -> dodge ring/cone/wave -> aerial clear ring -> fill Ultimate via combat -> [F] cutscene -> return with lock restored -> Break -> kill -> no Escape. (2) Bastion Commander story victory -> modal -> Escape pursuit. (3) OW <-> TB <-> OW mid-Phase-2.
+DELIVERABLE
+
+Implement in this order, keeping every step buildable:
+
+src/game/bossEncounter.ts (types, Vane 3-phase blueprint, Redwake/Marrow mapped stubs, shared telegraph geometry + annular wave + aerial clears, arena bounds, stagger/break, dodge cadence, Ultimate state machine, RivalBossOutcomeEvent) + unit tests.
+src/scene/ProceduralModels.tsx (BossTelegraphMesh shared halfAngle + bandWidth + active flash, BossCharacterMesh 3-phase & Break visuals).
+src/game/input.ts (flush()) and src/game/simState.ts (boss transient reset helper).
+src/game/openWorldCombat.ts (fix enc-bastion-commander -> vane_titan inference, attach bossEncounter overlay, hurtbox bonus, stagger/ultimate gains, dodge cadence).
+src/scene/OceanWorld.tsx (3-phase AI/cadence tick, arena tether/hard ring/leash, aerial kit, auto-lock/Free Aim/Titan framing, context-gated KeyF, Ultimate cutscene camera/timer freeze/exit cleanup).
+src/game/combatEngine.ts and src/game/modeHandoff.ts (boss fields on Combatant/CombatState, full OW <-> TB boss preservation, TB telegraph placement, Break turn skip, TB Ultimate Action, camera +2.5).
+src/game/store.ts and src/game/storyEngine.ts (auto-lock on every boss entry, cutscene guards, entrySource, modal-before-Escape sequencing, lab Escape skip, deferred rival hook, story Retry).
+src/components/GameHud.tsx and src/components/CombatHud.tsx (phase badge, poise/stagger bar, Break cue, shared Ultimate 0–100 bar + [F] button, soft-tether warning, Lock-On badge).
+src/game/bossEncounter.test.ts and src/game/rules.test.ts covering the full checklist.
+Run npx tsc --noEmit and npx tsx --test src/game/*.test.ts.
+
+When finished, summarize which files changed, any place you deviated from this prompt and why, and anything you could not verify.

@@ -115,19 +115,20 @@ export function resolveMeleeStrikeProfile(
 export function isInMeleeStrike(
   attackerPos: { x: number; z: number },
   facingYaw: number,
-  targetPos: { x: number; z: number },
+  targetPos: { x: number; z: number; hurtboxRadius?: number },
   profile: MeleeProfile,
 ): boolean {
   const dx = targetPos.x - attackerPos.x;
   const dz = targetPos.z - attackerPos.z;
   const dist = Math.hypot(dx, dz);
-  if (dist < MELEE_REACH_EPSILON) return true;
-  if (dist > profile.reach + MELEE_REACH_EPSILON) return false;
+  const hurtbox = Math.max(0, targetPos.hurtboxRadius ?? 0);
+  if (dist < MELEE_REACH_EPSILON + hurtbox) return true;
+  if (dist > profile.reach + hurtbox + MELEE_REACH_EPSILON) return false;
   const toTargetYaw = Math.atan2(dx, dz);
   return Math.abs(shortestAngleDelta(toTargetYaw, facingYaw)) <= profile.halfArcRad + MELEE_ANGLE_EPSILON;
 }
 
-export function filterMeleeTargets<T extends { x: number; z: number }>(
+export function filterMeleeTargets<T extends { x: number; z: number; hurtboxRadius?: number }>(
   attackerPos: { x: number; z: number },
   facingYaw: number,
   targets: readonly T[],
@@ -160,7 +161,9 @@ export function distancePointToSegmentXZ(
   return Math.hypot(px - cx, pz - cz);
 }
 
-export interface RangedTargetFilterInput<T extends { id: string; x: number; z: number }> {
+export interface RangedTargetFilterInput<
+  T extends { id: string; x: number; z: number; capsuleRadius?: number },
+> {
   origin: { x: number; z: number };
   aimMode: AimMode;
   aimPoint?: { x: number; z: number } | null;
@@ -172,7 +175,9 @@ export interface RangedTargetFilterInput<T extends { id: string; x: number; z: n
   pierce?: boolean;
 }
 
-export function filterRangedTargets<T extends { id: string; x: number; z: number }>(
+export function filterRangedTargets<
+  T extends { id: string; x: number; z: number; capsuleRadius?: number },
+>(
   input: RangedTargetFilterInput<T>,
 ): { hits: T[]; noLockCue: boolean; aimYaw: number; beamEnd: { x: number; z: number } } {
   const {
@@ -202,11 +207,12 @@ export function filterRangedTargets<T extends { id: string; x: number; z: number
     const dz = locked.z - origin.z;
     const dist = Math.hypot(dx, dz);
     const aimYaw = dist > 0.01 ? Math.atan2(dx, dz) : facingYaw;
+    const targetExtra = Math.max(0, locked.capsuleRadius ?? 0);
     const beamEnd = {
-      x: origin.x + Math.sin(aimYaw) * Math.min(effectiveRange, Math.max(1, dist)),
-      z: origin.z + Math.cos(aimYaw) * Math.min(effectiveRange, Math.max(1, dist)),
+      x: origin.x + Math.sin(aimYaw) * Math.min(effectiveRange + targetExtra, Math.max(1, dist)),
+      z: origin.z + Math.cos(aimYaw) * Math.min(effectiveRange + targetExtra, Math.max(1, dist)),
     };
-    if (dist > effectiveRange) {
+    if (dist > effectiveRange + targetExtra) {
       return { hits: [], noLockCue: false, aimYaw, beamEnd };
     }
     return { hits: [locked], noLockCue: false, aimYaw, beamEnd };
@@ -235,10 +241,11 @@ export function filterRangedTargets<T extends { id: string; x: number; z: number
 
   const candidates = targets
     .filter((t) => {
+      const targetExtra = Math.max(0, t.capsuleRadius ?? 0);
       const dist = Math.hypot(t.x - origin.x, t.z - origin.z);
-      if (dist > effectiveRange) return false;
+      if (dist > effectiveRange + targetExtra) return false;
       const segDist = distancePointToSegmentXZ(t.x, t.z, origin.x, origin.z, beamEnd.x, beamEnd.z);
-      return segDist <= corridor;
+      return segDist <= corridor + targetExtra;
     })
     .sort((a, b) => {
       if (aimPoint) {

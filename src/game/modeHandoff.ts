@@ -29,6 +29,7 @@ import {
   getClassKitByStyle,
 } from './openWorldCombat';
 import { CombatFeelPresetId } from './variations';
+import { BossEncounterRuntime, computeBossDodgeProfile } from './bossEncounter';
 
 export const MODE_HANDOFF_SECONDS_PER_TURN = 4.0;
 
@@ -273,6 +274,7 @@ export function convertOpenWorldFightToTurnBased(params: {
       ...(enemy.isBoss !== undefined ? { isBoss: enemy.isBoss } : {}),
       ...(enemy.bossArchetype !== undefined ? { bossArchetype: enemy.bossArchetype } : {}),
       ...(enemy.bossPhase !== undefined ? { bossPhase: enemy.bossPhase } : {}),
+      ...(enemy.bossAuraColor !== undefined ? { bossAuraColor: enemy.bossAuraColor } : {}),
       ...(enemy.telegraphStyle !== undefined ? { telegraphStyle: enemy.telegraphStyle } : {}),
     });
   }
@@ -291,7 +293,39 @@ export function convertOpenWorldFightToTurnBased(params: {
   }
   if (turnIndex < 0) turnIndex = 0;
 
-  const firstAliveEnemy = combatants.find((c) => c.team === 'enemy' && c.hp > 0);
+  const bossEncounterForTb: BossEncounterRuntime | null = fight.bossEncounter
+    ? {
+        ...fight.bossEncounter,
+        arena: {
+          ...fight.bossEncounter.arena,
+          center: { ...fight.bossEncounter.arena.center },
+          playerOutsideSoftTether: false,
+        },
+        activeTelegraph: null,
+        handoffTelegraphCooldown: 2.0,
+        breakWindowRemaining:
+          fight.bossEncounter.breakWindowRemaining > 0
+            ? turnsToSeconds(secondsToTurns(fight.bossEncounter.breakWindowRemaining))
+            : 0,
+        defenseShredRemaining:
+          fight.bossEncounter.defenseShredRemaining > 0
+            ? turnsToSeconds(secondsToTurns(fight.bossEncounter.defenseShredRemaining))
+            : 0,
+        ultimateCutsceneActive: false,
+        ultimateCutsceneRemaining: undefined,
+        ultimateCutsceneDuration: undefined,
+        ultimateCutsceneStyleId: undefined,
+        ultimateCutsceneActorId: undefined,
+        ultimateCutsceneImpactApplied: false,
+        preUltCamera: undefined,
+        preUltSnapshot: undefined,
+      }
+    : null;
+
+  const bossCombatantAlive = bossEncounterForTb
+    ? combatants.find((c) => c.team === 'enemy' && c.isBoss && c.hp > 0)
+    : undefined;
+  const firstAliveEnemy = bossCombatantAlive ?? combatants.find((c) => c.team === 'enemy' && c.hp > 0);
   const livingEnemies = combatants.filter((c) => c.team === 'enemy' && c.hp > 0);
   const livingParty = combatants.filter((c) => c.team === 'party' && c.hp > 0);
 
@@ -300,7 +334,7 @@ export function convertOpenWorldFightToTurnBased(params: {
     encounterName: fight.encounterName,
     islandId: fight.islandId,
     arenaKind: 'island',
-    arenaCenter: { ...params.playerPos },
+    arenaCenter: bossEncounterForTb ? { ...bossEncounterForTb.arena.center } : { ...params.playerPos },
     round: 1,
     turnIndex,
     combatants,
@@ -332,6 +366,7 @@ export function convertOpenWorldFightToTurnBased(params: {
     hitPopups: [...(fight.hitPopups ?? [])],
     powerUps: [...(fight.powerUps ?? [])],
     powerUpSpawnRound: 2,
+    bossEncounter: bossEncounterForTb,
     outcome:
       livingEnemies.length === 0 ? 'victory' : livingParty.length === 0 ? 'defeat' : 'ongoing',
   };
@@ -489,6 +524,7 @@ export function convertTurnBasedToOpenWorldFight(params: {
       ...(ec.isBoss !== undefined ? { isBoss: ec.isBoss } : {}),
       ...(ec.bossArchetype !== undefined ? { bossArchetype: ec.bossArchetype } : {}),
       ...(ec.bossPhase !== undefined ? { bossPhase: ec.bossPhase } : {}),
+      ...(ec.bossAuraColor !== undefined ? { bossAuraColor: ec.bossAuraColor } : {}),
       ...(ec.telegraphStyle !== undefined ? { telegraphStyle: ec.telegraphStyle } : {}),
     };
   });
@@ -514,7 +550,32 @@ export function convertTurnBasedToOpenWorldFight(params: {
     if (used) detonationLockouts[eid] = DETONATION_LOCKOUT_SECONDS;
   }
 
-  const dodgeProfile = computeDodgeProfile(activeFighter.stats.speed, feelPreset);
+  const bossEncounterForOw: BossEncounterRuntime | null = params.combat.bossEncounter
+    ? {
+        ...params.combat.bossEncounter,
+        arena: {
+          ...params.combat.bossEncounter.arena,
+          center: { ...params.combat.bossEncounter.arena.center },
+          playerOutsideSoftTether: false,
+        },
+        activeTelegraph: null,
+        handoffTelegraphCooldown: 1.5,
+        idleForcedRemaining: Math.max(params.combat.bossEncounter.idleForcedRemaining, 1.5),
+        ultimateCutsceneActive: false,
+        ultimateCutsceneRemaining: undefined,
+        ultimateCutsceneDuration: undefined,
+        ultimateCutsceneStyleId: undefined,
+        ultimateCutsceneActorId: undefined,
+        ultimateCutsceneImpactApplied: false,
+        preUltCamera: undefined,
+        preUltSnapshot: undefined,
+      }
+    : null;
+
+  const baseDodgeProfile = computeDodgeProfile(activeFighter.stats.speed, feelPreset);
+  const dodgeProfile = bossEncounterForOw
+    ? computeBossDodgeProfile(baseDodgeProfile)
+    : baseDodgeProfile;
 
   const tauntCrewId =
     params.combat.tauntActorId && (params.combat.tauntTurnsLeft ?? 0) > 0
@@ -569,6 +630,7 @@ export function convertTurnBasedToOpenWorldFight(params: {
     hitPopups: [...(params.combat.hitPopups ?? [])],
     powerUps: [...(params.combat.powerUps ?? [])],
     powerUpSpawnTimer: 8.5,
+    bossEncounter: bossEncounterForOw,
     fighterBuffs: Object.fromEntries(
       partyCombatants
         .filter((pc) => (pc.activeBuffs?.length ?? 0) > 0)

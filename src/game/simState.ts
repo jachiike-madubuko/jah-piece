@@ -88,6 +88,20 @@ export interface SimWorldState {
   isPlayerMoving: boolean;
   hoveredPreviewSlot: 'J' | 'K' | 'L' | 'I' | null;
 
+  // Boss Encounter Mode transient aerial/dodge/hit-stun/containment fields
+  bossJumpsUsed: number;
+  bossAirDashesUsed: number;
+  bossDodgeRecoveryTimer: number;
+  bossHitStunTimer: number;
+  bossFlipActive: boolean;
+  bossFlipPeakTimer: number;
+  bossMidAirHoverTimer: number;
+  bossLastDoubleJumpTime: number;
+  bossLastGroundDodgeTime: number;
+  bossSlowMoTimer: number;
+  bossLeashStrideTimer: number;
+  bossOutsideHardRingTimer: number;
+
   // Live 3D roaming & combat crew companions (keyed by CrewMemberData.id)
   companions: Record<string, CompanionSimState>;
 }
@@ -150,6 +164,19 @@ export function createInitialSimState(): SimWorldState {
     isPlayerMoving: false,
     hoveredPreviewSlot: null,
 
+    bossJumpsUsed: 0,
+    bossAirDashesUsed: 0,
+    bossDodgeRecoveryTimer: 0,
+    bossHitStunTimer: 0,
+    bossFlipActive: false,
+    bossFlipPeakTimer: 0,
+    bossMidAirHoverTimer: 0,
+    bossLastDoubleJumpTime: -10,
+    bossLastGroundDodgeTime: -10,
+    bossSlowMoTimer: 0,
+    bossLeashStrideTimer: 0,
+    bossOutsideHardRingTimer: 0,
+
     companions: {},
   };
 }
@@ -168,5 +195,17 @@ export function resetTransientCombatSim(sim: SimWorldState = simWorld): void {
   sim.playerKnockbackVel = { x: 0, z: 0 };
   sim.jumpBufferTimer = 0;
   sim.isPlayerMoving = false;
+  sim.bossJumpsUsed = 0;
+  sim.bossAirDashesUsed = 0;
+  sim.bossDodgeRecoveryTimer = 0;
+  sim.bossHitStunTimer = 0;
+  sim.bossFlipActive = false;
+  sim.bossFlipPeakTimer = 0;
+  sim.bossMidAirHoverTimer = 0;
+  sim.bossLastDoubleJumpTime = -10;
+  sim.bossLastGroundDodgeTime = -10;
+  sim.bossSlowMoTimer = 0;
+  sim.bossLeashStrideTimer = 0;
+  sim.bossOutsideHardRingTimer = 0;
 }
 

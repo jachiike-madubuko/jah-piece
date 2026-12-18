@@ -15,6 +15,13 @@ import {
   CombatHitPopup,
   computeBloodiedCoatTint,
 } from '../game/combatHitFeedback';
+import {
+  BOSS_CONE_HALF_ANGLE,
+  BOSS_WAVE_BAND_WIDTH,
+  BossPhaseIndex,
+  TelegraphSegment,
+  coneVisualFullAngle,
+} from '../game/bossEncounter';
 import { BossArchetypeId, Saga2BiomeId, TelegraphStyleId } from '../game/variations';
 import {
   getContactShadowTexture,
@@ -1234,23 +1241,28 @@ export function BossCharacterMesh({
   auraColor,
   phase = 1,
   hitFlash = false,
+  isBroken = false,
   highlightRingColor,
 }: {
   archetype: BossArchetypeId;
   coatColor: string;
   accentColor: string;
   auraColor: string;
-  phase?: 1 | 2;
+  phase?: BossPhaseIndex;
   hitFlash?: boolean;
+  isBroken?: boolean;
   highlightRingColor?: string;
 }) {
   const isTitan = archetype === 'vane_titan';
   const isDuelist = archetype === 'redwake_duelist';
   const bodyScale = isTitan ? 1.48 : isDuelist ? 1.28 : 1.38;
-  const activeCoat = hitFlash ? '#fff6dc' : coatColor;
+  const activeCoat = hitFlash ? '#fff6dc' : isBroken ? '#8fd8e8' : coatColor;
+  const isEnraged = phase >= 2;
+  const isPhase3 = phase === 3;
+  const activeAura = isPhase3 ? '#ff3b30' : auraColor;
 
   return (
-    <group scale={bodyScale}>
+    <group scale={bodyScale} rotation={[isBroken ? 0.14 : 0, 0, 0]}>
       <ContactShadowDisc radius={1.08} y={0.03} />
 
       {/* Ground Lock / Telegraph Ring */}
@@ -1261,17 +1273,47 @@ export function BossCharacterMesh({
         </mesh>
       )}
 
-      {/* Phase 2 Awakening Aura Rings */}
-      {phase === 2 && (
+      {/* Break / Stagger Collapse Ring */}
+      {isBroken && (
+        <group>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.14, 0]}>
+            <ringGeometry args={[1.18, 1.54, 32]} />
+            <meshBasicMaterial color="#38bdf8" transparent opacity={0.9} side={THREE.DoubleSide} />
+          </mesh>
+          <mesh position={[0, 2.38, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.42, 0.045, 8, 24]} />
+            <meshStandardMaterial color="#38bdf8" emissive="#0ea5e9" emissiveIntensity={2.0} roughness={0.2} />
+          </mesh>
+        </group>
+      )}
+
+      {/* Phase 2 & Phase 3 Awakening Aura Rings */}
+      {isEnraged && !isBroken && (
         <group>
           <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.11, 0]}>
-            <ringGeometry args={[1.28, 1.62, 32]} />
-            <meshBasicMaterial color={auraColor} transparent opacity={0.85} side={THREE.DoubleSide} />
+            <ringGeometry args={[1.28, isPhase3 ? 1.78 : 1.62, 32]} />
+            <meshBasicMaterial color={activeAura} transparent opacity={isPhase3 ? 0.92 : 0.85} side={THREE.DoubleSide} />
           </mesh>
           <mesh position={[0, 1.32, 0]} rotation={[0.35, 0.4, 0.15]}>
-            <torusGeometry args={[0.92, 0.055, 8, 28]} />
-            <meshStandardMaterial color={auraColor} emissive={auraColor} emissiveIntensity={1.8} roughness={0.2} />
+            <torusGeometry args={[0.92, isPhase3 ? 0.07 : 0.055, 8, 28]} />
+            <meshStandardMaterial
+              color={activeAura}
+              emissive={activeAura}
+              emissiveIntensity={isPhase3 ? 2.4 : 1.8}
+              roughness={0.2}
+            />
           </mesh>
+          {isPhase3 && (
+            <mesh position={[0, 1.48, 0]} rotation={[-0.45, -0.3, -0.22]}>
+              <torusGeometry args={[1.08, 0.055, 8, 28]} />
+              <meshStandardMaterial
+                color="#fbbf24"
+                emissive="#f59e0b"
+                emissiveIntensity={2.1}
+                roughness={0.18}
+              />
+            </mesh>
+          )}
         </group>
       )}
 
@@ -1304,8 +1346,8 @@ export function BossCharacterMesh({
         <octahedronGeometry args={[0.16, 0]} />
         <meshStandardMaterial
           color={accentColor}
-          emissive={phase === 2 ? auraColor : '#000000'}
-          emissiveIntensity={phase === 2 ? 1.5 : 0}
+          emissive={isEnraged ? activeAura : '#000000'}
+          emissiveIntensity={isPhase3 ? 2.2 : isEnraged ? 1.5 : 0}
           roughness={0.2}
           metalness={0.9}
         />
@@ -1373,8 +1415,8 @@ export function BossCharacterMesh({
               <coneGeometry args={[0.22, 0.55, 4]} />
               <meshStandardMaterial
                 color="#dce4ee"
-                emissive={phase === 2 ? auraColor : '#000000'}
-                emissiveIntensity={phase === 2 ? 1.1 : 0}
+                emissive={isEnraged ? activeAura : '#000000'}
+                emissiveIntensity={isPhase3 ? 1.9 : isEnraged ? 1.1 : 0}
                 roughness={0.2}
                 metalness={0.92}
               />
@@ -1403,8 +1445,8 @@ export function BossCharacterMesh({
                 <boxGeometry args={[0.07, 1.42, 0.12]} />
                 <meshStandardMaterial
                   color="#f5d0a9"
-                  emissive={phase === 2 ? '#ff4500' : '#d95b16'}
-                  emissiveIntensity={phase === 2 ? 1.5 : 0.7}
+                  emissive={isEnraged ? '#ff4500' : '#d95b16'}
+                  emissiveIntensity={isPhase3 ? 2.0 : isEnraged ? 1.5 : 0.7}
                   roughness={0.2}
                   metalness={0.88}
                 />
@@ -1449,8 +1491,8 @@ export function BossCharacterMesh({
               <dodecahedronGeometry args={[0.28, 0]} />
               <meshStandardMaterial
                 color="#9ca3af"
-                emissive={phase === 2 ? auraColor : '#000000'}
-                emissiveIntensity={phase === 2 ? 1.2 : 0}
+                emissive={isEnraged ? activeAura : '#000000'}
+                emissiveIntensity={isPhase3 ? 1.8 : isEnraged ? 1.2 : 0}
                 roughness={0.28}
                 metalness={0.88}
               />
@@ -1472,26 +1514,40 @@ export function BossTelegraphMesh({
   progress = 0.5,
   yaw = 0,
   color = '#ff3b30',
+  halfAngle = BOSS_CONE_HALF_ANGLE,
+  bandWidth = BOSS_WAVE_BAND_WIDTH,
+  segment = 'windup',
+  waveProgress,
 }: {
   style: TelegraphStyleId;
   radius: number;
   progress: number;
   yaw?: number;
   color?: string;
+  halfAngle?: number;
+  bandWidth?: number;
+  segment?: TelegraphSegment;
+  waveProgress?: number;
 }) {
   const clampedProgress = Math.max(0.06, Math.min(1, progress));
+  const isActive = segment === 'active';
+  const isRecovery = segment === 'recovery';
+  const primaryColor = isActive ? '#ff6a00' : isRecovery ? '#38bdf8' : color;
+  const fillColor = isActive ? '#fff0b3' : isRecovery ? '#7dd3fc' : '#ff8533';
+  const baseOpacity = isActive ? 0.52 : isRecovery ? 0.14 : 0.24;
+  const fillOpacity = isActive ? 0.82 : isRecovery ? 0.2 : 0.48;
 
   if (style === 'cone') {
-    // 120-degree forward cleave sector aligned with boss facing yaw (+Z in local Three.js character space)
-    const arc = Math.PI * 0.68;
+    // Full cone sweep = 2 * halfAngle (shared single source of truth with isInsideCone)
+    const arc = coneVisualFullAngle(halfAngle);
     return (
       <group rotation={[0, yaw, 0]} position={[0, 0.15, 0]}>
         <mesh rotation={[-Math.PI / 2, 0, -Math.PI / 2 - arc / 2]}>
           <circleGeometry args={[radius, 24, 0, arc]} />
           <meshBasicMaterial
-            color={color}
+            color={primaryColor}
             transparent
-            opacity={0.22}
+            opacity={baseOpacity}
             depthWrite={false}
             side={THREE.DoubleSide}
             polygonOffset
@@ -1499,11 +1555,11 @@ export function BossTelegraphMesh({
           />
         </mesh>
         <mesh rotation={[-Math.PI / 2, 0, -Math.PI / 2 - arc / 2]} position={[0, 0.02, 0]}>
-          <circleGeometry args={[radius * clampedProgress, 24, 0, arc]} />
+          <circleGeometry args={[radius * (isActive ? 1 : clampedProgress), 24, 0, arc]} />
           <meshBasicMaterial
-            color="#ff8533"
+            color={fillColor}
             transparent
-            opacity={0.48}
+            opacity={fillOpacity}
             depthWrite={false}
             side={THREE.DoubleSide}
             polygonOffset
@@ -1515,15 +1571,17 @@ export function BossTelegraphMesh({
   }
 
   if (style === 'wave') {
-    const waveR = Math.max(0.8, radius * clampedProgress);
+    const wp = Math.max(0.06, Math.min(1, waveProgress ?? clampedProgress));
+    const waveOuter = Math.max(0.8, radius * wp);
+    const waveInner = Math.max(0.2, waveOuter - Math.max(0.35, bandWidth));
     return (
       <group position={[0, 0.15, 0]}>
         <mesh rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry args={[Math.max(0.4, radius - 0.35), radius, 36]} />
           <meshBasicMaterial
-            color={color}
+            color={primaryColor}
             transparent
-            opacity={0.82}
+            opacity={isRecovery ? 0.25 : 0.82}
             depthWrite={false}
             side={THREE.DoubleSide}
             polygonOffset
@@ -1531,11 +1589,11 @@ export function BossTelegraphMesh({
           />
         </mesh>
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
-          <ringGeometry args={[Math.max(0.25, waveR - 0.9), waveR, 36]} />
+          <ringGeometry args={[waveInner, waveOuter, 36]} />
           <meshBasicMaterial
-            color="#ffad33"
+            color={isActive ? '#fff0b3' : isRecovery ? '#7dd3fc' : '#ffad33'}
             transparent
-            opacity={0.62}
+            opacity={isActive ? 0.88 : isRecovery ? 0.22 : 0.62}
             depthWrite={false}
             side={THREE.DoubleSide}
             polygonOffset
@@ -1552,9 +1610,9 @@ export function BossTelegraphMesh({
       <mesh rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[Math.max(0.5, radius - 0.3), radius, 36]} />
         <meshBasicMaterial
-          color={color}
+          color={primaryColor}
           transparent
-          opacity={0.88}
+          opacity={isRecovery ? 0.28 : 0.88}
           depthWrite={false}
           side={THREE.DoubleSide}
           polygonOffset
@@ -1562,11 +1620,11 @@ export function BossTelegraphMesh({
         />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
-        <circleGeometry args={[radius * clampedProgress, 32]} />
+        <circleGeometry args={[radius * (isActive ? 1 : clampedProgress), 32]} />
         <meshBasicMaterial
-          color={color}
+          color={isActive ? '#ff9f43' : primaryColor}
           transparent
-          opacity={0.34}
+          opacity={isActive ? 0.72 : isRecovery ? 0.16 : 0.36}
           depthWrite={false}
           side={THREE.DoubleSide}
           polygonOffset

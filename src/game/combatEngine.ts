@@ -34,7 +34,28 @@ import {
   createCombatHitPopup,
   pruneCombatHitPopups,
 } from './combatHitFeedback';
-import type { BossArchetypeId, TelegraphStyleId } from './variations';
+import {
+  BOSS_ARCHETYPES,
+  type BossArchetypeId,
+  type TelegraphStyleId,
+} from './variations';
+import {
+  BOSS_STAGGER_GAINS,
+  BOSS_ULTIMATE_STYLES,
+  BossEncounterRuntime,
+  BossEntrySource,
+  BossPhaseIndex,
+  addBossStagger,
+  addBossUltimate,
+  applyBossPhaseTransition,
+  armBossTelegraph,
+  createBossEncounterRuntime,
+  getBossBreakDamageMultiplier,
+  getBossEffectiveDefenseShred,
+  inferBossArchetypeId,
+  isInsideBossTelegraph,
+  pickNextBossTelegraph,
+} from './bossEncounter';
 
 const DEFAULT_CLASS_KITS = classKitsJson as ClassKitData[];
 
@@ -111,7 +132,8 @@ export interface Combatant {
   markedTargetId?: string | null;
   isBoss?: boolean;
   bossArchetype?: BossArchetypeId;
-  bossPhase?: 1 | 2;
+  bossPhase?: BossPhaseIndex;
+  bossAuraColor?: string;
   telegraphStyle?: TelegraphStyleId;
   hp: number;
   maxHp: number;
@@ -230,6 +252,8 @@ export interface CombatState {
   hitPopups?: CombatHitPopup[];
   powerUps?: ArenaPowerUp[];
   powerUpSpawnRound?: number;
+  /** Boss Encounter Mode overlay runtime (no separate AppPhase; omitted on ship-deck boarding) */
+  bossEncounter?: BossEncounterRuntime | null;
   outcome: 'ongoing' | 'victory' | 'defeat';
   victorySummary?: {
     xpGained: number;
@@ -374,6 +398,9 @@ export function createCombatState(params: {
   boardingEnemyShipId?: string;
   partyStrengthBonus?: number;
   boardingMeta?: Omit<BoardingDeckMeta, 'deckHazards'>;
+  entrySource?: BossEntrySource;
+  rivalCrewId?: string | null;
+  allowFlee?: boolean;
   rng?: RngFn;
 }): CombatState {
   const rng = params.rng ?? Math.random;
@@ -526,12 +553,27 @@ export function createCombatState(params: {
     const openingStatuses: Array<{ id: StatusEffectId; turnsLeft: number }> =
       inflictOpeningBurn && idx === 0 ? [{ id: 'burning', turnsLeft: 2 }] : [];
 
+    const inferredBossArchetype = !isShipDeck
+      ? inferBossArchetypeId({
+          encounterId: params.encounter.id,
+          enemyId: template.id,
+          enemyName: template.name,
+          archetype: template.archetype,
+        })
+      : undefined;
+    const bossSpec = inferredBossArchetype ? BOSS_ARCHETYPES[inferredBossArchetype] : undefined;
+
     const e: Combatant = {
       id: `enemy-${template.id}-${idx}`,
       sourceId: template.id,
       name: params.encounter.enemyIds.length > 2 ? `${template.name} #${idx + 1}` : template.name,
       team: 'enemy',
       archetype: template.archetype,
+      isBoss: Boolean(bossSpec),
+      bossArchetype: inferredBossArchetype,
+      bossPhase: bossSpec ? 1 : undefined,
+      bossAuraColor: bossSpec?.auraColor,
+      telegraphStyle: bossSpec ? 'ring' : undefined,
       hp: startHp,
       maxHp: template.stats.maxHp,
       stamina: template.stats.maxStamina,
@@ -552,8 +594,8 @@ export function createCombatState(params: {
       attackRange: template.attackRange,
       skills: [],
       statuses: openingStatuses,
-      coatColor: template.coatColor,
-      accentColor: template.accentColor,
+      coatColor: bossSpec?.coatColor ?? template.coatColor,
+      accentColor: bossSpec?.accentColor ?? template.accentColor,
       inCover: isPositionInCover({ x: ex, z: ez }, params.coverPoints),
       xpReward: template.xpReward,
       goldDrop: template.goldDrop,
@@ -579,7 +621,26 @@ export function createCombatState(params: {
     return a.team === 'party' ? -1 : 1;
   });
 
-  const firstEnemy = combatants.find((c) => c.team === 'enemy');
+  const primaryBoss = !isShipDeck
+    ? combatants.find((c) => c.team === 'enemy' && c.isBoss && c.bossArchetype)
+    : undefined;
+  const baseBossRt: BossEncounterRuntime | null = primaryBoss
+    ? createBossEncounterRuntime({
+        specId: primaryBoss.bossArchetype!,
+        encounterId: params.encounter.id,
+        entrySource: params.entrySource ?? 'exploration',
+        arenaCenter: params.arenaCenter,
+      })
+    : null;
+  const bossEncounter: BossEncounterRuntime | null = baseBossRt
+    ? {
+        ...baseBossRt,
+        ...(params.rivalCrewId ? { rivalCrewId: params.rivalCrewId } : {}),
+        ...(typeof params.allowFlee === 'boolean' ? { allowFlee: params.allowFlee } : {}),
+      }
+    : null;
+
+  const firstEnemy = primaryBoss ?? combatants.find((c) => c.team === 'enemy');
 
   return {
     encounterId: params.encounter.id,
@@ -618,6 +679,7 @@ export function createCombatState(params: {
     activeZones: [],
     tauntActorId: null,
     tauntTurnsLeft: 0,
+    bossEncounter,
     outcome: 'ongoing',
   };
 }
@@ -1187,9 +1249,13 @@ export function executeCombatAction(params: {
   const weaponBonus = weapon?.attackBonus ?? 2;
   const attackMod = statToModifier(scalingStatVal) + weaponBonus + heightAdv.attackBonus + bolsterBonus + markedBonus;
 
+  let nextBossEncounter = state.bossEncounter ?? null;
+  const isBossTarget = Boolean(nextBossEncounter && target.team === 'enemy' && target.isBoss);
+  const bossDefShred = isBossTarget && nextBossEncounter ? getBossEffectiveDefenseShred(nextBossEncounter) : 0;
+
   const d20 = rollD20(rng);
   const totalRoll = d20 + attackMod;
-  const targetAc = getEffectiveDefense(target);
+  const targetAc = Math.max(6, getEffectiveDefense(target) - bossDefShred);
 
   // Twin Eclipse expanded crit (19-20) when consuming riposteArmed
   let consumedRiposteCrit = false;
@@ -1211,6 +1277,8 @@ export function executeCombatAction(params: {
   let bracedReduced = false;
   let knockbackMoved = 0;
   let knockbackHeavy = false;
+  let bossBreakApplied = false;
+  let bossStaggerTriggered = false;
   let nextHitPopups = pruneCombatHitPopups(state.hitPopups, Date.now());
 
   if (isHit) {
@@ -1231,10 +1299,16 @@ export function executeCombatAction(params: {
       }
     }
 
-    // Apply Arena Power-Up Surge & Aegis multipliers
+    // Apply Arena Power-Up Surge & Aegis multipliers + Boss Break 1.75x multiplier
     const atkBuffMult = getBuffDamageMultiplier(actor.activeBuffs);
     const tgtAegisRed = getBuffDamageReduction(target.activeBuffs);
-    totalDamage = Math.max(1, Math.round(totalDamage * atkBuffMult * (1 - tgtAegisRed)));
+    const bossBreakMult =
+      isBossTarget && nextBossEncounter ? getBossBreakDamageMultiplier(nextBossEncounter) : 1.0;
+    bossBreakApplied = bossBreakMult > 1.01;
+    totalDamage = Math.max(
+      1,
+      Math.round(totalDamage * atkBuffMult * (1 - tgtAegisRed) * bossBreakMult),
+    );
 
     if (isCrit) totalDamage = Math.round(totalDamage * 1.6);
 
@@ -1270,6 +1344,62 @@ export function executeCombatAction(params: {
         id: statusApplied,
         turnsLeft: TURN_BASED_STATUS_TURNS[statusApplied] ?? 2,
       });
+    }
+
+    // Boss Encounter Mode: Stagger/Break, shared Ultimate Meter, and 3-phase transitions in Turn-Based!
+    if (isBossTarget && nextBossEncounter && actor.team === 'party') {
+      const isBurst = power?.kitSlot === 'burst';
+      const isSignature = power?.kitSlot === 'sigA' || power?.kitSlot === 'sigB';
+      let staggerGain = isBurst
+        ? 10
+        : isSignature
+          ? BOSS_STAGGER_GAINS.signatureHit
+          : BOSS_STAGGER_GAINS.basicHit;
+      let ultGain = isBurst ? 8 : isSignature ? 6 : 3;
+      if (statusApplied === 'primed' || statusApplied === 'marked') {
+        staggerGain += BOSS_STAGGER_GAINS.primerApply;
+        ultGain += 4;
+      }
+      if (detonatedStatus) {
+        staggerGain += BOSS_STAGGER_GAINS.detonatorPayoff;
+        ultGain += 10;
+      }
+      const stagRes = addBossStagger(nextBossEncounter, staggerGain, 'turn-based');
+      nextBossEncounter = addBossUltimate(stagRes.runtime, ultGain);
+      if (stagRes.breakOpened) {
+        bossStaggerTriggered = true;
+        feed.push({
+          id: `roll-${rollSeq++}`,
+          timestamp: Date.now(),
+          actorName: target.name,
+          label: 'STAGGER BREAK',
+          total: 1,
+          isCrit: true,
+          detail: `${target.name} staggered! Next boss turn skipped; 1.75× damage & -4 DEF!`,
+        });
+      }
+      if (target.hp > 0) {
+        const phaseRes = applyBossPhaseTransition({
+          runtime: nextBossEncounter,
+          hp: target.hp,
+          maxHp: target.maxHp,
+          mode: 'turn-based',
+          bossPos: { x: target.position.x, z: target.position.z },
+        });
+        nextBossEncounter = phaseRes.runtime;
+        if (phaseRes.transitioned && phaseRes.newPhase) {
+          target.bossPhase = nextBossEncounter.phaseIndex;
+          feed.push({
+            id: `roll-${rollSeq++}`,
+            timestamp: Date.now(),
+            actorName: target.name,
+            label: `PHASE ${nextBossEncounter.phaseIndex}: ${phaseRes.newPhase.name}`,
+            total: target.hp,
+            isCrit: true,
+            detail: `${target.name} entered Phase ${nextBossEncounter.phaseIndex} (${phaseRes.newPhase.name})!`,
+          });
+        }
+      }
     }
 
     // Taunt from Keel-Bulwark strikes
@@ -1333,6 +1463,9 @@ export function executeCombatAction(params: {
   const tags: string[] = [];
   if (heightAdv.hasAdvantage) tags.push('High Ground +2');
   if (markedBonus > 0) tags.push('Marked +2');
+  if (bossDefShred > 0) tags.push(`-${bossDefShred} DEF`);
+  if (bossBreakApplied) tags.push('BREAK 1.75×');
+  if (bossStaggerTriggered) tags.push('STAGGER BREAK!');
   if (target.inCover) tags.push('Target Cover +3 AC');
   if (gildedAutoCrit) tags.push('MARKED+HIGH GROUND AUTO-CRIT!');
   else if (isCrit) tags.push('CRIT!');
@@ -1369,6 +1502,7 @@ export function executeCombatAction(params: {
     {
       ...state,
       combatants,
+      bossEncounter: nextBossEncounter,
       coverPoints: nextCoverPoints,
       activeZones: nextZones,
       bloodSplatters: [],
@@ -2145,6 +2279,178 @@ export function runEnemyTurnAI(params: {
     }
   }
 
+  // Boss Encounter Mode Turn-Based Expression: Break turn skip, telegraph preview & resolve!
+  if (actor.isBoss && s.bossEncounter) {
+    let bossRt: BossEncounterRuntime = {
+      ...s.bossEncounter,
+      invulnRemaining: 0,
+      defenseShredRemaining: Math.max(0, s.bossEncounter.defenseShredRemaining - 4.0),
+      defenseShred:
+        s.bossEncounter.defenseShredRemaining - 4.0 > 0 ? s.bossEncounter.defenseShred : 0,
+    };
+
+    // 1. Stagger Break skips the boss's turn!
+    if (bossRt.breakWindowRemaining > 0) {
+      bossRt = {
+        ...bossRt,
+        breakWindowRemaining: Math.max(0, bossRt.breakWindowRemaining - 4.0),
+        activeTelegraph: null,
+      };
+      s = {
+        ...s,
+        bossEncounter: bossRt,
+        diceFeed: [
+          ...s.diceFeed,
+          {
+            id: `roll-${rollSeq++}`,
+            timestamp: Date.now(),
+            actorName: actor.name,
+            label: 'STAGGERED',
+            total: 0,
+            detail: `${actor.name} is staggered by BREAK and loses their turn!`,
+          },
+        ].slice(-16),
+      };
+      return advanceCombatTurn(s, encounter);
+    }
+
+    // 2. If a telegraph was armed on the previous turn, resolve it against party members still inside the zone!
+    if (bossRt.activeTelegraph) {
+      const tel = bossRt.activeTelegraph;
+      const combatants = s.combatants.map((c) => ({ ...c, statuses: [...c.statuses] }));
+      const feed = [...s.diceFeed];
+      let nextHitPopups = pruneCombatHitPopups(s.hitPopups, Date.now());
+      let hitCount = 0;
+      let dodgedCount = 0;
+
+      for (const pm of combatants) {
+        if (pm.team !== 'party' || pm.hp <= 0) continue;
+        const inside = isInsideBossTelegraph({
+          style: tel.style,
+          origin: { x: tel.originX, y: tel.originY, z: tel.originZ },
+          pos: pm.position,
+          radius: tel.radius,
+          yaw: tel.yaw,
+          halfAngle: tel.halfAngle,
+          bandWidth: tel.bandWidth,
+          waveProgress: 1.0,
+        });
+        if (!inside) {
+          dodgedCount += 1;
+          continue;
+        }
+        hitCount += 1;
+        let dmg = Math.max(4, rollDiceExpression(actor.attackDice, rng).total);
+        let note = '';
+        if (hasStatus(pm, 'braced')) {
+          dmg = Math.max(1, Math.round(dmg * 0.7));
+          note = ' [BRACED -30%]';
+          if (pm.fightingStyle === 'keel-bulwark') {
+            if (pm.classResource) {
+              pm.classResource = adjustResource(pm.classResource, 15);
+            }
+            const stagRes = addBossStagger(bossRt, BOSS_STAGGER_GAINS.braceAbsorb, 'turn-based');
+            bossRt = addBossUltimate(stagRes.runtime, 4);
+          }
+        }
+        pm.hp = Math.max(0, pm.hp - dmg);
+        nextHitPopups = appendCombatHitPopup(
+          nextHitPopups,
+          createCombatHitPopup({
+            pos: pm.position,
+            amount: dmg,
+            label: tel.name,
+            isHeavy: true,
+            rng,
+          }),
+        );
+        feed.push({
+          id: `roll-${rollSeq++}`,
+          timestamp: Date.now(),
+          actorName: actor.name,
+          label: tel.name,
+          total: dmg,
+          damage: dmg,
+          detail: `${tel.name} struck ${pm.name} for ${dmg} DMG!${note}`,
+        });
+      }
+
+      if (hitCount === 0 && dodgedCount > 0) {
+        const stagRes = addBossStagger(bossRt, BOSS_STAGGER_GAINS.perfectDodge, 'turn-based');
+        bossRt = addBossUltimate(stagRes.runtime, 8);
+        feed.push({
+          id: `roll-${rollSeq++}`,
+          timestamp: Date.now(),
+          actorName: actor.name,
+          label: `${tel.name} EVADED`,
+          total: 0,
+          isMiss: true,
+          detail: `Crew repositioned clear of ${tel.name}! (+5 Poise · +8 Ultimate)`,
+        });
+      }
+
+      bossRt = { ...bossRt, activeTelegraph: null };
+      s = evaluateOutcome(
+        {
+          ...s,
+          combatants,
+          bossEncounter: bossRt,
+          hitPopups: nextHitPopups,
+          diceFeed: feed.slice(-16),
+        },
+        encounter,
+      );
+      if (s.outcome === 'ongoing') {
+        s = advanceCombatTurn(s, encounter);
+      }
+      return s;
+    }
+
+    // 3. No active telegraph yet: close distance if needed, then arm a ground telegraph for the party to reposition around!
+    const distToTarget = Math.hypot(
+      chosenTarget.position.x - actor.position.x,
+      chosenTarget.position.z - actor.position.z,
+    );
+    if (distToTarget > 5.0 && actor.movementLeft > 0.5) {
+      const moveTargetX =
+        chosenTarget.position.x -
+        ((chosenTarget.position.x - actor.position.x) / Math.max(0.1, distToTarget)) * 3.8;
+      const moveTargetZ =
+        chosenTarget.position.z -
+        ((chosenTarget.position.z - actor.position.z) / Math.max(0.1, distToTarget)) * 3.8;
+      s = moveCombatant(s, moveTargetX, moveTargetZ, getGroundHeight, rng);
+    }
+    const movedBoss = getActiveCombatant(s);
+    const dx = chosenTarget.position.x - movedBoss.position.x;
+    const dz = chosenTarget.position.z - movedBoss.position.z;
+    const yaw = Math.atan2(dx, dz);
+    const picked = pickNextBossTelegraph({ runtime: bossRt, rng });
+    bossRt = armBossTelegraph({
+      runtime: bossRt,
+      telegraphSpec: picked.spec,
+      origin: { x: movedBoss.position.x, y: movedBoss.position.y, z: movedBoss.position.z },
+      yaw,
+      nextScriptCursor: picked.nextScriptCursor,
+    });
+
+    s = {
+      ...s,
+      bossEncounter: bossRt,
+      diceFeed: [
+        ...s.diceFeed,
+        {
+          id: `roll-${rollSeq++}`,
+          timestamp: Date.now(),
+          actorName: movedBoss.name,
+          label: `TELEGRAPH · ${picked.spec.name}`,
+          total: Math.round(picked.spec.radius),
+          detail: `${movedBoss.name} winds up ${picked.spec.name} (${picked.spec.style}, ${picked.spec.radius}m) — ${picked.spec.counterplayHint}`,
+        },
+      ].slice(-16),
+    };
+    return advanceCombatTurn(s, encounter);
+  }
+
   // Commander bonus action: fortify self if low or opening turn
   if (actor.archetype === 'commander' && actor.bonusAvailable && !hasStatus(actor, 'guarded')) {
     const combatants = s.combatants.map((c) => ({ ...c, statuses: [...c.statuses] }));
@@ -2233,6 +2539,168 @@ export function runEnemyTurnAI(params: {
     s = advanceCombatTurn(s, encounter);
   }
   return s;
+}
+
+/**
+ * Execute the shared-meter Boss Ultimate Action in Turn-Based mode:
+ *  - Auto-targets the Boss (no miss roll), spends 100 Ultimate meter + actor's Action
+ *  - Applies production dice expression scaled by stat + Break 1.75x + style extra effects + stagger
+ */
+export function executeCombatBossUltimate(params: {
+  state: CombatState;
+  encounter: EncounterData;
+  rng?: RngFn;
+}): CombatState {
+  const { state, encounter } = params;
+  const rng = params.rng ?? Math.random;
+  if (state.outcome !== 'ongoing' || !state.bossEncounter || !state.bossEncounter.ultimateReady) {
+    return state;
+  }
+
+  const combatants = state.combatants.map((c) => ({
+    ...c,
+    statuses: [...c.statuses],
+    classResource: c.classResource ? { ...c.classResource } : undefined,
+  }));
+  const actor = combatants[state.turnIndex];
+  const boss = combatants.find((c) => c.team === 'enemy' && c.isBoss && c.hp > 0);
+  if (!actor || actor.team !== 'party' || actor.hp <= 0 || !actor.actionAvailable || !boss) {
+    return state;
+  }
+
+  const styleId: FightingStyleId = actor.fightingStyle ?? 'gale-oathblade';
+  const ultSpec = BOSS_ULTIMATE_STYLES[styleId];
+  const rolled = rollDiceExpression(ultSpec.damageDice, rng);
+  const statVal =
+    ultSpec.scalingStat === 'speed'
+      ? actor.speed
+      : ultSpec.scalingStat === 'powerMastery'
+        ? actor.powerMastery
+        : ultSpec.scalingStat === 'willpower'
+          ? actor.willpower
+          : actor.strength;
+  const statBonus = Math.max(0, statToModifier(statVal));
+  const breakMult = getBossBreakDamageMultiplier(state.bossEncounter);
+  const dmg = Math.max(12, Math.round((rolled.total + statBonus) * breakMult));
+
+  actor.actionAvailable = false;
+  boss.hp = Math.max(0, boss.hp - dmg);
+
+  let nextBossRt: BossEncounterRuntime = {
+    ...state.bossEncounter,
+    ultimateMeter: 0,
+    ultimateReady: false,
+  };
+  if (ultSpec.defenseShred && ultSpec.defenseShredSeconds) {
+    nextBossRt = {
+      ...nextBossRt,
+      defenseShred: Math.max(nextBossRt.defenseShred, ultSpec.defenseShred),
+      defenseShredRemaining: Math.max(nextBossRt.defenseShredRemaining, ultSpec.defenseShredSeconds),
+    };
+  }
+  const stagRes = addBossStagger(nextBossRt, ultSpec.staggerGain, 'turn-based');
+  nextBossRt = stagRes.runtime;
+
+  const feed = [...state.diceFeed];
+  if (ultSpec.applyStatus && boss.hp > 0) {
+    boss.statuses = boss.statuses.filter((s) => s.id !== ultSpec.applyStatus);
+    boss.statuses.push({
+      id: ultSpec.applyStatus,
+      turnsLeft: TURN_BASED_STATUS_TURNS[ultSpec.applyStatus] ?? 2,
+    });
+  }
+  if (ultSpec.partyHealPool && ultSpec.partyHealPool > 0) {
+    for (const pm of combatants) {
+      if (pm.team === 'party' && pm.hp > 0) {
+        pm.hp = Math.min(pm.maxHp, pm.hp + ultSpec.partyHealPool);
+      }
+    }
+  }
+
+  let nextZones = [...(state.activeZones ?? [])];
+  if (ultSpec.spawnStormZoneSeconds) {
+    nextZones = [
+      ...nextZones,
+      {
+        id: `zone-ult-storm-${Date.now()}`,
+        kind: 'storm',
+        x: boss.position.x,
+        y: boss.position.y,
+        z: boss.position.z,
+        radius: 4.5,
+        turnsLeft: Math.max(1, Math.ceil(ultSpec.spawnStormZoneSeconds / 4)),
+        ownerId: actor.id,
+        label: ultSpec.name,
+      },
+    ];
+  }
+
+  const tags: string[] = ['GUARANTEED HIT'];
+  if (breakMult > 1.01) tags.push(`BREAK ${breakMult.toFixed(2)}×`);
+  if (ultSpec.applyStatus) tags.push(`+${ultSpec.applyStatus.toUpperCase()}`);
+  if (ultSpec.defenseShred) tags.push(`-${ultSpec.defenseShred} DEF`);
+  if (ultSpec.partyHealPool) tags.push(`+${ultSpec.partyHealPool} PARTY HP`);
+
+  feed.push({
+    id: `roll-${rollSeq++}`,
+    timestamp: Date.now(),
+    actorName: actor.name,
+    label: `ULTIMATE · ${ultSpec.name}`,
+    total: dmg,
+    isCrit: true,
+    damage: dmg,
+    detail: `${ultSpec.damageDice} (+${statBonus}) → ${dmg} DMG to ${boss.name} [${tags.join(', ')}]`,
+  });
+
+  if (boss.hp > 0) {
+    const phaseRes = applyBossPhaseTransition({
+      runtime: nextBossRt,
+      hp: boss.hp,
+      maxHp: boss.maxHp,
+      mode: 'turn-based',
+      bossPos: { x: boss.position.x, z: boss.position.z },
+    });
+    nextBossRt = phaseRes.runtime;
+    if (phaseRes.transitioned && phaseRes.newPhase) {
+      boss.bossPhase = nextBossRt.phaseIndex;
+      feed.push({
+        id: `roll-${rollSeq++}`,
+        timestamp: Date.now(),
+        actorName: boss.name,
+        label: `PHASE ${nextBossRt.phaseIndex}: ${phaseRes.newPhase.name}`,
+        total: boss.hp,
+        isCrit: true,
+        detail: `${boss.name} entered Phase ${nextBossRt.phaseIndex} (${phaseRes.newPhase.name})!`,
+      });
+    }
+  }
+
+  const nextHitPopups = appendCombatHitPopup(
+    pruneCombatHitPopups(state.hitPopups, Date.now()),
+    createCombatHitPopup({
+      pos: boss.position,
+      amount: dmg,
+      label: ultSpec.name,
+      isCrit: true,
+      isHeavy: true,
+      rng,
+    }),
+  );
+
+  return evaluateOutcome(
+    {
+      ...state,
+      combatants,
+      bossEncounter: nextBossRt,
+      activeZones: nextZones,
+      hitPopups: nextHitPopups,
+      selectedPowerId: null,
+      pendingAction: null,
+      aoeHoverPoint: null,
+      diceFeed: feed.slice(-16),
+    },
+    encounter,
+  );
 }
 
 /**

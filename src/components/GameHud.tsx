@@ -27,6 +27,12 @@ import {
 import { ActivePanel, getActiveCrewMember, getCurrentBountyTier, useGameStore } from '../game/store';
 import { simWorld } from '../game/simState';
 import { inputController } from '../game/input';
+import { resolveFightingStyle } from '../data/schema';
+import {
+  BOSS_ENCOUNTER_SPECS,
+  BOSS_ULTIMATE_STYLES,
+  computeBossDodgeProfile,
+} from '../game/bossEncounter';
 import {
   computeDodgeProfile,
   createInitialClassResource,
@@ -297,6 +303,10 @@ export function GameHud() {
   const openWorldTeamCombo = useGameStore((s) => s.openWorldTeamCombo);
   const openWorldDodge = useGameStore((s) => s.openWorldDodge);
   const openWorldFlee = useGameStore((s) => s.openWorldFlee);
+  const triggerBossUltimate = useGameStore((s) => s.triggerBossUltimate);
+  const bossRetryPrompt = useGameStore((s) => s.bossRetryPrompt);
+  const retryBossEncounter = useGameStore((s) => s.retryBossEncounter);
+  const dismissBossRetryModal = useGameStore((s) => s.dismissBossRetryModal);
   const triggerNearbyInteraction = useGameStore((s) => s.triggerNearbyInteraction);
   const story = useGameStore((s) => s.story);
 
@@ -331,8 +341,14 @@ export function GameHud() {
   void waypointTick;
 
   const activeFighter = getActiveCrewMember(db, activeCrewId);
+  const activeBossRuntime = openWorldFight?.bossEncounter ?? null;
+  const activeUltimateStyleId = resolveFightingStyle(activeFighter);
+  const activeUltimateSpec = BOSS_ULTIMATE_STYLES[activeUltimateStyleId];
   const attackSlots = getFighterAttackSlots(activeFighter, db.powers, db.weapons, db.classKits);
-  const dodgeProfile = computeDodgeProfile(activeFighter.stats.speed, combatFeelPreset);
+  const baseDodgeProfile = computeDodgeProfile(activeFighter.stats.speed, combatFeelPreset);
+  const dodgeProfile = activeBossRuntime
+    ? computeBossDodgeProfile(baseDodgeProfile)
+    : baseDodgeProfile;
   const recruitedSquad = db.crew.filter((c) => c.recruited);
   const recruitedCount = recruitedSquad.length;
   const standingAlliesCount = recruitedSquad.filter(
@@ -899,15 +915,151 @@ export function GameHud() {
       {/* OPEN-WORLD FREE-ROAM COMBAT ENEMY STRIP & DICE ROLL FEED */}
       {openWorldFight && !activePanel && (
         <>
-          {/* Top-center compact enemy health bars & dodge telegraph warning (offset cleanly below mobile top HUD) */}
+          {/* Top-center compact enemy health bars / Boss Encounter Header & dodge telegraph warning */}
           <div
-            className={`fixed left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1 pointer-events-auto w-[94vw] sm:w-auto sm:max-w-[36vw] ${
+            className={`fixed left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5 pointer-events-auto w-[94vw] sm:w-auto sm:max-w-[44vw] ${
               recruitedSquad.length > 1 ? 'top-[224px] sm:top-3' : 'top-[174px] sm:top-3'
             }`}
           >
+            {activeBossRuntime && (() => {
+              const bossEnemy = openWorldFight.enemies.find((e) => e.isBoss);
+              if (!bossEnemy || bossEnemy.hp <= 0) return null;
+              const bossSpec = BOSS_ENCOUNTER_SPECS[activeBossRuntime.specId];
+              const phaseSpec = bossSpec?.phases[activeBossRuntime.phaseIndex - 1];
+              const hpPct = Math.max(0, Math.min(100, Math.round((bossEnemy.hp / bossEnemy.maxHp) * 100)));
+              const staggerPct = Math.max(
+                0,
+                Math.min(100, Math.round((activeBossRuntime.staggerGauge / Math.max(1, activeBossRuntime.staggerMax)) * 100)),
+              );
+              const isBroken = activeBossRuntime.breakWindowRemaining > 0;
+              const activeTel = activeBossRuntime.activeTelegraph;
+              const activeTelSegDur = activeTel
+                ? activeTel.segment === 'windup'
+                  ? activeTel.windupDuration
+                  : activeTel.segment === 'active'
+                    ? activeTel.activeDuration
+                    : activeTel.recoveryDuration
+                : 0;
+              const activeTelRemaining = activeTel ? Math.max(0, activeTelSegDur - activeTel.elapsed) : 0;
+              const phaseBarColor =
+                activeBossRuntime.phaseIndex === 3
+                  ? 'bg-gradient-to-r from-[#dc2626] via-[#f59e0b] to-[#fde047]'
+                  : activeBossRuntime.phaseIndex === 2
+                    ? 'bg-[#f59e0b]'
+                    : 'bg-[#e05246]';
+              return (
+                <div
+                  data-testid="ow-boss-banner"
+                  className="nautical-panel rounded-lg px-3.5 py-2 w-[320px] sm:w-[468px] border border-[#f4c96b]/70 shadow-lg"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => {
+                        useGameStore.setState({
+                          lockOnEnabled: true,
+                          lockedTargetId: bossEnemy.id,
+                          lockedTargetLabel: bossEnemy.name,
+                        });
+                      }}
+                      className="flex items-center gap-1.5 text-left cursor-pointer"
+                    >
+                      <span
+                        data-testid="ow-boss-phase-badge"
+                        className={`px-1.5 py-0.5 rounded-xs font-mono-num text-[10px] font-bold uppercase ${
+                          activeBossRuntime.phaseIndex === 3
+                            ? 'bg-[#7f1d1d] text-[#fef08a] border border-[#facc15]'
+                            : activeBossRuntime.phaseIndex === 2
+                              ? 'bg-[#78350f] text-[#fde68a] border border-[#f59e0b]'
+                              : 'bg-[#451a1a] text-[#fecaca] border border-[#ef4444]'
+                        }`}
+                      >
+                        [P{activeBossRuntime.phaseIndex}]
+                      </span>
+                      <span className="font-display font-bold text-[#fff5dd] truncate max-w-[260px]">
+                        {bossEnemy.name}
+                      </span>
+                    </button>
+                    <span className="font-mono-num text-[10px] text-[#f4c96b]">
+                      {phaseSpec?.name ?? `Phase ${activeBossRuntime.phaseIndex}`} · AC{' '}
+                      {Math.max(1, bossEnemy.defense - (isBroken ? activeBossRuntime.defenseShred : 0))}
+                    </span>
+                  </div>
+
+                  {/* Boss HP Bar */}
+                  <div className="h-2.5 rounded-sm bg-[#09131e] overflow-hidden mt-1.5 border border-[#d4a24c]/30">
+                    <div
+                      className={`h-full transition-all duration-100 ${phaseBarColor}`}
+                      style={{ width: `${hpPct}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] font-mono-num text-[#d8cbb0] mt-0.5">
+                    <span>
+                      {Math.ceil(bossEnemy.hp)} / {bossEnemy.maxHp} HP ({hpPct}%)
+                    </span>
+                    <span className="text-[#9ec7d8]">
+                      Poise {Math.round(activeBossRuntime.staggerGauge)}/{activeBossRuntime.staggerMax}
+                    </span>
+                  </div>
+
+                  {/* Boss Poise / Stagger Gauge or BREAK! Banner */}
+                  {isBroken ? (
+                    <div
+                      data-testid="ow-boss-break-banner"
+                      className="mt-1.5 px-2 py-1 rounded bg-[#0c3d47] border border-[#38bdf8] text-[#e0f2fe] text-[10.5px] font-mono-num font-bold uppercase tracking-wider flex items-center justify-between"
+                    >
+                      <span>BREAK! 1.75× DMG · -4 DEF</span>
+                      <span>{activeBossRuntime.breakWindowRemaining.toFixed(1)}s</span>
+                    </div>
+                  ) : (
+                    <div className="h-1.5 rounded-sm bg-[#09131e] overflow-hidden mt-1">
+                      <div
+                        data-testid="ow-boss-stagger-bar"
+                        className="h-full bg-[#38bdf8] transition-all duration-100"
+                        style={{ width: `${staggerPct}%` }}
+                      />
+                    </div>
+                  )}
+
+                  {/* Active Boss Telegraph / Punish Cue */}
+                  {activeTel && (
+                    <div
+                      data-testid="ow-boss-telegraph-cue"
+                      className={`mt-1.5 px-2 py-1 rounded text-[10px] font-mono-num font-bold flex items-center justify-between gap-2 border ${
+                        activeTel.segment === 'recovery'
+                          ? 'bg-[#0f3632] border-[#2dd4bf] text-[#ccfbf1]'
+                          : activeTel.segment === 'active'
+                            ? 'bg-[#6b1414] border-[#ff5b49] text-[#ffe4e6]'
+                            : 'bg-[#4f260c] border-[#f59e0b] text-[#fef3c7]'
+                      }`}
+                    >
+                      <span className="leading-snug">
+                        {activeTel.segment === 'recovery'
+                          ? `PUNISH WINDOW! (${activeTel.name})`
+                          : `${activeTel.name.toUpperCase()} — ${activeTel.counterplayHint}`}
+                      </span>
+                      <span className="shrink-0">{activeTelRemaining.toFixed(1)}s</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {activeBossRuntime?.arena.playerOutsideSoftTether && (
+              <div
+                data-testid="ow-boss-tether-warning"
+                className="px-3 py-1 rounded bg-[#5c2b0e]/95 border border-[#f59e0b] text-[#fef3c7] text-[11px] font-display font-bold uppercase tracking-wider shadow-md"
+              >
+                Return to the Arena
+              </div>
+            )}
+
+            {(!activeBossRuntime || openWorldFight.enemies.filter((e) => e.hp > 0 && !e.isBoss).length > 0) && (
             <div className="nautical-panel rounded-lg px-2 py-1.5 flex flex-wrap items-center justify-center gap-1.5">
               {openWorldFight.enemies.map((e) => {
                 if (e.hp <= 0) return null;
+                if (activeBossRuntime && e.isBoss) return null;
                 const isLocked = lockOnEnabled && lockedTargetId === e.id;
                 const pct = Math.max(0, Math.round((e.hp / e.maxHp) * 100));
                 const wound = getFighterWoundState(e.hp, e.maxHp);
@@ -997,6 +1149,7 @@ export function GameHud() {
                 );
               })}
             </div>
+            )}
             {openWorldFight.isPvpArena && (openWorldFight.powerUps?.length ?? 0) > 0 && (
               <div
                 data-testid="ow-arena-powerups-badge"
@@ -1019,8 +1172,8 @@ export function GameHud() {
               maxWidthClass="w-[275px]"
               items={[...openWorldFight.diceFeed].reverse().map((entry) => ({
                 id: entry.id,
-                tag: entry.actorName.split(' ')[0],
-                text: `${entry.label} · ${entry.detail}`,
+                tag: (entry.actorName ?? 'Crew').split(' ')[0],
+                text: `${entry.label ?? 'Action'} · ${entry.detail ?? ''}`,
                 tone: entry.isCrit
                   ? 'gold'
                   : entry.label === 'PERFECT DODGE'
@@ -1070,8 +1223,8 @@ export function GameHud() {
 
       {/* BOTTOM AREA: Open-World Combat Bar + Contextual Prompt + Mobile Touch Pad + Bottom Dock */}
       <div className="flex flex-col items-center gap-2">
-        {/* OPEN-WORLD FREE-ROAM ACTION BAR (Fighting-Style Kit + Resource Meter + Aim Mode + Live Floor Preview) */}
-        {openWorldFight && !activePanel && (
+        {/* OPEN-WORLD FREE-ROAM ACTION BAR (Fighting-Style Kit + Resource Meter + Aim Mode + Boss Ultimate) */}
+        {openWorldFight && !activePanel && !activeBossRuntime?.ultimateCutsceneActive && (
           <div className="flex flex-col items-center gap-1.5 max-w-[96vw]">
             {/* Top Combat Telemetry Strip: Class Resource, Aim Mode [R], Riposte/Brace, Charge Bar & Feedback Cue */}
             <div className="pointer-events-auto nautical-panel rounded-lg px-3 py-1.5 flex flex-wrap items-center justify-center gap-3">
@@ -1383,6 +1536,56 @@ export function GameHud() {
                 </div>
               </button>
 
+              {/* Shared Party Boss Ultimate Meter & [F] Trigger */}
+              {activeBossRuntime && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="ow-boss-ultimate-btn"
+                  disabled={!activeBossRuntime.ultimateReady || activeBossRuntime.ultimateCutsceneActive}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    triggerBossUltimate();
+                  }}
+                  title={`${activeUltimateSpec.name} (${activeUltimateSpec.damageDice}) — Press [F] when 100/100`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 border transition-colors ${
+                    activeBossRuntime.ultimateReady
+                      ? 'bg-[#7c2d12] hover:bg-[#9a3412] text-[#fef9c3] border-[#facc15] cursor-pointer shadow-md'
+                      : 'bg-[#10202e] text-[#9ec7d8] border-[#324c63] opacity-85'
+                  }`}
+                >
+                  <Sparkles
+                    className={`w-4 h-4 ${
+                      activeBossRuntime.ultimateReady ? 'text-[#fde047]' : 'text-[#64748b]'
+                    }`}
+                  />
+                  <div className="text-left leading-tight min-w-[96px]">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-display uppercase tracking-wider text-[10.5px]">
+                        {activeBossRuntime.ultimateReady ? '[F] ULTIMATE' : 'ULTIMATE'}
+                      </span>
+                      <span className="font-mono-num text-[10px] text-[#f4c96b]">
+                        {Math.round(activeBossRuntime.ultimateMeter)}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-xs bg-[#09131e] overflow-hidden mt-0.5">
+                      <div
+                        data-testid="ow-boss-ultimate-meter"
+                        className={`h-full transition-all duration-150 ${
+                          activeBossRuntime.ultimateReady ? 'bg-[#facc15]' : 'bg-[#f59e0b]/80'
+                        }`}
+                        style={{
+                          width: `${Math.max(0, Math.min(100, Math.round(activeBossRuntime.ultimateMeter)))}%`,
+                        }}
+                      />
+                    </div>
+                    <div className="text-[9px] text-[#d8cbb0] truncate max-w-[122px] mt-0.5">
+                      {activeUltimateSpec.name}
+                    </div>
+                  </div>
+                </button>
+              )}
+
               {/* Target Cycle & Disengage */}
               {openWorldFight.enemies.filter((e) => e.hp > 0).length > 1 && (
                 <button
@@ -1400,19 +1603,21 @@ export function GameHud() {
                 </button>
               )}
 
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  openWorldFlee();
-                }}
-                title="Disengage from Fight"
-                className="px-2 py-2 rounded-lg text-xs font-semibold bg-[#2b1a22] hover:bg-[#3f2430] text-[#ffb8b0] border border-[#c84236]/50 flex items-center gap-1 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Flee</span>
-              </button>
+              {(!activeBossRuntime || activeBossRuntime.allowFlee) && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    openWorldFlee();
+                  }}
+                  title="Disengage from Fight"
+                  className="px-2 py-2 rounded-lg text-xs font-semibold bg-[#2b1a22] hover:bg-[#3f2430] text-[#ffb8b0] border border-[#c84236]/50 flex items-center gap-1 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">Flee</span>
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -1880,6 +2085,65 @@ export function GameHud() {
         </div>
         )}
       </div>
+      {/* BOSS ULTIMATE CUTSCENE LETTERBOX OVERLAY */}
+      {activeBossRuntime?.ultimateCutsceneActive && (
+        <div
+          data-testid="ow-boss-ultimate-cutscene"
+          className="fixed inset-0 z-40 pointer-events-none flex flex-col justify-between"
+        >
+          <div className="h-14 sm:h-16 bg-[#050b12]/95 border-b border-[#f4c96b]/60 flex items-center justify-center px-4">
+            <span className="font-display font-bold uppercase tracking-[0.22em] text-xs sm:text-sm text-[#fde047]">
+              {activeFighter.name} · ULTIMATE TECHNIQUE
+            </span>
+          </div>
+          <div className="h-16 sm:h-20 bg-[#050b12]/95 border-t border-[#f4c96b]/60 flex flex-col items-center justify-center px-4 text-center">
+            <div className="font-display font-bold text-lg sm:text-2xl tracking-wider uppercase text-[#fff7dc]">
+              {BOSS_ULTIMATE_STYLES[activeBossRuntime.ultimateCutsceneStyleId ?? activeUltimateStyleId].name}
+            </div>
+            <div className="text-[11px] font-mono-num text-[#f4c96b]">
+              {BOSS_ULTIMATE_STYLES[activeBossRuntime.ultimateCutsceneStyleId ?? activeUltimateStyleId].tagline}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STORY BOSS DEFEAT RETRY MODAL */}
+      {bossRetryPrompt && (
+        <div
+          data-testid="boss-retry-modal"
+          className="fixed inset-0 z-50 bg-[#07111c]/80 flex items-center justify-center p-4 pointer-events-auto"
+        >
+          <div className="nautical-panel rounded-xl p-6 max-w-md w-full text-center border border-[#e05246]/70">
+            <div className="text-xs font-mono-num uppercase tracking-widest text-[#ff8a80] mb-1">
+              Boss Encounter Defeat
+            </div>
+            <h2 className="font-display font-bold text-xl text-[#fff5dd] mb-2">
+              {bossRetryPrompt.bossName} Prevailed
+            </h2>
+            <p className="text-xs text-[#d8cbb0] mb-5">
+              Your crew fell back to regroup. Challenge {bossRetryPrompt.bossName} again from Phase 1 with full party health, or return to the harbor dock.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                data-testid="boss-retry-confirm-btn"
+                onClick={() => retryBossEncounter()}
+                className="px-4 py-2 rounded-lg text-xs font-display font-bold uppercase tracking-wider bg-[#c84236] hover:bg-[#de4d40] text-[#fff6e5] border border-[#f4c96b] cursor-pointer"
+              >
+                Retry Boss (Phase 1)
+              </button>
+              <button
+                type="button"
+                data-testid="boss-retry-retreat-btn"
+                onClick={() => dismissBossRetryModal()}
+                className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#182e45] hover:bg-[#22405e] text-[#e5d8bc] border border-[#d4a24c]/40 cursor-pointer"
+              >
+                Retreat to Dock
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -20,6 +20,7 @@ import {
 import { CrewRole, PowerData, resolveFightingStyle } from '../data/schema';
 import { useGameStore } from '../game/store';
 import { getActiveCombatant, getEffectiveDefense, getHeightAdvantage } from '../game/combatEngine';
+import { BOSS_ENCOUNTER_SPECS, BOSS_ULTIMATE_STYLES } from '../game/bossEncounter';
 import { createInitialClassResource, getClassKitByStyle } from '../game/openWorldCombat';
 import { getFighterWoundState } from '../game/arenaMechanics';
 import { CompactFoldableLog } from './CompactFoldableLog';
@@ -57,6 +58,7 @@ export function CombatHud() {
   const retreatFromBoarding = useGameStore((s) => s.retreatFromBoarding);
   const combatEndTurn = useGameStore((s) => s.combatEndTurn);
   const combatStepEnemy = useGameStore((s) => s.combatStepEnemy);
+  const combatUseBossUltimate = useGameStore((s) => s.combatUseBossUltimate);
   const combatCloseAndApplyResult = useGameStore((s) => s.combatCloseAndApplyResult);
   const setCombatMode = useGameStore((s) => s.setCombatMode);
   const escapeState = useGameStore((s) => s.escapeState);
@@ -115,10 +117,99 @@ export function CombatHud() {
   const pendingAction = combat.pendingAction ?? null;
   const heightInfo = selectedTarget ? getHeightAdvantage(active, selectedTarget) : null;
 
+  const bossRt = combat.bossEncounter ?? null;
+  const bossCombatant = bossRt
+    ? combat.combatants.find((c) => c.team === 'enemy' && c.isBoss)
+    : null;
+  const activeUltStyle = activeStyle ?? 'gale-oathblade';
+  const activeUltSpec = BOSS_ULTIMATE_STYLES[activeUltStyle];
+
   return (
     <div className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between p-3 sm:p-4">
-      {/* TOP-CENTER: Escape Clock Strip (if ambush) + BG3-Style Initiative & Turn Order Ribbon */}
+      {/* TOP-CENTER: Boss Encounter Banner + Escape Clock Strip + BG3-Style Initiative & Turn Order Ribbon */}
       <div className="flex flex-col items-center gap-1.5">
+        {bossRt && bossCombatant && bossCombatant.hp > 0 && (() => {
+          const spec = BOSS_ENCOUNTER_SPECS[bossRt.specId];
+          const phaseSpec = spec?.phases[bossRt.phaseIndex - 1];
+          const hpPct = Math.max(0, Math.min(100, Math.round((bossCombatant.hp / bossCombatant.maxHp) * 100)));
+          const staggerPct = Math.max(
+            0,
+            Math.min(100, Math.round((bossRt.staggerGauge / Math.max(1, bossRt.staggerMax)) * 100)),
+          );
+          const isBroken = bossRt.breakWindowRemaining > 0;
+          return (
+            <div
+              data-testid="tb-boss-banner"
+              className="pointer-events-auto nautical-panel rounded-lg px-3.5 py-2 flex flex-col gap-1.5 border border-[#f4c96b]/70 w-[94vw] sm:w-[460px] max-w-[96vw]"
+            >
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <span
+                    data-testid="tb-boss-phase-badge"
+                    className={`px-1.5 py-0.5 rounded-xs font-mono-num text-[10px] font-bold uppercase ${
+                      bossRt.phaseIndex === 3
+                        ? 'bg-[#7f1d1d] text-[#fef08a] border border-[#facc15]'
+                        : bossRt.phaseIndex === 2
+                          ? 'bg-[#78350f] text-[#fde68a] border border-[#f59e0b]'
+                          : 'bg-[#451a1a] text-[#fecaca] border border-[#ef4444]'
+                    }`}
+                  >
+                    [P{bossRt.phaseIndex}]
+                  </span>
+                  <span className="font-display font-bold text-[#fff5dd]">
+                    {bossCombatant.name}
+                  </span>
+                </div>
+                <span className="font-mono-num text-[10px] text-[#f4c96b]">
+                  {phaseSpec?.name ?? `Phase ${bossRt.phaseIndex}`} · AC {getEffectiveDefense(bossCombatant)}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 items-center">
+                <div>
+                  <div className="h-2 rounded-sm bg-[#09131e] overflow-hidden border border-[#d4a24c]/30">
+                    <div
+                      className={`h-full transition-all duration-150 ${
+                        bossRt.phaseIndex === 3
+                          ? 'bg-[#facc15]'
+                          : bossRt.phaseIndex === 2
+                            ? 'bg-[#f59e0b]'
+                            : 'bg-[#e05246]'
+                      }`}
+                      style={{ width: `${hpPct}%` }}
+                    />
+                  </div>
+                  <div className="text-[10px] font-mono-num text-[#d8cbb0] mt-0.5">
+                    HP {Math.ceil(bossCombatant.hp)}/{bossCombatant.maxHp}
+                  </div>
+                </div>
+                <div>
+                  <div className="h-2 rounded-sm bg-[#09131e] overflow-hidden border border-[#38bdf8]/35">
+                    <div
+                      className="h-full bg-[#38bdf8] transition-all duration-150"
+                      style={{ width: `${staggerPct}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] font-mono-num text-[#9ec7d8] mt-0.5">
+                    <span>
+                      {isBroken ? 'BREAK! (Turn Skipped)' : `Poise ${Math.round(bossRt.staggerGauge)}/${bossRt.staggerMax}`}
+                    </span>
+                    <span className="text-[#fde047]">Ult {Math.round(bossRt.ultimateMeter)}%</span>
+                  </div>
+                </div>
+              </div>
+
+              {bossRt.activeTelegraph && (
+                <div
+                  data-testid="tb-boss-telegraph-banner"
+                  className="px-2 py-1 rounded bg-[#5c1614] border border-[#ff5b49] text-[#ffe4e6] text-[10.5px] font-mono-num font-bold"
+                >
+                  INCOMING: {bossRt.activeTelegraph.name} — Move crew out of marked floor zone!
+                </div>
+              )}
+            </div>
+          );
+        })()}
         {activeEscapeArena && escapeState && (
           <div
             data-testid="combat-escape-banner"
@@ -717,6 +808,29 @@ export function CombatHud() {
                   <Utensils className="w-3.5 h-3.5" />
                   <span>
                     Eat {foodItems[0].name} ({inventory[foodItems[0].id]})
+                  </span>
+                </button>
+              )}
+
+              {/* Boss Ultimate Action (Shared Party Ultimate Meter 100/100) */}
+              {bossRt && active.team === 'party' && (
+                <button
+                  type="button"
+                  data-testid="tb-boss-ultimate-btn"
+                  disabled={!bossRt.ultimateReady || !active.actionAvailable}
+                  onClick={() => combatUseBossUltimate()}
+                  title={`${activeUltSpec.name} (${activeUltSpec.damageDice}) — Requires 100/100 Shared Party Ultimate Meter`}
+                  className={`px-3 py-2 rounded-md text-xs font-display font-bold uppercase tracking-wider flex items-center gap-1.5 border transition-colors ${
+                    bossRt.ultimateReady && active.actionAvailable
+                      ? 'bg-[#7c2d12] hover:bg-[#9a3412] text-[#fef9c3] border-[#facc15] cursor-pointer'
+                      : 'bg-[#10202e] text-[#8da7bc] border-[#324c63] opacity-55'
+                  }`}
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#fde047]" />
+                  <span>
+                    {bossRt.ultimateReady
+                      ? `Ultimate: ${activeUltSpec.name}`
+                      : `Ultimate (${Math.round(bossRt.ultimateMeter)}%)`}
                   </span>
                 </button>
               )}

@@ -55,6 +55,24 @@ import {
   createCombatHitPopup,
   pruneCombatHitPopups,
 } from './combatHitFeedback';
+import {
+  BOSS_STAGGER_GAINS,
+  BOSS_ULTIMATE_STYLES,
+  BossEncounterRuntime,
+  BossEntrySource,
+  BossPhaseIndex,
+  addBossStagger,
+  addBossUltimate,
+  applyBossPhaseTransition,
+  computeBossDodgeProfile,
+  createBossEncounterRuntime,
+  getBossBreakDamageMultiplier,
+  getBossEffectiveDefenseShred,
+  getBossHurtboxRadius,
+  getBossRangedCapsuleRadius,
+  inferBossArchetypeId,
+  isInsideBossTelegraph,
+} from './bossEncounter';
 
 const DEFAULT_CLASS_KITS = classKitsJson as ClassKitData[];
 const DEFAULT_POWERS = powersJson as PowerData[];
@@ -218,7 +236,7 @@ export interface OpenWorldEnemy {
   // Multi-phase 3D Boss Silhouette & Ground Telegraph fields
   isBoss?: boolean;
   bossArchetype?: BossArchetypeId;
-  bossPhase?: 1 | 2;
+  bossPhase?: BossPhaseIndex;
   bossAuraColor?: string;
   telegraphStyle?: TelegraphStyleId;
   telegraphRadius?: number;
@@ -383,6 +401,8 @@ export interface OpenWorldFightState {
   powerUps?: ArenaPowerUp[];
   powerUpSpawnTimer?: number;
   fighterBuffs?: Record<string, ActiveArenaBuff[]>;
+  /** Boss Encounter Mode overlay runtime (no separate AppPhase) */
+  bossEncounter?: BossEncounterRuntime | null;
 }
 
 let owSeq = 1;
@@ -469,8 +489,10 @@ export function createOpenWorldFightState(params: {
   classKitsDb?: ClassKitData[];
   centerPos: { x: number; y: number; z: number };
   getGroundHeight: (x: number, z: number) => number;
+  entrySource?: BossEntrySource;
+  rivalCrewId?: string | null;
+  allowFlee?: boolean;
 }): OpenWorldFightState {
-  const dodgeProfile = computeDodgeProfile(params.activeFighter.stats.speed);
   const enemies: OpenWorldEnemy[] = params.encounter.enemyIds.map((enemyId, idx) => {
     const tpl = params.enemiesDb.find((e) => e.id === enemyId) ?? params.enemiesDb[0];
     const angle = (idx / Math.max(1, params.encounter.enemyIds.length)) * Math.PI * 1.4 - 0.7;
@@ -478,14 +500,12 @@ export function createOpenWorldFightState(params: {
     const ex = params.centerPos.x + Math.sin(angle) * dist;
     const ez = params.centerPos.z - Math.cos(angle) * dist;
     const ey = Math.max(0.35, params.getGroundHeight(ex, ez));
-    const inferredBossArchetype: BossArchetypeId | undefined =
-      tpl.archetype === 'commander'
-        ? tpl.id.includes('vane')
-          ? 'vane_titan'
-          : tpl.id.includes('redwake') || tpl.id.includes('crimson')
-            ? 'redwake_duelist'
-            : 'marrow_bulwark'
-        : undefined;
+    const inferredBossArchetype: BossArchetypeId | undefined = inferBossArchetypeId({
+      encounterId: params.encounter.id,
+      enemyId: tpl.id,
+      enemyName: tpl.name,
+      archetype: tpl.archetype,
+    });
     const bossSpec = inferredBossArchetype ? BOSS_ARCHETYPES[inferredBossArchetype] : undefined;
 
     return {
@@ -504,7 +524,7 @@ export function createOpenWorldFightState(params: {
       y: ey,
       z: ez,
       yaw: 0,
-      attackCooldown: 1.4 + idx * 0.55,
+      attackCooldown: bossSpec ? 1.8 : 1.4 + idx * 0.55,
       telegraphTimer: 0,
       hitFlashTimer: 0,
       statuses: [],
@@ -524,6 +544,28 @@ export function createOpenWorldFightState(params: {
       telegraphAttackName: bossSpec?.primaryTelegraphName,
     };
   });
+
+  const primaryBoss = enemies.find((e) => e.isBoss && e.bossArchetype);
+  const baseBossRt: BossEncounterRuntime | null = primaryBoss
+    ? createBossEncounterRuntime({
+        specId: primaryBoss.bossArchetype!,
+        encounterId: params.encounter.id,
+        entrySource: params.entrySource ?? 'exploration',
+        arenaCenter: params.centerPos,
+      })
+    : null;
+  const bossEncounter: BossEncounterRuntime | null = baseBossRt
+    ? {
+        ...baseBossRt,
+        ...(params.rivalCrewId ? { rivalCrewId: params.rivalCrewId } : {}),
+        ...(typeof params.allowFlee === 'boolean' ? { allowFlee: params.allowFlee } : {}),
+      }
+    : null;
+
+  const baseDodgeProfile = computeDodgeProfile(params.activeFighter.stats.speed);
+  const dodgeProfile = bossEncounter
+    ? computeBossDodgeProfile(baseDodgeProfile)
+    : baseDodgeProfile;
 
   const classResources: Record<string, ClassResourceRuntime> = {};
   const initRoster = params.squad && params.squad.length > 0 ? params.squad : [params.activeFighter];
@@ -572,13 +614,16 @@ export function createOpenWorldFightState(params: {
         id: `ow-roll-${owSeq++}`,
         timestamp: Date.now(),
         actorName: params.activeFighter.name,
-        label: `${activeKit.name} · Clash`,
+        label: bossEncounter ? `${primaryBoss?.name ?? params.encounter.name} · Boss` : `${activeKit.name} · Clash`,
         total: enemies.length,
-        detail: `Engaged ${params.encounter.name}! (${dodgeProfile.maxCharges} Dodges · ${dodgeProfile.cooldownSeconds}s CD)`,
+        detail: bossEncounter
+          ? `Boss Encounter engaged! Watch ground telegraphs, break poise, and charge [F] Ultimate.`
+          : `Engaged ${params.encounter.name}! (${dodgeProfile.maxCharges} Dodges · ${dodgeProfile.cooldownSeconds}s CD)`,
       },
     ],
     vfxPulses: [],
     victoryRewardClaimed: false,
+    bossEncounter,
   };
 }
 
@@ -596,7 +641,9 @@ export function createBossTestFightState(params: {
   getGroundHeight: (x: number, z: number) => number;
 }): OpenWorldFightState {
   const spec = BOSS_ARCHETYPES[params.archetypeId];
-  const dodgeProfile = computeDodgeProfile(params.activeFighter.stats.speed, params.feelPreset);
+  const dodgeProfile = computeBossDodgeProfile(
+    computeDodgeProfile(params.activeFighter.stats.speed, params.feelPreset),
+  );
   const bx = params.centerPos.x + Math.sin(params.facingYaw) * 8.5;
   const bz = params.centerPos.z + Math.cos(params.facingYaw) * 8.5;
   const by = Math.max(0.35, params.getGroundHeight(bx, bz));
@@ -617,7 +664,7 @@ export function createBossTestFightState(params: {
     y: by,
     z: bz,
     yaw: normalizeAngle(params.facingYaw + Math.PI),
-    attackCooldown: 1.5,
+    attackCooldown: 1.6,
     telegraphTimer: 0,
     hitFlashTimer: 0,
     statuses: [],
@@ -642,6 +689,13 @@ export function createBossTestFightState(params: {
     telegraphAngle: normalizeAngle(params.facingYaw + Math.PI),
     telegraphAttackName: spec.primaryTelegraphName,
   };
+
+  const bossEncounter = createBossEncounterRuntime({
+    specId: spec.id,
+    encounterId: `boss-test-${spec.id}`,
+    entrySource: 'lab',
+    arenaCenter: params.centerPos,
+  });
 
   const classResources: Record<string, ClassResourceRuntime> = {};
   const initRoster = params.squad && params.squad.length > 0 ? params.squad : [params.activeFighter];
@@ -705,31 +759,35 @@ export function createBossTestFightState(params: {
       },
     ],
     victoryRewardClaimed: false,
+    bossEncounter,
   };
 }
 
 /** Check if a player position falls inside a boss's active Ring / Cone / Wave telegraph zone */
 export function isPositionInsideBossTelegraph(
   boss: OpenWorldEnemy,
-  pos: { x: number; z: number },
+  pos: { x: number; y?: number; z: number },
+  options?: {
+    halfAngle?: number;
+    bandWidth?: number;
+    waveProgress?: number;
+    groundY?: number;
+  },
 ): boolean {
   const ox = boss.telegraphOriginX ?? boss.x;
   const oz = boss.telegraphOriginZ ?? boss.z;
-  const radius = (boss.telegraphRadius ?? 5.5) * (boss.bossPhase === 2 ? 1.2 : 1.0);
-  const dx = pos.x - ox;
-  const dz = pos.z - oz;
-  const dist = Math.hypot(dx, dz);
-  if (dist > radius) return false;
-
-  if (boss.telegraphStyle === 'cone') {
-    const angleToPlayer = Math.atan2(dx, dz);
-    const diff = Math.abs(normalizeAngle(angleToPlayer - (boss.telegraphAngle ?? boss.yaw)));
-    return diff <= Math.PI * 0.34;
-  }
-  if (boss.telegraphStyle === 'wave') {
-    return dist <= radius * 1.15;
-  }
-  return true;
+  const phaseMult = boss.bossPhase === 3 ? 1.25 : boss.bossPhase === 2 ? 1.2 : 1.0;
+  const radius = (boss.telegraphRadius ?? 5.5) * phaseMult;
+  return isInsideBossTelegraph({
+    style: boss.telegraphStyle ?? 'ring',
+    origin: { x: ox, y: options?.groundY ?? boss.y, z: oz },
+    pos,
+    radius,
+    yaw: boss.telegraphAngle ?? boss.yaw,
+    halfAngle: options?.halfAngle,
+    bandWidth: options?.bandWidth,
+    waveProgress: options?.waveProgress,
+  });
 }
 
 /**
@@ -1283,7 +1341,11 @@ export function resolveOpenWorldPlayerAction(params: {
       effectiveActorPos = { x: dashToPos.x, y: actorPos.y, z: dashToPos.z };
     }
 
-    hitTargets = filterMeleeTargets(effectiveActorPos, strikeYaw, living, profile);
+    const meleeCandidates = living.map((e) => ({
+      ...e,
+      hurtboxRadius: e.isBoss && e.bossArchetype ? getBossHurtboxRadius(e.bossArchetype) : 0,
+    }));
+    hitTargets = filterMeleeTargets(effectiveActorPos, strikeYaw, meleeCandidates, profile);
     // Single-target narrow strikes hit the closest target inside the wedge; wide arcs/cones cleave all inside!
     if (profile.strikeShape === 'narrow' && hitTargets.length > 1) {
       hitTargets = [hitTargets[0]];
@@ -1291,6 +1353,10 @@ export function resolveOpenWorldPlayerAction(params: {
   } else if (isRangedShape) {
     const range = effectivePower?.range ?? weapon?.range ?? 14;
     const beamHalfWidth = effectivePower?.openWorld?.aim?.beamHalfWidth ?? DEFAULT_BEAM_HALF_WIDTH;
+    const rangedCandidates = living.map((e) => ({
+      ...e,
+      capsuleRadius: e.isBoss && e.bossArchetype ? getBossRangedCapsuleRadius(e.bossArchetype) : 0,
+    }));
     const rangedRes = filterRangedTargets({
       origin: actorPos,
       aimMode,
@@ -1299,7 +1365,7 @@ export function resolveOpenWorldPlayerAction(params: {
       range,
       beamHalfWidth,
       lockedTargetId: params.targetEnemyId,
-      targets: living,
+      targets: rangedCandidates,
       pierce: hitShape === 'beam',
     });
 
@@ -1473,6 +1539,8 @@ export function resolveOpenWorldPlayerAction(params: {
 
   const hitTargetIds = new Set(hitTargets.map((t) => t.id));
   const standingAllyCount = params.standingAllies?.length ?? 0;
+  let nextBossEncounter = fight.bossEncounter ?? null;
+  const bossTransitionEntries: DiceRollEntry[] = [];
 
   const nextEnemies = fight.enemies.map((e) => {
     let statuses = [...e.statuses];
@@ -1481,6 +1549,22 @@ export function resolveOpenWorldPlayerAction(params: {
     }
     if (!hitTargetIds.has(e.id) || e.hp <= 0) {
       return statuses.length !== e.statuses.length ? { ...e, statuses } : e;
+    }
+
+    const isBossTarget = Boolean(nextBossEncounter && e.isBoss);
+    if (isBossTarget && nextBossEncounter && nextBossEncounter.invulnRemaining > 0) {
+      if (!primaryRollSummary) {
+        primaryRollSummary = {
+          id: `ow-roll-${owSeq++}`,
+          timestamp: Date.now(),
+          actorName: actor.name,
+          label: power ? power.name : weapon?.name ?? 'Strike',
+          total: 0,
+          isMiss: true,
+          detail: `${e.name} is invulnerable during transition!`,
+        };
+      }
+      return e;
     }
 
     const highGround = effectiveActorPos.y - e.y >= 0.9 || effectiveActorPos.y >= HIGH_GROUND_WORLD_Y_THRESHOLD;
@@ -1511,17 +1595,23 @@ export function resolveOpenWorldPlayerAction(params: {
     const isCrit =
       gildedAutoCrit || d20 === 20 || (riposteCritBoost && d20 >= 19);
 
-    const targetAc = e.defense - (statuses.some((s) => s.id === 'stunned') ? 2 : 0);
+    const bossDefShred = isBossTarget && nextBossEncounter ? getBossEffectiveDefenseShred(nextBossEncounter) : 0;
+    const targetAc = Math.max(
+      6,
+      e.defense - (statuses.some((s) => s.id === 'stunned') ? 2 : 0) - bossDefShred,
+    );
     const isHit = isCrit || (d20 !== 1 && totalRoll >= targetAc);
 
     let dmg = 0;
     let nextKbVx = e.kbVx ?? 0;
     let nextKbVz = e.kbVz ?? 0;
     let nextKbLift = e.kbLift ?? 0;
+    let nextBossPhase = e.bossPhase;
     const tags: string[] = [];
     if (softFailed) tags.push('Too Close <3m');
     if (highGroundBonus > 0) tags.push('High Ground +2');
     if (markedBonus > 0) tags.push('Marked +2');
+    if (bossDefShred > 0) tags.push(`-${bossDefShred} DEF`);
 
     if (isHit) {
       anyHitLanded = true;
@@ -1562,6 +1652,8 @@ export function resolveOpenWorldPlayerAction(params: {
 
       const softMult = softFailed ? 0.5 : 1.0;
       const targetDmgReduction = getBuffDamageReduction(e.activeBuffs);
+      const bossBreakMult =
+        isBossTarget && nextBossEncounter ? getBossBreakDamageMultiplier(nextBossEncounter) : 1.0;
       dmg = Math.max(
         1,
         Math.round(
@@ -1570,9 +1662,13 @@ export function resolveOpenWorldPlayerAction(params: {
             resourcePenaltyMult *
             softMult *
             attackerDmgBuffMult *
-            (1 - targetDmgReduction),
+            (1 - targetDmgReduction) *
+            bossBreakMult,
         ),
       );
+      if (bossBreakMult > 1.01) {
+        tags.push(`BREAK ${bossBreakMult.toFixed(2)}×`);
+      }
       if (isCrit) {
         dmg = Math.round(dmg * 1.6);
         tags.push(gildedAutoCrit ? 'AUTO-CRIT!' : 'CRIT!');
@@ -1632,6 +1728,7 @@ export function resolveOpenWorldPlayerAction(params: {
 
       // Status application
       const statusToApply = power?.statusEffect ?? (!power ? weapon?.fusedStatus : undefined);
+      let appliedPrimer = false;
       if (statusToApply) {
         statuses = statuses.filter((s) => s.id !== statusToApply);
         statuses.push({
@@ -1641,6 +1738,7 @@ export function resolveOpenWorldPlayerAction(params: {
         tags.push(`+${statusToApply.toUpperCase()}`);
         if (statusToApply === 'primed' || statusToApply === 'marked') {
           nextPrimerWindows[e.id] = PLAYER_PRIMER_PRIORITY_SECONDS;
+          appliedPrimer = true;
         }
         if (statusToApply === 'marked' && power?.id === 'pwr-hunters-mark') {
           nextMarkedBy[actor.id] = e.id;
@@ -1652,7 +1750,75 @@ export function resolveOpenWorldPlayerAction(params: {
         statuses = statuses.filter((s) => s.id !== 'primed');
         statuses.push({ id: 'primed', timeLeft: OPEN_WORLD_STATUS_SECONDS.primed });
         nextPrimerWindows[e.id] = PLAYER_PRIMER_PRIORITY_SECONDS;
+        appliedPrimer = true;
         tags.push('+PRIMED');
+      }
+
+      // Boss Encounter Mode: Stagger/Break, shared Ultimate Meter, and 3-Phase Transitions
+      if (isBossTarget && nextBossEncounter) {
+        const isBurst = power?.kitSlot === 'burst';
+        const isSignature = power?.kitSlot === 'sigA' || power?.kitSlot === 'sigB';
+        let staggerGain = isBurst
+          ? 10
+          : isSignature
+            ? BOSS_STAGGER_GAINS.signatureHit
+            : BOSS_STAGGER_GAINS.basicHit;
+        let ultGain = isBurst ? 8 : isSignature ? 6 : 3;
+        if (appliedPrimer) {
+          staggerGain += BOSS_STAGGER_GAINS.primerApply;
+          ultGain += 4;
+        }
+        if (detonationBonus > 0) {
+          staggerGain += BOSS_STAGGER_GAINS.detonatorPayoff;
+          ultGain += 10;
+        }
+
+        const staggerRes = addBossStagger(nextBossEncounter, staggerGain, 'open-world');
+        nextBossEncounter = addBossUltimate(staggerRes.runtime, ultGain);
+        if (staggerRes.breakOpened) {
+          tags.push('STAGGER BREAK!');
+          bossTransitionEntries.push({
+            id: `ow-roll-${owSeq++}`,
+            timestamp: Date.now(),
+            actorName: e.name,
+            label: 'STAGGER BREAK',
+            total: Math.round(nextBossEncounter.breakWindowRemaining),
+            isCrit: true,
+            detail: `${e.name} staggered! 1.75× damage & -4 DEF for ${nextBossEncounter.breakWindowRemaining.toFixed(1)}s!`,
+          });
+        }
+
+        if (nextHpAfter > 0) {
+          const phaseRes = applyBossPhaseTransition({
+            runtime: nextBossEncounter,
+            hp: nextHpAfter,
+            maxHp: e.maxHp,
+            mode: 'open-world',
+            bossPos: { x: e.x, z: e.z },
+          });
+          nextBossEncounter = phaseRes.runtime;
+          if (phaseRes.transitioned && phaseRes.newPhase) {
+            nextBossPhase = nextBossEncounter.phaseIndex;
+            bossTransitionEntries.push({
+              id: `ow-roll-${owSeq++}`,
+              timestamp: Date.now(),
+              actorName: e.name,
+              label: `PHASE ${nextBossEncounter.phaseIndex}: ${phaseRes.newPhase.name}`,
+              total: nextHpAfter,
+              isCrit: true,
+              detail: `${e.name} entered Phase ${nextBossEncounter.phaseIndex} (${phaseRes.newPhase.name})!`,
+            });
+            newVfx.push({
+              id: `vfx-${owSeq++}`,
+              kind: 'energy',
+              x: e.x,
+              y: e.y + 1.4,
+              z: e.z,
+              color: nextBossEncounter.phaseIndex === 3 ? '#ff3b30' : e.bossAuraColor ?? '#f59e0b',
+              createdAt: Date.now(),
+            });
+          }
+        }
       }
     }
 
@@ -1690,6 +1856,7 @@ export function resolveOpenWorldPlayerAction(params: {
     return {
       ...e,
       hp: isHit ? Math.max(0, e.hp - dmg) : e.hp,
+      bossPhase: nextBossPhase,
       hitFlashTimer: isHit ? 0.24 : e.hitFlashTimer,
       kbVx: nextKbVx,
       kbVz: nextKbVz,
@@ -1740,6 +1907,7 @@ export function resolveOpenWorldPlayerAction(params: {
   const nextFight: OpenWorldFightState = {
     ...fight,
     enemies: nextEnemies,
+    bossEncounter: nextBossEncounter,
     bloodSplatters: [],
     hitPopups: nextHitPopups,
     cooldowns: nextCooldowns,
@@ -1760,7 +1928,7 @@ export function resolveOpenWorldPlayerAction(params: {
         ? `COMBO DETONATION! (+1 die bonus)`
         : fight.aimFeedbackCue,
     aimFeedbackTimer: softFailed || detonatedCount > 0 ? 1.8 : fight.aimFeedbackTimer,
-    diceFeed: [...fight.diceFeed, fallbackFeedEntry].slice(-14),
+    diceFeed: [...fight.diceFeed, fallbackFeedEntry, ...bossTransitionEntries].slice(-14),
     vfxPulses: [...fight.vfxPulses.slice(-5), ...newVfx],
   };
 
@@ -1784,8 +1952,10 @@ export function triggerOpenWorldDodge(
   actor: CrewMemberData,
   actorPos: { x: number; y: number; z: number },
   feelPreset: CombatFeelPresetId = 'balanced',
+  options?: { overrideIframeSeconds?: number },
 ): { fight: OpenWorldFightState; dodged: boolean; profile: DodgeProfile } {
-  const profile = computeDodgeProfile(actor.stats.speed, feelPreset);
+  const baseProfile = computeDodgeProfile(actor.stats.speed, feelPreset);
+  const profile = fight.bossEncounter ? computeBossDodgeProfile(baseProfile) : baseProfile;
   if (fight.dodgeCharges <= 0) {
     return { fight, dodged: false, profile };
   }
@@ -1797,6 +1967,7 @@ export function triggerOpenWorldDodge(
 
   const nextCharges = baseFight.dodgeCharges - 1;
   const nextTimer = baseFight.dodgeCooldownTimer > 0 ? baseFight.dodgeCooldownTimer : profile.cooldownSeconds;
+  const iframeSeconds = options?.overrideIframeSeconds ?? profile.iframeSeconds;
 
   return {
     dodged: true,
@@ -1807,7 +1978,7 @@ export function triggerOpenWorldDodge(
       maxDodgeCharges: profile.maxCharges,
       dodgeCooldownDuration: profile.cooldownSeconds,
       dodgeCooldownTimer: nextTimer,
-      dodgeIframeTimer: profile.iframeSeconds,
+      dodgeIframeTimer: iframeSeconds,
       vfxPulses: [
         ...baseFight.vfxPulses.slice(-6),
         {
@@ -2189,11 +2360,17 @@ export function resolveOpenWorldEnemyAttack(params: {
 
   // 1. Invulnerability window during active player's Dodge
   if (isPlayerTarget && fight.dodgeIframeTimer > 0) {
+    let nextBossEncounter = fight.bossEncounter ?? null;
+    if (nextBossEncounter && enemy.isBoss) {
+      const stagRes = addBossStagger(nextBossEncounter, BOSS_STAGGER_GAINS.perfectDodge, 'open-world');
+      nextBossEncounter = addBossUltimate(stagRes.runtime, 8);
+    }
     return {
       damageToPlayer: 0,
       perfectDodged: true,
       fight: {
         ...fight,
+        bossEncounter: nextBossEncounter,
         diceFeed: [
           ...fight.diceFeed,
           {
@@ -2203,7 +2380,9 @@ export function resolveOpenWorldEnemyAttack(params: {
             label: 'PERFECT DODGE',
             total: 0,
             isMiss: true,
-            detail: `Evaded ${enemy.name}'s strike with high-speed dodge!`,
+            detail: nextBossEncounter
+              ? `Evaded ${enemy.name}'s strike! (+5 Stagger, +8 Ultimate)`
+              : `Evaded ${enemy.name}'s strike with high-speed dodge!`,
           },
         ].slice(-14),
       },
@@ -2228,11 +2407,30 @@ export function resolveOpenWorldEnemyAttack(params: {
       enemy,
       riposteKb.launchSpeed,
     );
+    let nextBossEncounter = fight.bossEncounter ?? null;
+    let nextBossPhase = enemy.bossPhase;
+    if (nextBossEncounter && enemy.isBoss) {
+      const stagRes = addBossStagger(nextBossEncounter, BOSS_STAGGER_GAINS.riposteRecovery, 'open-world');
+      nextBossEncounter = addBossUltimate(stagRes.runtime, 6);
+      const hpAfter = Math.max(0, enemy.hp - counterDmg);
+      if (hpAfter > 0) {
+        const phaseRes = applyBossPhaseTransition({
+          runtime: nextBossEncounter,
+          hp: hpAfter,
+          maxHp: enemy.maxHp,
+          mode: 'open-world',
+          bossPos: { x: enemy.x, z: enemy.z },
+        });
+        nextBossEncounter = phaseRes.runtime;
+        if (phaseRes.transitioned) nextBossPhase = nextBossEncounter.phaseIndex;
+      }
+    }
     const nextEnemies = fight.enemies.map((e) =>
       e.id === enemy.id
         ? {
             ...e,
             hp: Math.max(0, e.hp - counterDmg),
+            bossPhase: nextBossPhase,
             hitFlashTimer: 0.28,
             kbVx: (e.kbVx ?? 0) + riposteVec.vx,
             kbVz: (e.kbVz ?? 0) + riposteVec.vz,
@@ -2259,6 +2457,7 @@ export function resolveOpenWorldEnemyAttack(params: {
       fight: {
         ...fight,
         enemies: nextEnemies,
+        bossEncounter: nextBossEncounter,
         bloodSplatters: [],
         hitPopups: nextRipostePopups,
         riposteArmed: { ...fight.riposteArmed, [player.id]: false },
@@ -2309,6 +2508,7 @@ export function resolveOpenWorldEnemyAttack(params: {
 
   let dmg = 0;
   let nextResources = fight.classResources;
+  let nextBossEncounter = fight.bossEncounter ?? null;
   let braceNote = '';
   let nextHitPopups = pruneCombatHitPopups(fight.hitPopups, Date.now());
   let knockbackVel: { vx: number; vz: number; heavy: boolean; distance: number } | undefined;
@@ -2331,6 +2531,10 @@ export function resolveOpenWorldEnemyAttack(params: {
         const gained = clampClassResource({ ...resource, value: resource.value + 15 }, kit);
         nextResources = withCrewResource(fight, player.id, gained);
         braceNote = ' [Braced -30%, +15 Brace Integrity]';
+        if (nextBossEncounter && enemy.isBoss) {
+          const stagRes = addBossStagger(nextBossEncounter, BOSS_STAGGER_GAINS.braceAbsorb, 'open-world');
+          nextBossEncounter = addBossUltimate(stagRes.runtime, 4);
+        }
       } else {
         braceNote = ' [Braced -30%]';
       }
@@ -2382,6 +2586,7 @@ export function resolveOpenWorldEnemyAttack(params: {
     knockbackVel,
     fight: {
       ...fight,
+      bossEncounter: nextBossEncounter,
       bloodSplatters: [],
       hitPopups: nextHitPopups,
       classResources: nextResources,
@@ -2405,6 +2610,186 @@ export function resolveOpenWorldEnemyAttack(params: {
         },
       ].slice(-14),
       vfxPulses: hitVfx.length > 0 ? [...fight.vfxPulses.slice(-5), ...hitVfx] : fight.vfxPulses,
+    },
+  };
+}
+
+/**
+ * Resolve the guaranteed auto-connect climax impact of a Boss Encounter Ultimate
+ * at ~55% cutscene progress (or directly in Turn-Based mode).
+ * Uses production dice expressions scaled by the active crew member's stats + Break multiplier.
+ */
+export function resolveOpenWorldBossUltimateImpact(params: {
+  fight: OpenWorldFightState;
+  actor: CrewMemberData;
+  styleId: FightingStyleId;
+  classKitsDb?: ClassKitData[];
+  rng?: RngFn;
+}): {
+  fight: OpenWorldFightState;
+  damageDealt: number;
+  healAllies: number;
+  bossDefeated: boolean;
+} {
+  const rng = params.rng ?? Math.random;
+  const { fight, actor, styleId, classKitsDb } = params;
+  const bossRuntime = fight.bossEncounter;
+  if (!bossRuntime) {
+    return { fight, damageDealt: 0, healAllies: 0, bossDefeated: false };
+  }
+
+  const boss = fight.enemies.find((e) => e.isBoss && e.hp > 0);
+  if (!boss) {
+    return { fight, damageDealt: 0, healAllies: 0, bossDefeated: true };
+  }
+
+  const ultSpec = BOSS_ULTIMATE_STYLES[styleId];
+  const rolled = rollDiceExpression(ultSpec.damageDice, rng);
+  const statVal = actor.stats[ultSpec.scalingStat] ?? actor.stats.strength;
+  const statBonus = Math.max(0, statToModifier(statVal));
+  const breakMult = getBossBreakDamageMultiplier(bossRuntime);
+  const damageDealt = Math.max(12, Math.round((rolled.total + statBonus) * breakMult));
+  const nextHp = Math.max(0, boss.hp - damageDealt);
+
+  let nextRuntime = bossRuntime;
+  if (ultSpec.defenseShred && ultSpec.defenseShredSeconds) {
+    nextRuntime = {
+      ...nextRuntime,
+      defenseShred: Math.max(nextRuntime.defenseShred, ultSpec.defenseShred),
+      defenseShredRemaining: Math.max(nextRuntime.defenseShredRemaining, ultSpec.defenseShredSeconds),
+    };
+  }
+  const stagRes = addBossStagger(nextRuntime, ultSpec.staggerGain, 'open-world');
+  nextRuntime = stagRes.runtime;
+
+  let nextBossPhase = boss.bossPhase;
+  const extraEntries: DiceRollEntry[] = [];
+  if (nextHp > 0) {
+    const phaseRes = applyBossPhaseTransition({
+      runtime: nextRuntime,
+      hp: nextHp,
+      maxHp: boss.maxHp,
+      mode: 'open-world',
+      bossPos: { x: boss.x, z: boss.z },
+    });
+    nextRuntime = phaseRes.runtime;
+    if (phaseRes.transitioned && phaseRes.newPhase) {
+      nextBossPhase = nextRuntime.phaseIndex;
+      extraEntries.push({
+        id: `ow-roll-${owSeq++}`,
+        timestamp: Date.now(),
+        actorName: boss.name,
+        label: `PHASE ${nextRuntime.phaseIndex}: ${phaseRes.newPhase.name}`,
+        total: nextHp,
+        isCrit: true,
+        detail: `${boss.name} entered Phase ${nextRuntime.phaseIndex} (${phaseRes.newPhase.name})!`,
+      });
+    }
+  }
+
+  let nextClassResources = fight.classResources;
+  if (ultSpec.selfHeatGain) {
+    const { resource, kit } = ensureCrewClassResource(fight, actor, classKitsDb);
+    nextClassResources = withCrewResource(
+      fight,
+      actor.id,
+      clampClassResource({ ...resource, value: resource.value + ultSpec.selfHeatGain }, kit),
+    );
+  }
+
+  let nextZones = fight.activeZones;
+  if (ultSpec.spawnStormZoneSeconds) {
+    const stormZone: OpenWorldCombatZone = {
+      id: `ow-zone-${owSeq++}`,
+      kind: 'storm',
+      ownerCrewId: actor.id,
+      x: boss.x,
+      y: boss.y,
+      z: boss.z,
+      radius: 4.5,
+      timeLeft: ultSpec.spawnStormZoneSeconds,
+      tickAccum: 0,
+      color: ultSpec.accentColor,
+      label: ultSpec.name,
+    };
+    nextZones = [...fight.activeZones.filter((z) => z.ownerCrewId !== actor.id || z.kind !== 'storm'), stormZone];
+  }
+
+  const nextEnemies = fight.enemies.map((e) => {
+    if (e.id !== boss.id) return e;
+    let statuses = [...e.statuses];
+    if (ultSpec.applyStatus) {
+      statuses = statuses.filter((s) => s.id !== ultSpec.applyStatus);
+      statuses.push({
+        id: ultSpec.applyStatus,
+        timeLeft: OPEN_WORLD_STATUS_SECONDS[ultSpec.applyStatus] ?? 6.0,
+      });
+    }
+    return {
+      ...e,
+      hp: nextHp,
+      bossPhase: nextBossPhase,
+      hitFlashTimer: 0.45,
+      statuses,
+    };
+  });
+
+  const nextHitPopups = appendCombatHitPopup(
+    pruneCombatHitPopups(fight.hitPopups, Date.now()),
+    createCombatHitPopup({
+      pos: { x: boss.x, y: boss.y + 0.6, z: boss.z },
+      amount: damageDealt,
+      label: ultSpec.name,
+      isCrit: true,
+      isHeavy: true,
+      rng,
+    }),
+  );
+
+  const tags: string[] = ['GUARANTEED HIT'];
+  if (breakMult > 1.01) tags.push(`BREAK ${breakMult.toFixed(2)}×`);
+  if (ultSpec.applyStatus) tags.push(`+${ultSpec.applyStatus.toUpperCase()}`);
+  if (ultSpec.defenseShred) tags.push(`-${ultSpec.defenseShred} DEF`);
+  if (ultSpec.partyHealPool) tags.push(`+${ultSpec.partyHealPool} PARTY HP`);
+
+  return {
+    damageDealt,
+    healAllies: ultSpec.partyHealPool ?? 0,
+    bossDefeated: nextHp <= 0,
+    fight: {
+      ...fight,
+      enemies: nextEnemies,
+      bossEncounter: nextRuntime,
+      classResources: nextClassResources,
+      activeZones: nextZones,
+      hitPopups: nextHitPopups,
+      diceFeed: [
+        ...fight.diceFeed,
+        {
+          id: `ow-roll-${owSeq++}`,
+          timestamp: Date.now(),
+          actorName: actor.name,
+          label: `ULTIMATE · ${ultSpec.name}`,
+          total: damageDealt,
+          isCrit: true,
+          damage: damageDealt,
+          detail: `${ultSpec.damageDice} (+${statBonus}) → ${damageDealt} DMG to ${boss.name} [${tags.join(', ')}]`,
+        },
+        ...extraEntries,
+      ].slice(-14),
+      vfxPulses: [
+        ...fight.vfxPulses.slice(-4),
+        {
+          id: `vfx-${owSeq++}`,
+          kind: 'combo',
+          x: boss.x,
+          y: boss.y + 1.4,
+          z: boss.z,
+          radius: 4.5,
+          color: ultSpec.accentColor,
+          createdAt: Date.now(),
+        },
+      ],
     },
   };
 }
@@ -2634,8 +3019,15 @@ export function tickOpenWorldTimers(
   }
 
   const now = Date.now();
+  const freezeBossDots = Boolean(fight.bossEncounter?.ultimateCutsceneActive);
   const nextEnemies = fight.enemies.map((e) => {
     if (e.hp <= 0) return e;
+    if (freezeBossDots) {
+      return {
+        ...e,
+        hitFlashTimer: Math.max(0, e.hitFlashTimer - dt),
+      };
+    }
     let hp = e.hp;
     let nextStatuses = e.statuses
       .map((st) => {

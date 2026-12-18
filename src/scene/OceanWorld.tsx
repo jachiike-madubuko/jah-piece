@@ -76,6 +76,27 @@ import {
   getSeaGateWorldBarriers,
   isIslandFeastActive,
 } from '../game/variations';
+import {
+  BOSS_AERIAL_KIT,
+  BOSS_DODGE_CADENCE,
+  BOSS_TB_CAMERA_HEIGHT_OFFSET,
+  BossEncounterRuntime,
+  addBossStagger,
+  addBossUltimate,
+  applyBossPhaseTransition,
+  armBossTelegraph,
+  clampToBossArena,
+  computeBossTitanFraming,
+  evaluateBossSoftTether,
+  getBossPhaseSpec,
+  getBossSpec,
+  isBossPastLeash,
+  isInsideBossTelegraph,
+  pickNextBossTelegraph,
+  tickBossBreakAndTimers,
+  tickBossTelegraphSegment,
+  tickBossUltimateCutscene,
+} from '../game/bossEncounter';
 
 /** Detect software WebGL (SwiftShader/llvmpipe) to pace frames cleanly without starving headless Chromium */
 const isSoftwareGl: boolean = (() => {
@@ -724,6 +745,29 @@ function TacticalCombatArenaLayer() {
         </group>
       ))}
 
+      {/* Turn-Based Boss Ground Telegraph Zone (visible on arena floor so party can reposition out) */}
+      {combat.bossEncounter?.activeTelegraph && (
+        <group
+          position={[
+            combat.bossEncounter.activeTelegraph.originX,
+            combat.arenaCenter.y + 0.04,
+            combat.bossEncounter.activeTelegraph.originZ,
+          ]}
+        >
+          <BossTelegraphMesh
+            style={combat.bossEncounter.activeTelegraph.style}
+            radius={combat.bossEncounter.activeTelegraph.radius}
+            progress={0.78}
+            yaw={combat.bossEncounter.activeTelegraph.yaw}
+            halfAngle={combat.bossEncounter.activeTelegraph.halfAngle}
+            bandWidth={combat.bossEncounter.activeTelegraph.bandWidth}
+            segment={combat.bossEncounter.activeTelegraph.segment}
+            waveProgress={combat.bossEncounter.activeTelegraph.waveProgress}
+            color={combat.bossEncounter.phaseIndex === 3 ? '#ff3b30' : '#f97316'}
+          />
+        </group>
+      )}
+
       {/* Combatants */}
       {combat.combatants.map((c) => {
         if (c.hp <= 0) return null;
@@ -772,22 +816,38 @@ function TacticalCombatArenaLayer() {
               }
             }}
           >
-            <PirateCharacterMesh
-              coatColor={c.coatColor}
-              accentColor={c.accentColor}
-              hatStyle={
-                c.team === 'enemy' && !combat.isPvp
-                  ? 'navy'
-                  : c.role === 'captain'
-                    ? 'straw'
-                    : 'bandana'
-              }
-              highlightRingColor={ringColor}
-              woundRatio={1 - c.hp / Math.max(1, c.maxHp)}
-              showDamageVisuals={showDamageVisuals}
-              buffAuraColor={c.activeBuffs?.[0]?.color}
-              scale={isActive || caughtInAoe ? 1.16 : 1.05}
-            />
+            {c.isBoss && c.bossArchetype ? (
+              <BossCharacterMesh
+                archetype={c.bossArchetype}
+                coatColor={c.coatColor}
+                accentColor={c.accentColor}
+                auraColor={c.bossAuraColor ?? '#ef4444'}
+                phase={c.bossPhase ?? combat.bossEncounter?.phaseIndex ?? 1}
+                isBroken={Boolean(
+                  combat.bossEncounter &&
+                    c.isBoss &&
+                    combat.bossEncounter.breakWindowRemaining > 0,
+                )}
+                highlightRingColor={ringColor}
+              />
+            ) : (
+              <PirateCharacterMesh
+                coatColor={c.coatColor}
+                accentColor={c.accentColor}
+                hatStyle={
+                  c.team === 'enemy' && !combat.isPvp
+                    ? 'navy'
+                    : c.role === 'captain'
+                      ? 'straw'
+                      : 'bandana'
+                }
+                highlightRingColor={ringColor}
+                woundRatio={1 - c.hp / Math.max(1, c.maxHp)}
+                showDamageVisuals={showDamageVisuals}
+                buffAuraColor={c.activeBuffs?.[0]?.color}
+                scale={isActive || caughtInAoe ? 1.16 : 1.05}
+              />
+            )}
           </group>
         );
       })}
@@ -1160,23 +1220,84 @@ function OpenWorldFightLayer() {
         </group>
       ))}
 
+      {/* Boss Encounter Soft Tether (22m) & Hard Ring (28m) Subtle Arena Containment Boundary */}
+      {fight.bossEncounter && (
+        <group
+          position={[
+            fight.bossEncounter.arena.center.x,
+            fight.bossEncounter.arena.center.y + 0.14,
+            fight.bossEncounter.arena.center.z,
+          ]}
+        >
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry
+              args={[
+                Math.max(1, fight.bossEncounter.arena.softTetherRadius - 0.18),
+                fight.bossEncounter.arena.softTetherRadius,
+                64,
+              ]}
+            />
+            <meshBasicMaterial
+              color={fight.bossEncounter.arena.playerOutsideSoftTether ? '#f59e0b' : '#d4a24c'}
+              transparent
+              opacity={fight.bossEncounter.arena.playerOutsideSoftTether ? 0.55 : 0.18}
+              depthWrite={false}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
+            <ringGeometry
+              args={[
+                Math.max(1, fight.bossEncounter.arena.hardRadius - 0.28),
+                fight.bossEncounter.arena.hardRadius,
+                72,
+              ]}
+            />
+            <meshBasicMaterial
+              color="#ef4444"
+              transparent
+              opacity={fight.bossEncounter.arena.playerOutsideSoftTether ? 0.65 : 0.26}
+              depthWrite={false}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+        </group>
+      )}
+
       {/* Living Open-World Enemies & Multi-Phase 3D Bosses */}
       {fight.enemies.map((e) => {
         if (e.hp <= 0) return null;
+        const bossRuntime = fight.bossEncounter;
+        const isPrimaryBoss = Boolean(bossRuntime && e.isBoss);
+        const activeBossTel = isPrimaryBoss ? bossRuntime?.activeTelegraph ?? null : null;
+        const isBossBroken = Boolean(isPrimaryBoss && (bossRuntime?.breakWindowRemaining ?? 0) > 0);
+        const bossPhaseDisplay = isPrimaryBoss
+          ? bossRuntime?.phaseIndex ?? e.bossPhase ?? 1
+          : e.bossPhase ?? 1;
         const isLocked = lockOnEnabled && lockedTargetId === e.id;
-        const isTelegraphing = e.telegraphTimer > 0;
+        const isTelegraphing = Boolean(activeBossTel) || e.telegraphTimer > 0;
         const isMarked = e.statuses.some((s) => s.id === 'marked');
-        const ringColor = isTelegraphing
-          ? '#ff3b30'
-          : isLocked
-            ? '#f4c96b'
-            : isMarked
-              ? '#fb923c'
-              : e.isBoss && e.bossPhase === 2
-                ? e.bossAuraColor ?? '#ff5b49'
-                : '#c84236';
+        const ringColor = isBossBroken
+          ? '#38bdf8'
+          : isTelegraphing
+            ? '#ff3b30'
+            : isLocked
+              ? '#f4c96b'
+              : isMarked
+                ? '#fb923c'
+                : e.isBoss && bossPhaseDisplay >= 2
+                  ? bossPhaseDisplay === 3
+                    ? '#ff3b30'
+                    : e.bossAuraColor ?? '#ff5b49'
+                  : '#c84236';
         const maxDur = e.telegraphMaxDuration ?? 1.5;
-        const telegraphProgress = isTelegraphing ? Math.max(0.05, 1 - e.telegraphTimer / Math.max(0.1, maxDur)) : 0;
+        const telegraphProgress = activeBossTel
+          ? activeBossTel.segment === 'windup'
+            ? Math.max(0.05, Math.min(1, activeBossTel.elapsed / Math.max(0.05, activeBossTel.windupDuration)))
+            : 1
+          : isTelegraphing
+            ? Math.max(0.05, 1 - e.telegraphTimer / Math.max(0.1, maxDur))
+            : 0;
 
         return (
           <group key={e.id}>
@@ -1199,8 +1320,9 @@ function OpenWorldFightLayer() {
                   coatColor={e.coatColor}
                   accentColor={e.accentColor}
                   auraColor={e.bossAuraColor ?? '#ef4444'}
-                  phase={e.bossPhase ?? 1}
+                  phase={bossPhaseDisplay}
                   hitFlash={e.hitFlashTimer > 0}
+                  isBroken={isBossBroken}
                   highlightRingColor={ringColor}
                 />
               ) : (
@@ -1226,7 +1348,7 @@ function OpenWorldFightLayer() {
 
               {/* Floating Lock-On Target Diamond above locked enemy */}
               {isLocked && (
-                <mesh position={[0, e.isBoss ? 3.9 : 2.85, 0]} rotation={[0, Math.PI / 4, 0]}>
+                <mesh position={[0, e.isBoss ? 4.1 : 2.85, 0]} rotation={[0, Math.PI / 4, 0]}>
                   <octahedronGeometry args={[0.36, 0]} />
                   <meshStandardMaterial
                     color="#ff5b49"
@@ -1238,17 +1360,34 @@ function OpenWorldFightLayer() {
               )}
             </group>
 
-            {/* Boss Multi-Style Ground Telegraph Zone (anchored to cast origin!) */}
-            {isTelegraphing && e.isBoss && (
-              <group position={[e.telegraphOriginX ?? e.x, e.y, e.telegraphOriginZ ?? e.z]}>
+            {/* Boss Multi-Style Ground Telegraph Zone (shared geometry + 3-segment clock) */}
+            {activeBossTel ? (
+              <group position={[activeBossTel.originX, e.y, activeBossTel.originZ]}>
                 <BossTelegraphMesh
-                  style={e.telegraphStyle ?? 'ring'}
-                  radius={(e.telegraphRadius ?? 5.5) * (e.bossPhase === 2 ? 1.2 : 1.0)}
+                  style={activeBossTel.style}
+                  radius={activeBossTel.radius}
                   progress={telegraphProgress}
-                  yaw={e.telegraphAngle ?? e.yaw}
-                  color={e.bossPhase === 2 ? e.bossAuraColor ?? '#ff3b30' : '#ff3b30'}
+                  yaw={activeBossTel.yaw}
+                  halfAngle={activeBossTel.halfAngle}
+                  bandWidth={activeBossTel.bandWidth}
+                  segment={activeBossTel.segment}
+                  waveProgress={activeBossTel.waveProgress}
+                  color={bossPhaseDisplay === 3 ? '#ff3b30' : e.bossAuraColor ?? '#ff3b30'}
                 />
               </group>
+            ) : (
+              isTelegraphing &&
+              e.isBoss && (
+                <group position={[e.telegraphOriginX ?? e.x, e.y, e.telegraphOriginZ ?? e.z]}>
+                  <BossTelegraphMesh
+                    style={e.telegraphStyle ?? 'ring'}
+                    radius={(e.telegraphRadius ?? 5.5) * (bossPhaseDisplay === 3 ? 1.25 : bossPhaseDisplay === 2 ? 1.2 : 1.0)}
+                    progress={telegraphProgress}
+                    yaw={e.telegraphAngle ?? e.yaw}
+                    color={bossPhaseDisplay >= 2 ? e.bossAuraColor ?? '#ff3b30' : '#ff3b30'}
+                  />
+                </group>
+              )
             )}
           </group>
         );
@@ -1391,15 +1530,17 @@ function WorldSimulationController() {
     if (state.phase === 'combat' && state.combat) {
       const ac = state.combat.arenaCenter;
       const isDeck = state.combat.arenaKind === 'ship-deck';
+      const isBossTb = Boolean(state.combat.bossEncounter);
       const active = getActiveCombatant(state.combat);
-      const focusX = active ? ac.x * 0.72 + active.position.x * 0.28 : ac.x;
-      const focusZ = active ? ac.z * 0.72 + active.position.z * 0.28 : ac.z;
+      const focusX = isBossTb ? ac.x : active ? ac.x * 0.72 + active.position.x * 0.28 : ac.x;
+      const focusZ = isBossTb ? ac.z : active ? ac.z * 0.72 + active.position.z * 0.28 : ac.z;
+      const bossHeightOffset = isBossTb ? BOSS_TB_CAMERA_HEIGHT_OFFSET : 0;
       _camDesired.set(
-        focusX + (isDeck ? 9.5 : 10.5),
-        ac.y + (isDeck ? 12.2 : 13.5),
-        focusZ + (isDeck ? 14.5 : 14.5),
+        focusX + (isDeck ? 9.5 : isBossTb ? 11.5 : 10.5),
+        ac.y + (isDeck ? 12.2 : 13.5) + bossHeightOffset,
+        focusZ + (isDeck ? 14.5 : isBossTb ? 16.5 : 14.5),
       );
-      _camTarget.set(focusX, ac.y + (isDeck ? 1.2 : 1.1), focusZ);
+      _camTarget.set(focusX, ac.y + (isDeck ? 1.2 : isBossTb ? 1.8 : 1.1), focusZ);
       const damp = 1 - Math.exp(-6 * dt);
       if (camera.position.distanceTo(_camDesired) > 38) {
         camera.position.copy(_camDesired);
@@ -1503,6 +1644,17 @@ function WorldSimulationController() {
     simWorld.cameraZoom = THREE.MathUtils.clamp(simWorld.cameraZoom + inp.zoomDelta, 7, 26);
 
     if (inp.interactJustPressed && !state.activePanel) {
+      // Context-gated Boss Ultimate [F] on foot when 100/100 ready: suppresses triggerNearbyInteraction()
+      const activeBossRt = state.openWorldFight?.bossEncounter;
+      if (!state.isSailing && activeBossRt) {
+        if (activeBossRt.ultimateCutsceneActive) {
+          return;
+        }
+        if (activeBossRt.ultimateReady) {
+          state.triggerBossUltimate();
+          return;
+        }
+      }
       if (state.isSailing) {
         const bonusesNow = computeCrewShipBonuses(state.db);
         const shipyardNow = computeShipyardNavalProfile({
@@ -1895,44 +2047,106 @@ function WorldSimulationController() {
         simWorld.freeAimWorldPos = null;
       }
 
+      const activeBossRuntime = state.openWorldFight?.bossEncounter ?? null;
+      const inBossCutscene = Boolean(activeBossRuntime?.ultimateCutsceneActive);
+
+      // Tick boss-scoped transient combat timers
+      simWorld.bossDodgeRecoveryTimer = Math.max(0, simWorld.bossDodgeRecoveryTimer - dt);
+      simWorld.bossHitStunTimer = Math.max(0, simWorld.bossHitStunTimer - dt);
+      simWorld.bossFlipPeakTimer = Math.max(0, simWorld.bossFlipPeakTimer - dt);
+      simWorld.bossMidAirHoverTimer = Math.max(0, simWorld.bossMidAirHoverTimer - dt);
+      simWorld.bossSlowMoTimer = Math.max(0, simWorld.bossSlowMoTimer - dt);
+
       // Open-World Free-Roam Team Combat Hotkeys (J Strike, K Power 1, L Power 2, I Burst, U/Ctrl Dodge, Q/E Lock Cycle; R handled in App.tsx)
-      if (state.openWorldFight && !state.activePanel) {
+      if (state.openWorldFight && !state.activePanel && !inBossCutscene) {
         if (state.lockOnEnabled) {
           if (inp.targetCyclePrevJustPressed) state.cycleLockOnTarget(-1);
           if (inp.targetCycleNextJustPressed) state.cycleLockOnTarget(1);
         }
         const actor = getActiveCrewMember(state.db, state.activeCrewId);
         const slots = getFighterAttackSlots(actor, state.db.powers, state.db.weapons, state.db.classKits);
-        if (inp.dodgeJustPressed) {
-          state.openWorldDodge(wishX, wishZ);
+        if (inp.dodgeJustPressed && simWorld.bossHitStunTimer <= 0) {
+          if (activeBossRuntime) {
+            if (simWorld.playerGrounded) {
+              if (simWorld.bossDodgeRecoveryTimer <= 0) {
+                if (simWorld.staminaLive < BOSS_DODGE_CADENCE.staminaCost) {
+                  state.pushToast('Low stamina for dodge!', 'gold');
+                } else {
+                  simWorld.staminaLive = Math.max(0, simWorld.staminaLive - BOSS_DODGE_CADENCE.staminaCost);
+                  simWorld.bossDodgeRecoveryTimer = BOSS_DODGE_CADENCE.recoverySeconds;
+                  simWorld.bossLastGroundDodgeTime = simWorld.elapsedTime;
+                  state.openWorldDodge(wishX, wishZ);
+                }
+              }
+            } else if (simWorld.bossAirDashesUsed < BOSS_AERIAL_KIT.maxAirDashes) {
+              if (simWorld.staminaLive < BOSS_AERIAL_KIT.airDashStaminaCost) {
+                state.pushToast('Low stamina for air dash!', 'gold');
+              } else {
+                const isFlipWindow =
+                  simWorld.elapsedTime - simWorld.bossLastDoubleJumpTime <= BOSS_AERIAL_KIT.flipComboWindowSeconds;
+                simWorld.staminaLive = Math.max(0, simWorld.staminaLive - BOSS_AERIAL_KIT.airDashStaminaCost);
+                simWorld.bossAirDashesUsed += 1;
+                simWorld.bossMidAirHoverTimer = BOSS_AERIAL_KIT.airDashHoverDuration;
+                if (isFlipWindow) {
+                  simWorld.bossFlipActive = true;
+                  simWorld.bossFlipPeakTimer = 0.24;
+                  state.openWorldDodge(wishX, wishZ, {
+                    overrideIframeSeconds: BOSS_AERIAL_KIT.flipIframes,
+                    dashDistanceScale: BOSS_AERIAL_KIT.airDashDistanceMult,
+                  });
+                } else {
+                  state.openWorldDodge(wishX, wishZ, {
+                    overrideIframeSeconds: BOSS_AERIAL_KIT.airDashIframes,
+                    dashDistanceScale: BOSS_AERIAL_KIT.airDashDistanceMult,
+                  });
+                }
+              }
+            }
+          } else {
+            state.openWorldDodge(wishX, wishZ);
+          }
         }
-        if (inp.attackJustPressed) {
-          state.openWorldAttack();
-        }
-        if (inp.power1JustPressed && slots.kPower) {
-          state.openWorldAttack(slots.kPower.id);
-        }
-        if (inp.power2JustPressed && slots.lPower) {
-          state.openWorldAttack(slots.lPower.id);
-        }
-        if (inp.teamComboJustPressed) {
-          state.openWorldTeamCombo();
+        if (simWorld.bossHitStunTimer <= 0) {
+          if (inp.attackJustPressed) {
+            state.openWorldAttack();
+          }
+          if (inp.power1JustPressed && slots.kPower) {
+            state.openWorldAttack(slots.kPower.id);
+          }
+          if (inp.power2JustPressed && slots.lPower) {
+            state.openWorldAttack(slots.lPower.id);
+          }
+          if (inp.teamComboJustPressed) {
+            state.openWorldTeamCombo();
+          }
         }
       }
 
       const slope = getWorldTerrainSlope(islands, simWorld.playerPos.x, simWorld.playerPos.z);
       const isClimbing = !inWater && simWorld.playerGrounded && slope > 0.72 && moveMag > 0.1 && simWorld.staminaLive > 4;
 
-      if (simWorld.dodgeDashTimer > 0) {
+      if (inBossCutscene) {
+        // Freeze player locomotion during Boss Ultimate cutscene
+        simWorld.playerMode = 'walk';
+      } else if (simWorld.dodgeDashTimer > 0) {
         // High-speed DBZ Vanish/Dash Burst
         simWorld.dodgeDashTimer = Math.max(0, simWorld.dodgeDashTimer - dt);
-        const nextX = simWorld.playerPos.x + simWorld.dodgeDirX * simWorld.dodgeDashSpeed * dt;
-        const nextZ = simWorld.playerPos.z + simWorld.dodgeDirZ * simWorld.dodgeDashSpeed * dt;
+        let nextX = simWorld.playerPos.x + simWorld.dodgeDirX * simWorld.dodgeDashSpeed * dt;
+        let nextZ = simWorld.playerPos.z + simWorld.dodgeDirZ * simWorld.dodgeDashSpeed * dt;
+        if (activeBossRuntime) {
+          const clamped = clampToBossArena({ x: nextX, z: nextZ }, activeBossRuntime.arena, dt);
+          nextX = clamped.x;
+          nextZ = clamped.z;
+        }
         const nextH = getWorldTerrainHeight(islands, nextX, nextZ).height;
         if (nextH > -0.2) {
           simWorld.playerPos.x = nextX;
           simWorld.playerPos.z = nextZ;
-          simWorld.playerPos.y = Math.max(0.3, nextH);
+          if (simWorld.playerGrounded) {
+            simWorld.playerPos.y = Math.max(0.3, nextH);
+          } else {
+            simWorld.playerPos.y = Math.max(nextH, simWorld.playerPos.y);
+          }
         }
         simWorld.playerMode = 'run';
       } else if (inWater) {
@@ -1950,6 +2164,11 @@ function WorldSimulationController() {
         const playerBuffSpeedMult = getBuffSpeedMultiplier(
           state.openWorldFight?.fighterBuffs?.[state.activeCrewId],
         );
+        const bossRecoverySpeedMult =
+          activeBossRuntime && simWorld.bossDodgeRecoveryTimer > 0
+            ? BOSS_DODGE_CADENCE.recoverySpeedMult
+            : 1.0;
+        const bossHitStunMult = activeBossRuntime && simWorld.bossHitStunTimer > 0 ? 0.35 : 1.0;
         const baseSpeed = isClimbing
           ? 4.2
           : simWorld.playerMode === 'glide'
@@ -1957,7 +2176,8 @@ function WorldSimulationController() {
             : wantsRun
               ? 11.4
               : 7.0;
-        const speed = baseSpeed * feelSpeedMult * playerBuffSpeedMult;
+        const speed =
+          baseSpeed * feelSpeedMult * playerBuffSpeedMult * bossRecoverySpeedMult * bossHitStunMult;
 
         // Smooth damped knockback slide velocity on player (keeps player safely on walkable island terrain)
         const kbDecay = Math.exp(-KNOCKBACK_DAMPING_RATE * dt);
@@ -1970,12 +2190,40 @@ function WorldSimulationController() {
           simWorld.playerKnockbackVel.z = 0;
         }
 
-        let nextX = simWorld.playerPos.x + wishX * speed * dt + kbStepX;
-        let nextZ = simWorld.playerPos.z + wishZ * speed * dt + kbStepZ;
+        let moveDx = wishX * speed * dt;
+        let moveDz = wishZ * speed * dt;
+
+        // Soft Tether (>22m) inside Boss Encounter Mode: dampen outward speed & pull gently inward
+        if (activeBossRuntime) {
+          const tether = evaluateBossSoftTether(
+            { x: simWorld.playerPos.x + moveDx, z: simWorld.playerPos.z + moveDz },
+            activeBossRuntime.arena,
+          );
+          if (tether.outsideSoftTether) {
+            moveDx = moveDx * tether.speedMult + tether.inwardDir.x * 1.4 * dt;
+            moveDz = moveDz * tether.speedMult + tether.inwardDir.z * 1.4 * dt;
+          }
+        }
+
+        let nextX = simWorld.playerPos.x + moveDx + kbStepX;
+        let nextZ = simWorld.playerPos.z + moveDz + kbStepZ;
+
+        // Hard Ring (28m) cylindrical clamp + 2s fail-safe snap for Boss Encounter Mode
+        if (activeBossRuntime) {
+          const clamped = clampToBossArena(
+            { x: nextX, z: nextZ },
+            { ...activeBossRuntime.arena, playerOutsideHardTimer: simWorld.bossOutsideHardRingTimer },
+            dt,
+          );
+          nextX = clamped.x;
+          nextZ = clamped.z;
+          simWorld.bossOutsideHardRingTimer = clamped.nextOutsideHardTimer;
+        }
+
         let nextTerrainH = getWorldTerrainHeight(islands, nextX, nextZ).height;
         if ((Math.abs(kbStepX) > 0.01 || Math.abs(kbStepZ) > 0.01) && nextTerrainH <= 0.25) {
-          nextX = simWorld.playerPos.x + wishX * speed * dt;
-          nextZ = simWorld.playerPos.z + wishZ * speed * dt;
+          nextX = simWorld.playerPos.x + moveDx;
+          nextZ = simWorld.playerPos.z + moveDz;
           nextTerrainH = getWorldTerrainHeight(islands, nextX, nextZ).height;
         }
 
@@ -2006,15 +2254,52 @@ function WorldSimulationController() {
           simWorld.coyoteTimer = Math.max(0, simWorld.coyoteTimer - dt);
         }
 
-        // Jump OR mid-air Glide toggle (Zelda TotK feel!)
+        // Jump, Boss Double-Jump / Acrobatic Flip, OR mid-air Glide toggle
         if (simWorld.jumpBufferTimer > 0 && simWorld.coyoteTimer > 0) {
           simWorld.playerVel.y = 9.2;
           simWorld.playerGrounded = false;
           simWorld.coyoteTimer = 0;
           simWorld.jumpBufferTimer = 0;
+          simWorld.bossJumpsUsed = 1;
+          simWorld.playerMode = 'jump';
+          // Acrobatic Flip when jumping within 0.10s of a ground dodge during Boss Encounter
+          if (
+            activeBossRuntime &&
+            simWorld.elapsedTime - simWorld.bossLastGroundDodgeTime <= BOSS_AERIAL_KIT.flipComboWindowSeconds
+          ) {
+            simWorld.bossFlipActive = true;
+            simWorld.bossFlipPeakTimer = 0.24;
+            simWorld.playerVel.y = 9.8;
+            useGameStore.setState((s) =>
+              s.openWorldFight
+                ? {
+                    openWorldFight: {
+                      ...s.openWorldFight,
+                      dodgeIframeTimer: Math.max(
+                        s.openWorldFight.dodgeIframeTimer,
+                        BOSS_AERIAL_KIT.flipIframes,
+                      ),
+                    },
+                  }
+                : s,
+            );
+          }
+          soundFx.playJump();
+        } else if (
+          activeBossRuntime &&
+          !simWorld.playerGrounded &&
+          inp.jumpJustPressed &&
+          simWorld.bossJumpsUsed < 1 + BOSS_AERIAL_KIT.maxExtraJumps
+        ) {
+          // Boss-scoped Double Jump (second jump at 0.85x impulse)
+          simWorld.playerVel.y = 9.2 * BOSS_AERIAL_KIT.doubleJumpImpulseMult;
+          simWorld.bossJumpsUsed += 1;
+          simWorld.bossLastDoubleJumpTime = simWorld.elapsedTime;
+          simWorld.jumpBufferTimer = 0;
           simWorld.playerMode = 'jump';
           soundFx.playJump();
         } else if (
+          !activeBossRuntime &&
           !simWorld.playerGrounded &&
           inp.jumpJustPressed &&
           simWorld.playerPos.y > floorY + 1.1 &&
@@ -2024,14 +2309,18 @@ function WorldSimulationController() {
           soundFx.playJump();
         }
 
-        // Gravity / Glide descent
+        // Gravity / Glide descent (with boss mid-air dash hover damping)
         if (!simWorld.playerGrounded) {
           if (simWorld.playerMode === 'glide' && simWorld.staminaLive > 2) {
             simWorld.playerVel.y = Math.max(-2.1, simWorld.playerVel.y - 6.5 * dt);
             simWorld.staminaLive = Math.max(0, simWorld.staminaLive - 10 * dt);
           } else {
             if (simWorld.playerMode === 'glide') simWorld.playerMode = 'jump';
-            simWorld.playerVel.y -= 24 * dt;
+            const gravScale =
+              activeBossRuntime && simWorld.bossMidAirHoverTimer > 0
+                ? BOSS_AERIAL_KIT.airDashHoverGravityMult
+                : 1.0;
+            simWorld.playerVel.y -= 24 * gravScale * dt;
           }
         }
 
@@ -2041,6 +2330,15 @@ function WorldSimulationController() {
           simWorld.playerPos.y = floorY;
           simWorld.playerVel.y = 0;
           simWorld.playerGrounded = true;
+          simWorld.bossJumpsUsed = 0;
+          simWorld.bossAirDashesUsed = 0;
+          if (simWorld.bossFlipActive) {
+            simWorld.bossFlipActive = false;
+            simWorld.bossDodgeRecoveryTimer = Math.max(
+              simWorld.bossDodgeRecoveryTimer,
+              BOSS_AERIAL_KIT.flipLandingRecoverySeconds,
+            );
+          }
           simWorld.playerMode = isClimbing ? 'climb' : wantsRun ? 'run' : 'walk';
         } else if (simWorld.playerPos.y > floorY + 0.15) {
           simWorld.playerGrounded = false;
@@ -2507,214 +2805,384 @@ function WorldSimulationController() {
           }
         }
 
-        const feelCfg = COMBAT_FEEL_PRESETS[latestState.combatFeelPreset];
         const tauntedTarget =
           latestState.openWorldFight.tauntCrewId && latestState.openWorldFight.tauntTimer > 0
             ? squadTargets.find((t) => t.id === latestState.openWorldFight!.tauntCrewId)
             : undefined;
         const enemyKbDecay = Math.exp(-KNOCKBACK_DAMPING_RATE * stepDt);
 
-        const updatedEnemies = latestState.openWorldFight.enemies.map((e) => {
-          if (e.hp <= 0) return e;
-          const isStunned = e.statuses.some((s) => s.id === 'stunned');
-          const target =
-            tauntedTarget ??
-            (squadTargets.length > 0
-              ? squadTargets.reduce((best, cur) => {
-                  const db = Math.hypot(best.x - e.x, best.z - e.z);
-                  const dc = Math.hypot(cur.x - e.x, cur.z - e.z);
-                  return dc < db ? cur : best;
-                }, squadTargets[0])
-              : { id: latestState.activeCrewId, x: simWorld.playerPos.x, z: simWorld.playerPos.z });
-
-          const dx = target.x - e.x;
-          const dz = target.z - e.z;
-          const dist = Math.hypot(dx, dz) || 0.01;
-          let facingYaw = Math.atan2(dx, dz);
-
-          let nx = e.x;
-          let nz = e.z;
-          let attackCooldown = Math.max(0, e.attackCooldown - stepDt);
-          let telegraphTimer = e.telegraphTimer;
-          let bossPhase = e.bossPhase;
-          let telegraphOriginX = e.telegraphOriginX;
-          let telegraphOriginZ = e.telegraphOriginZ;
-          let telegraphAngle = e.telegraphAngle;
-          let telegraphMaxDuration = e.telegraphMaxDuration;
-          let telegraphAttackName = e.telegraphAttackName;
-
-          // Physical damped knockback velocity + launch hop decay on enemy!
-          let kbVx = e.kbVx ?? 0;
-          let kbVz = e.kbVz ?? 0;
-          let kbLift = Math.max(0, (e.kbLift ?? 0) - stepDt * 3.8);
-          const kbMag = Math.hypot(kbVx, kbVz);
-          if (kbMag > 0.1) {
-            const tryKbX = nx + kbVx * stepDt;
-            const tryKbZ = nz + kbVz * stepDt;
-            if (getWorldTerrainHeight(islands, tryKbX, tryKbZ).height > 0.25) {
-              nx = tryKbX;
-              nz = tryKbZ;
+        let bossRt: BossEncounterRuntime | null = latestState.openWorldFight.bossEncounter
+          ? {
+              ...latestState.openWorldFight.bossEncounter,
+              arena: {
+                ...latestState.openWorldFight.bossEncounter.arena,
+                playerOutsideSoftTether: evaluateBossSoftTether(
+                  { x: simWorld.playerPos.x, z: simWorld.playerPos.z },
+                  latestState.openWorldFight.bossEncounter.arena,
+                ).outsideSoftTether,
+              },
             }
-            kbVx *= enemyKbDecay;
-            kbVz *= enemyKbDecay;
-            if (Math.hypot(kbVx, kbVz) < 0.12) {
-              kbVx = 0;
-              kbVz = 0;
-            }
+          : null;
+
+        // If Boss Ultimate Cutscene is playing: freeze boss AI, telegraphs & enemy actions while ticking cutscene!
+        if (bossRt?.ultimateCutsceneActive) {
+          const cutStep = tickBossUltimateCutscene(bossRt, stepDt);
+          bossRt = cutStep.runtime;
+          useGameStore.setState((s) =>
+            s.openWorldFight
+              ? { openWorldFight: { ...s.openWorldFight, bossEncounter: bossRt } }
+              : s,
+          );
+          if (cutStep.impactNow) {
+            latestState.applyBossUltimateImpact();
+            simWorld.cameraShake = 0.85;
+            soundFx.playSlash();
+          }
+          if (cutStep.finishedNow) {
+            latestState.finishBossUltimateCutscene();
+          }
+        } else {
+          const bossDt = simWorld.bossSlowMoTimer > 0 ? stepDt * 0.45 : stepDt;
+          if (bossRt) {
+            bossRt = tickBossBreakAndTimers(bossRt, bossDt);
           }
 
-          // Multi-phase 50% HP Boss Awakening!
-          if (e.isBoss && e.bossArchetype && bossPhase !== 2 && e.hp <= e.maxHp * 0.5) {
-            const spec = BOSS_ARCHETYPES[e.bossArchetype];
-            bossPhase = 2;
-            telegraphAttackName = spec.phase2TelegraphName;
-            soundFx.playBossPhase2();
-            latestState.pushToast(`${spec.name} Phase 2: ${spec.phase2Shout}`, 'crimson');
-          }
+          const updatedEnemies = latestState.openWorldFight.enemies.map((e) => {
+            if (e.hp <= 0) return e;
+            const isPrimaryBoss = Boolean(bossRt && e.isBoss);
+            const isStunned = e.statuses.some((s) => s.id === 'stunned');
+            const target =
+              tauntedTarget ??
+              (squadTargets.length > 0
+                ? squadTargets.reduce((best, cur) => {
+                    const db = Math.hypot(best.x - e.x, best.z - e.z);
+                    const dc = Math.hypot(cur.x - e.x, cur.z - e.z);
+                    return dc < db ? cur : best;
+                  }, squadTargets[0])
+                : { id: latestState.activeCrewId, x: simWorld.playerPos.x, z: simWorld.playerPos.z });
 
-          if (!isStunned && kbMag < 4.5) {
-            const desiredDist = e.archetype === 'ranged' ? 8.0 : Math.max(2.1, e.attackRange * 0.8);
-            const phaseSpeedBoost = e.isBoss && bossPhase === 2 ? 1.24 : 1.0;
-            const buffSpeedBoost = getBuffSpeedMultiplier(e.activeBuffs);
-            const moveSpeed = Math.max(2.2, (e.speed / 12) * 3.8 * phaseSpeedBoost * buffSpeedBoost);
+            const dx = target.x - e.x;
+            const dz = target.z - e.z;
+            const dist = Math.hypot(dx, dz) || 0.01;
+            let facingYaw = Math.atan2(dx, dz);
 
-            if (telegraphTimer > 0) {
-              telegraphTimer = Math.max(0, telegraphTimer - stepDt);
-              if (telegraphTimer === 0) {
-                if (e.isBoss) {
-                  const bossSnapshot = {
-                    ...e,
-                    bossPhase,
-                    telegraphOriginX,
-                    telegraphOriginZ,
-                    telegraphAngle,
-                  };
-                  // Check every standing squad member inside the ground telegraph geometry!
-                  for (const sq of squadTargets) {
-                    if (isPositionInsideBossTelegraph(bossSnapshot, sq)) {
-                      triggeredAttacks.push({ enemyId: e.id, targetCrewId: sq.id });
+            let nx = e.x;
+            let nz = e.z;
+            let attackCooldown = Math.max(0, e.attackCooldown - stepDt);
+            let telegraphTimer = e.telegraphTimer;
+            let bossPhase = e.bossPhase;
+            let telegraphOriginX = e.telegraphOriginX;
+            let telegraphOriginZ = e.telegraphOriginZ;
+            let telegraphAngle = e.telegraphAngle;
+            let telegraphMaxDuration = e.telegraphMaxDuration;
+            let telegraphAttackName = e.telegraphAttackName;
+
+            // Physical damped knockback velocity + launch hop decay on enemy!
+            let kbVx = e.kbVx ?? 0;
+            let kbVz = e.kbVz ?? 0;
+            let kbLift = Math.max(0, (e.kbLift ?? 0) - stepDt * 3.8);
+            const kbMag = Math.hypot(kbVx, kbVz);
+            if (kbMag > 0.1) {
+              const tryKbX = nx + kbVx * stepDt;
+              const tryKbZ = nz + kbVz * stepDt;
+              if (getWorldTerrainHeight(islands, tryKbX, tryKbZ).height > 0.25) {
+                nx = tryKbX;
+                nz = tryKbZ;
+              }
+              kbVx *= enemyKbDecay;
+              kbVz *= enemyKbDecay;
+              if (Math.hypot(kbVx, kbVz) < 0.12) {
+                kbVx = 0;
+                kbVz = 0;
+              }
+            }
+
+            // Boss Encounter Mode: 3-phase transitions, 3-segment deliberate cadence, Break pause, and 14m leash stride
+            if (isPrimaryBoss && bossRt) {
+              const phaseRes = applyBossPhaseTransition({
+                runtime: bossRt,
+                hp: e.hp,
+                maxHp: e.maxHp,
+                mode: 'open-world',
+                bossPos: { x: nx, z: nz },
+              });
+              bossRt = phaseRes.runtime;
+              if (phaseRes.transitioned && phaseRes.newPhase) {
+                bossPhase = bossRt.phaseIndex;
+                soundFx.playBossPhase2();
+                latestState.pushToast(
+                  `${e.name} — Phase ${bossRt.phaseIndex}: ${phaseRes.newPhase.name}`,
+                  'crimson',
+                );
+                if (phaseRes.shouldSnapTowardCenter) {
+                  nx = THREE.MathUtils.lerp(nx, bossRt.arena.center.x, 0.45);
+                  nz = THREE.MathUtils.lerp(nz, bossRt.arena.center.z, 0.45);
+                }
+              } else {
+                bossPhase = bossRt.phaseIndex;
+              }
+
+              const bossSpec = getBossSpec(bossRt.specId);
+              const phaseSpec = getBossPhaseSpec(bossRt.specId, bossRt.phaseIndex);
+
+              if (bossRt.breakWindowRemaining > 0) {
+                // Boss is staggered (Break): immobile & vulnerable
+                telegraphTimer = 0;
+              } else if (bossRt.activeTelegraph) {
+                const segStep = tickBossTelegraphSegment(bossRt, bossDt);
+                bossRt = segStep.runtime;
+                const activeTel = bossRt.activeTelegraph;
+                if (activeTel) {
+                  telegraphOriginX = activeTel.originX;
+                  telegraphOriginZ = activeTel.originZ;
+                  telegraphAngle = activeTel.yaw;
+                  telegraphAttackName = activeTel.name;
+                  telegraphMaxDuration = activeTel.windupDuration;
+                  telegraphTimer =
+                    activeTel.segment === 'windup'
+                      ? Math.max(0.01, activeTel.windupDuration - activeTel.elapsed)
+                      : 0.05;
+
+                  if (activeTel.segment === 'active' && !activeTel.resolvedHit) {
+                    const playerInside = isInsideBossTelegraph({
+                      style: activeTel.style,
+                      origin: { x: activeTel.originX, y: e.y, z: activeTel.originZ },
+                      pos: simWorld.playerPos,
+                      radius: activeTel.radius,
+                      yaw: activeTel.yaw,
+                      halfAngle: activeTel.halfAngle,
+                      bandWidth: activeTel.bandWidth,
+                      waveProgress: activeTel.waveProgress,
+                    });
+
+                    if (playerInside && latestState.openWorldFight!.dodgeIframeTimer > 0) {
+                      if (!activeTel.perfectDodgeAwarded) {
+                        const stagRes = addBossStagger(bossRt, 5, 'open-world');
+                        bossRt = addBossUltimate(stagRes.runtime, 8);
+                        if (bossRt.activeTelegraph) {
+                          bossRt = {
+                            ...bossRt,
+                            activeTelegraph: {
+                              ...bossRt.activeTelegraph,
+                              perfectDodgeAwarded: true,
+                              resolvedHit: true,
+                            },
+                          };
+                        }
+                        simWorld.bossSlowMoTimer = 0.12;
+                        latestState.pushToast('PERFECT DODGE! +5 Poise · +8 Ultimate', 'teal');
+                      }
+                    } else if (playerInside) {
+                      triggeredAttacks.push({ enemyId: e.id, targetCrewId: latestState.activeCrewId });
+                      simWorld.bossHitStunTimer = 0.35;
+                      simWorld.bossFlipActive = false;
+                      bossRt = {
+                        ...bossRt,
+                        activeTelegraph: { ...activeTel, resolvedHit: true },
+                      };
                     }
+
+                    // Also check AI companions inside the telegraph
+                    for (const sq of squadTargets) {
+                      if (sq.id === latestState.activeCrewId) continue;
+                      const compState = simWorld.companions[sq.id];
+                      const sqPos = { x: sq.x, y: compState?.y ?? e.y, z: sq.z };
+                      if (
+                        isInsideBossTelegraph({
+                          style: activeTel.style,
+                          origin: { x: activeTel.originX, y: e.y, z: activeTel.originZ },
+                          pos: sqPos,
+                          radius: activeTel.radius,
+                          yaw: activeTel.yaw,
+                          halfAngle: activeTel.halfAngle,
+                          bandWidth: activeTel.bandWidth,
+                          waveProgress: activeTel.waveProgress,
+                        })
+                      ) {
+                        triggeredAttacks.push({ enemyId: e.id, targetCrewId: sq.id });
+                      }
+                    }
+
+                    if (activeTel.style !== 'wave' && bossRt && bossRt.activeTelegraph && !bossRt.activeTelegraph.resolvedHit) {
+                      bossRt = {
+                        ...bossRt,
+                        activeTelegraph: { ...bossRt.activeTelegraph, resolvedHit: true },
+                      };
+                    }
+                  } else if (activeTel.segment === 'recovery') {
+                    // Slow boss turn rate during recovery punish window (0.4x)
+                    facingYaw = dampAngle(e.yaw, facingYaw, 2.2 * 0.4, bossDt);
+                  } else {
+                    // Windup locks heading
+                    facingYaw = activeTel.yaw;
                   }
-                  attackCooldown = Math.max(1.45, (bossPhase === 2 ? 2.1 : 2.9) / feelCfg.telegraphSpeedMult);
                 } else {
-                  if (dist <= e.attackRange + 2.4) {
-                    triggeredAttacks.push({ enemyId: e.id, targetCrewId: target.id });
+                  telegraphTimer = 0;
+                }
+              } else if (!isStunned && kbMag < 4.5) {
+                const desiredDist = Math.max(2.6, e.attackRange * 0.85);
+                const pastLeash = isBossPastLeash({ x: nx, z: nz }, bossRt.arena);
+                if (pastLeash && simWorld.bossLeashStrideTimer <= 0) {
+                  simWorld.bossLeashStrideTimer = 0.4;
+                  bossRt = { ...bossRt, invulnRemaining: Math.max(bossRt.invulnRemaining, 0.4) };
+                }
+                simWorld.bossLeashStrideTimer = Math.max(0, simWorld.bossLeashStrideTimer - bossDt);
+                const strideMult = pastLeash ? 1.65 : 1.0;
+                const moveSpeed =
+                  Math.max(2.4, (e.speed / 12) * 3.6 * phaseSpec.moveSpeedMult * strideMult);
+                if (dist > desiredDist + 0.4) {
+                  const step = Math.min(dist - desiredDist, moveSpeed * bossDt);
+                  const candX = nx + (dx / dist) * step;
+                  const candZ = nz + (dz / dist) * step;
+                  const clampedBoss = clampToBossArena({ x: candX, z: candZ }, bossRt.arena);
+                  if (getWorldTerrainHeight(islands, clampedBoss.x, clampedBoss.z).height > 0.22) {
+                    nx = clampedBoss.x;
+                    nz = clampedBoss.z;
                   }
-                  attackCooldown = Math.max(1.8, 3.3 - e.speed * 0.06);
+                }
+
+                // Arm next deliberate telegraph when idle cooldown & handoff cooldown have expired
+                const canArm =
+                  bossRt.idleForcedRemaining <= 0 &&
+                  bossRt.handoffTelegraphCooldown <= 0 &&
+                  dist <= Math.max(bossSpec.arena.bossLeashRadius, (e.telegraphRadius ?? 6.2) + 3.0);
+                if (canArm) {
+                  const picked = pickNextBossTelegraph({
+                    runtime: bossRt,
+                    preferredStyle: e.telegraphStyle,
+                  });
+                  bossRt = armBossTelegraph({
+                    runtime: bossRt,
+                    telegraphSpec: picked.spec,
+                    origin: { x: nx, y: e.y, z: nz },
+                    yaw: facingYaw,
+                    feelPreset: latestState.combatFeelPreset,
+                    nextScriptCursor: picked.nextScriptCursor,
+                  });
+                  telegraphOriginX = nx;
+                  telegraphOriginZ = nz;
+                  telegraphAngle = facingYaw;
+                  telegraphAttackName = picked.spec.name;
+                  telegraphMaxDuration =
+                    bossRt.activeTelegraph?.windupDuration ?? picked.spec.windupSeconds;
+                  telegraphTimer = telegraphMaxDuration;
+                  soundFx.playBossTelegraph();
                 }
               }
             } else {
-              // Strategic Smash-style Power-Up Contest for Team B Rival AI!
-              const availablePowerUps = activePowerUps.filter((p) => !claimedPickupIds.has(p.id));
-              const aiPowerUpChoice =
-                availablePowerUps.length > 0
-                  ? evaluateAiPowerUpTarget({
-                      fighterPos: { x: nx, z: nz },
-                      hp: e.hp,
-                      maxHp: e.maxHp,
-                      archetype: e.archetype,
-                      role: e.role,
-                      enemyPos: target,
-                      powerUps: availablePowerUps,
-                      activeBuffs: e.activeBuffs,
-                      maxChaseDistance: 16,
-                    })
-                  : null;
+              // Standard non-boss enemy AI (preserved unchanged)
+              if (!isStunned && kbMag < 4.5) {
+                const desiredDist = e.archetype === 'ranged' ? 8.0 : Math.max(2.1, e.attackRange * 0.8);
+                const buffSpeedBoost = getBuffSpeedMultiplier(e.activeBuffs);
+                const moveSpeed = Math.max(2.2, (e.speed / 12) * 3.8 * buffSpeedBoost);
 
-              if (aiPowerUpChoice) {
-                const pdx = aiPowerUpChoice.pickup.x - nx;
-                const pdz = aiPowerUpChoice.pickup.z - nz;
-                const pDist = Math.hypot(pdx, pdz) || 0.01;
-                const sprintStep = Math.min(pDist, moveSpeed * 1.24 * stepDt);
-                const candX = nx + (pdx / pDist) * sprintStep;
-                const candZ = nz + (pdz / pDist) * sprintStep;
-                if (getWorldTerrainHeight(islands, candX, candZ).height > 0.22) {
-                  nx = candX;
-                  nz = candZ;
-                }
-                facingYaw = Math.atan2(pdx, pdz);
-              } else {
-                if (dist > desiredDist + 0.5) {
-                  const step = Math.min(dist - desiredDist, moveSpeed * stepDt);
-                  const candX = nx + (dx / dist) * step;
-                  const candZ = nz + (dz / dist) * step;
-                  if (getWorldTerrainHeight(islands, candX, candZ).height > 0.22) {
-                    nx = candX;
-                    nz = candZ;
+                if (telegraphTimer > 0) {
+                  telegraphTimer = Math.max(0, telegraphTimer - stepDt);
+                  if (telegraphTimer === 0) {
+                    if (dist <= e.attackRange + 2.4) {
+                      triggeredAttacks.push({ enemyId: e.id, targetCrewId: target.id });
+                    }
+                    attackCooldown = Math.max(1.8, 3.3 - e.speed * 0.06);
                   }
-                } else if (e.archetype === 'ranged' && dist < 5.0) {
-                  const candX = nx - (dx / dist) * moveSpeed * 0.6 * stepDt;
-                  const candZ = nz - (dz / dist) * moveSpeed * 0.6 * stepDt;
-                  if (getWorldTerrainHeight(islands, candX, candZ).height > 0.22) {
-                    nx = candX;
-                    nz = candZ;
-                  }
-                }
+                } else {
+                  const availablePowerUps = activePowerUps.filter((p) => !claimedPickupIds.has(p.id));
+                  const aiPowerUpChoice =
+                    availablePowerUps.length > 0
+                      ? evaluateAiPowerUpTarget({
+                          fighterPos: { x: nx, z: nz },
+                          hp: e.hp,
+                          maxHp: e.maxHp,
+                          archetype: e.archetype,
+                          role: e.role,
+                          enemyPos: target,
+                          powerUps: availablePowerUps,
+                          activeBuffs: e.activeBuffs,
+                          maxChaseDistance: 16,
+                        })
+                      : null;
 
-                // Start visible telegraph windup when in range & cooldown ready!
-                if (e.isBoss && e.bossArchetype) {
-                  const spec = BOSS_ARCHETYPES[e.bossArchetype];
-                  const triggerDist = (e.telegraphRadius ?? spec.telegraphRadius) + 2.2;
-                  if (dist <= triggerDist && attackCooldown <= 0) {
-                    const baseDur = spec.telegraphDuration / (bossPhase === 2 ? 1.22 : 1.0);
-                    telegraphMaxDuration = Math.max(0.75, baseDur / feelCfg.telegraphSpeedMult);
-                    telegraphTimer = telegraphMaxDuration;
-                    telegraphOriginX = nx;
-                    telegraphOriginZ = nz;
-                    telegraphAngle = facingYaw;
-                    telegraphAttackName =
-                      bossPhase === 2 ? spec.phase2TelegraphName : spec.primaryTelegraphName;
-                    soundFx.playBossTelegraph();
+                  if (aiPowerUpChoice) {
+                    const pdx = aiPowerUpChoice.pickup.x - nx;
+                    const pdz = aiPowerUpChoice.pickup.z - nz;
+                    const pDist = Math.hypot(pdx, pdz) || 0.01;
+                    const sprintStep = Math.min(pDist, moveSpeed * 1.24 * stepDt);
+                    const candX = nx + (pdx / pDist) * sprintStep;
+                    const candZ = nz + (pdz / pDist) * sprintStep;
+                    if (getWorldTerrainHeight(islands, candX, candZ).height > 0.22) {
+                      nx = candX;
+                      nz = candZ;
+                    }
+                    facingYaw = Math.atan2(pdx, pdz);
+                  } else {
+                    if (dist > desiredDist + 0.5) {
+                      const step = Math.min(dist - desiredDist, moveSpeed * stepDt);
+                      const candX = nx + (dx / dist) * step;
+                      const candZ = nz + (dz / dist) * step;
+                      if (getWorldTerrainHeight(islands, candX, candZ).height > 0.22) {
+                        nx = candX;
+                        nz = candZ;
+                      }
+                    } else if (e.archetype === 'ranged' && dist < 5.0) {
+                      const candX = nx - (dx / dist) * moveSpeed * 0.6 * stepDt;
+                      const candZ = nz - (dz / dist) * moveSpeed * 0.6 * stepDt;
+                      if (getWorldTerrainHeight(islands, candX, candZ).height > 0.22) {
+                        nx = candX;
+                        nz = candZ;
+                      }
+                    }
+
+                    if (dist <= e.attackRange + 1.4 && attackCooldown <= 0) {
+                      telegraphTimer = 0.7;
+                    }
                   }
-                } else if (dist <= e.attackRange + 1.4 && attackCooldown <= 0) {
-                  telegraphTimer = 0.7;
                 }
               }
             }
-          }
 
-          // Check if enemy stepped onto an unclaimed Arena Power-Up!
-          for (const p of activePowerUps) {
-            if (claimedPickupIds.has(p.id)) continue;
-            if (Math.hypot(nx - p.x, nz - p.z) <= p.radius + 0.45) {
-              claimedPickupIds.add(p.id);
-              collectedPowerUps.push({
-                pickupId: p.id,
-                collectorTeam: 'teamB',
-                collectorId: e.id,
-              });
-              break;
+            // Check if enemy stepped onto an unclaimed Arena Power-Up!
+            for (const p of activePowerUps) {
+              if (claimedPickupIds.has(p.id)) continue;
+              if (Math.hypot(nx - p.x, nz - p.z) <= p.radius + 0.45) {
+                claimedPickupIds.add(p.id);
+                collectedPowerUps.push({
+                  pickupId: p.id,
+                  collectorTeam: 'teamB',
+                  collectorId: e.id,
+                });
+                break;
+              }
             }
-          }
 
-          const ny = Math.max(0.35, getWorldTerrainHeight(islands, nx, nz).height);
-          return {
-            ...e,
-            x: nx,
-            y: ny,
-            z: nz,
-            yaw: facingYaw,
-            kbVx,
-            kbVz,
-            kbLift,
-            attackCooldown,
-            telegraphTimer,
-            bossPhase,
-            telegraphOriginX,
-            telegraphOriginZ,
-            telegraphAngle,
-            telegraphMaxDuration,
-            telegraphAttackName,
-          };
-        });
+            const ny = Math.max(0.35, getWorldTerrainHeight(islands, nx, nz).height);
+            return {
+              ...e,
+              x: nx,
+              y: ny,
+              z: nz,
+              yaw: facingYaw,
+              kbVx,
+              kbVz,
+              kbLift,
+              attackCooldown,
+              telegraphTimer,
+              bossPhase,
+              telegraphOriginX,
+              telegraphOriginZ,
+              telegraphAngle,
+              telegraphMaxDuration,
+              telegraphAttackName,
+            };
+          });
 
-        latestState.openWorldStepSimulation(
-          stepDt,
-          updatedEnemies,
-          triggeredAttacks,
-          triggeredAllyIds,
-          collectedPowerUps,
-        );
+          latestState.openWorldStepSimulation(
+            stepDt,
+            updatedEnemies,
+            triggeredAttacks,
+            triggeredAllyIds,
+            collectedPowerUps,
+            bossRt,
+          );
+        }
       }
     }
 
@@ -2804,112 +3272,194 @@ function WorldSimulationController() {
       );
     }
 
-    // 7. CHARACTER-FOLLOWING, SHIP-SWIVELING NAVAL CAMERA & Q/E OR [/] MANUAL ROTATION
-    if (!state.isSailing) {
-      const camRotateInput =
-        state.openWorldFight && state.lockOnEnabled ? inp.bracketRotateX : inp.cameraRotateX;
-      if (!state.activePanel && (Math.abs(camRotateInput) > 0.001 || Math.abs(inp.orbitDeltaX) > 0.0001)) {
-        simWorld.manualCameraYawOffset = normalizeAngle(
-          simWorld.manualCameraYawOffset - camRotateInput * 2.15 * dt - inp.orbitDeltaX,
+    // 7. CHARACTER-FOLLOWING, BOSS TITAN FRAMING, SHIP-SWIVELING NAVAL CAMERA & Q/E OR [/] MANUAL ROTATION
+    const camBossRt = !state.isSailing ? state.openWorldFight?.bossEncounter ?? null : null;
+    const camBossEnemy = camBossRt
+      ? state.openWorldFight?.enemies.find((e) => e.isBoss && e.hp > 0) ?? null
+      : null;
+
+    if (camBossRt?.ultimateCutsceneActive && camBossEnemy) {
+      // Dramatic character-custom Ultimate Cutscene camera sweep (zero per-frame allocations)
+      const cutDur = Math.max(0.5, camBossRt.ultimateCutsceneDuration ?? 3.4);
+      const cutRem = camBossRt.ultimateCutsceneRemaining ?? cutDur;
+      const prog = Math.max(0, Math.min(1, 1 - cutRem / cutDur));
+      const midX = (simWorld.playerPos.x + camBossEnemy.x) * 0.5;
+      const midZ = (simWorld.playerPos.z + camBossEnemy.z) * 0.5;
+      const sweepAngle = simWorld.cameraYaw + prog * Math.PI * 1.15;
+      const sweepRadius = prog < 0.55 ? 7.5 - prog * 3.0 : 5.8 + (prog - 0.55) * 6.5;
+      const sweepHeight = prog < 0.55 ? 2.8 + prog * 3.2 : 4.2 + (prog - 0.55) * 1.5;
+      _camDesired.set(
+        midX + Math.sin(sweepAngle) * sweepRadius,
+        Math.max(simWorld.playerPos.y, camBossEnemy.y) + sweepHeight,
+        midZ + Math.cos(sweepAngle) * sweepRadius,
+      );
+      _camTarget.set(
+        prog < 0.5 ? simWorld.playerPos.x * 0.5 + camBossEnemy.x * 0.5 : camBossEnemy.x,
+        Math.max(simWorld.playerPos.y, camBossEnemy.y) + 2.0,
+        prog < 0.5 ? simWorld.playerPos.z * 0.5 + camBossEnemy.z * 0.5 : camBossEnemy.z,
+      );
+      camera.position.lerp(_camDesired, 1 - Math.exp(-9 * dt));
+      if (camera instanceof THREE.PerspectiveCamera) {
+        const cutFov = prog > 0.5 && prog < 0.72 ? 46 : 52;
+        if (Math.abs(camera.fov - cutFov) > 0.2) {
+          camera.fov = THREE.MathUtils.lerp(camera.fov, cutFov, 1 - Math.exp(-10 * dt));
+          camera.updateProjectionMatrix();
+        }
+      }
+      if (simWorld.cameraShake > 0.01) {
+        camera.position.x += (Math.random() - 0.5) * simWorld.cameraShake;
+        camera.position.y += (Math.random() - 0.5) * simWorld.cameraShake;
+        simWorld.cameraShake *= Math.exp(-10 * dt);
+      }
+      camera.lookAt(_camTarget);
+    } else {
+      if (!state.isSailing) {
+        const camRotateInput =
+          state.openWorldFight && state.lockOnEnabled ? inp.bracketRotateX : inp.cameraRotateX;
+        const userRotating = Math.abs(camRotateInput) > 0.001 || Math.abs(inp.orbitDeltaX) > 0.0001;
+        if (!state.activePanel && userRotating) {
+          simWorld.manualCameraYawOffset = normalizeAngle(
+            simWorld.manualCameraYawOffset - camRotateInput * 2.15 * dt - inp.orbitDeltaX,
+          );
+        }
+        const baseCamYaw = computeDesiredCameraYaw(simWorld.playerYaw, simWorld.playerPos, lockTargetPos);
+        let desiredCamYaw = lockTargetPos
+          ? baseCamYaw
+          : normalizeAngle(baseCamYaw + simWorld.manualCameraYawOffset);
+
+        // Soft ±18° magnetic windup assist in Free Aim during boss windup (never fights player drag)
+        if (
+          camBossRt &&
+          camBossEnemy &&
+          !state.lockOnEnabled &&
+          !userRotating &&
+          camBossRt.activeTelegraph?.segment === 'windup'
+        ) {
+          const toBossCamYaw = normalizeAngle(
+            Math.atan2(camBossEnemy.x - simWorld.playerPos.x, camBossEnemy.z - simWorld.playerPos.z) + Math.PI,
+          );
+          const delta = normalizeAngle(toBossCamYaw - simWorld.cameraYaw);
+          if (Math.abs(delta) <= (18 * Math.PI) / 180) {
+            desiredCamYaw = normalizeAngle(simWorld.cameraYaw + delta * 0.45);
+          }
+        }
+        simWorld.cameraYaw = dampAngle(simWorld.cameraYaw, desiredCamYaw, 10.5, dt);
+      }
+
+      const focusX = state.isSailing ? simWorld.shipPos.x : simWorld.playerPos.x;
+      const focusY = state.isSailing ? simWorld.shipPos.y + 3.4 : simWorld.playerPos.y + 1.85;
+      const focusZ = state.isSailing ? simWorld.shipPos.z : simWorld.playerPos.z;
+      const isSpyglass = state.isSailing && state.openSeaNaval.spyglassActive;
+      const isMortar = state.isSailing && state.openSeaNaval.mortarAimActive;
+      const firingOption = state.isSailing ? getActiveNavalFiringOption(state.openSeaNaval) : 'bow';
+
+      const bossFraming =
+        camBossRt && camBossEnemy
+          ? computeBossTitanFraming({
+              baseZoom: simWorld.cameraZoom,
+              basePitch: simWorld.cameraPitch,
+              playerPos: simWorld.playerPos,
+              bossPos: camBossEnemy,
+              specId: camBossRt.specId,
+              lockOnEnabled: state.lockOnEnabled,
+            })
+          : null;
+
+      const zoom = isSpyglass
+        ? 4.2
+        : isMortar
+          ? simWorld.cameraZoom + 14.0
+          : state.isSailing
+            ? simWorld.cameraZoom + (firingOption === 'port' || firingOption === 'starboard' ? 8.5 : 7.5)
+            : bossFraming
+              ? Math.max(simWorld.cameraZoom, bossFraming.zoom)
+              : simWorld.cameraZoom;
+
+      const pitchEff = isMortar
+        ? Math.max(0.68, simWorld.cameraPitch + 0.35)
+        : isSpyglass
+          ? 0.04
+          : state.isSailing && firingOption === 'stern'
+            ? Math.max(0.35, simWorld.cameraPitch + 0.08)
+            : bossFraming
+              ? Math.max(simWorld.cameraPitch, bossFraming.pitchFloor)
+              : simWorld.cameraPitch;
+      const horizDist = Math.cos(pitchEff) * zoom;
+      const vertDist = Math.sin(pitchEff) * zoom;
+      const lookYaw = normalizeAngle(simWorld.cameraYaw + Math.PI);
+      const desiredCamX = isSpyglass
+        ? focusX + Math.sin(lookYaw) * 5.2
+        : focusX + Math.sin(simWorld.cameraYaw) * horizDist;
+      const desiredCamZ = isSpyglass
+        ? focusZ + Math.cos(lookYaw) * 5.2
+        : focusZ + Math.cos(simWorld.cameraYaw) * horizDist;
+      const terrainUnderCam = getWorldTerrainHeight(islands, desiredCamX, desiredCamZ).height;
+      const desiredCamY = isSpyglass
+        ? Math.max(terrainUnderCam + 4.5, focusY + 7.2)
+        : Math.max(terrainUnderCam + 2.2, focusY + vertDist);
+
+      _camDesired.set(desiredCamX, desiredCamY, desiredCamZ);
+      if (isSpyglass) {
+        _camTarget.set(
+          focusX + Math.sin(lookYaw) * 140,
+          2.4,
+          focusZ + Math.cos(lookYaw) * 140,
         );
+      } else if (isMortar) {
+        _camTarget.set(
+          focusX + state.openSeaNaval.mortarTargetOffset.x * 0.55,
+          1.2,
+          focusZ + state.openSeaNaval.mortarTargetOffset.z * 0.55,
+        );
+      } else if (state.isSailing) {
+        const lookLead =
+          firingOption === 'port' || firingOption === 'starboard'
+            ? 14
+            : firingOption === 'stern'
+              ? 11
+              : 10;
+        _camTarget.set(
+          focusX + Math.sin(lookYaw) * lookLead,
+          focusY - 0.55,
+          focusZ + Math.cos(lookYaw) * lookLead,
+        );
+      } else if (bossFraming && camBossRt) {
+        const tetherBias = camBossRt.arena.playerOutsideSoftTether ? 0.22 : 0;
+        _camTarget.set(
+          bossFraming.lookAt.x * (1 - tetherBias) + camBossRt.arena.center.x * tetherBias,
+          bossFraming.lookAt.y,
+          bossFraming.lookAt.z * (1 - tetherBias) + camBossRt.arena.center.z * tetherBias,
+        );
+      } else if (lockTargetPos && !state.isSailing) {
+        _camTarget.set(
+          focusX * 0.72 + lockTargetPos.x * 0.28,
+          focusY + 0.1,
+          focusZ * 0.72 + lockTargetPos.z * 0.28,
+        );
+      } else {
+        _camTarget.set(focusX, focusY, focusZ);
       }
-      const baseCamYaw = computeDesiredCameraYaw(simWorld.playerYaw, simWorld.playerPos, lockTargetPos);
-      const desiredCamYaw = lockTargetPos
-        ? baseCamYaw
-        : normalizeAngle(baseCamYaw + simWorld.manualCameraYawOffset);
-      simWorld.cameraYaw = dampAngle(simWorld.cameraYaw, desiredCamYaw, 10.5, dt);
-    }
-
-    const focusX = state.isSailing ? simWorld.shipPos.x : simWorld.playerPos.x;
-    const focusY = state.isSailing ? simWorld.shipPos.y + 3.4 : simWorld.playerPos.y + 1.85;
-    const focusZ = state.isSailing ? simWorld.shipPos.z : simWorld.playerPos.z;
-    const isSpyglass = state.isSailing && state.openSeaNaval.spyglassActive;
-    const isMortar = state.isSailing && state.openSeaNaval.mortarAimActive;
-    const firingOption = state.isSailing ? getActiveNavalFiringOption(state.openSeaNaval) : 'bow';
-    const zoom = isSpyglass
-      ? 4.2
-      : isMortar
-        ? simWorld.cameraZoom + 14.0
-        : state.isSailing
-          ? simWorld.cameraZoom + (firingOption === 'port' || firingOption === 'starboard' ? 8.5 : 7.5)
-          : simWorld.cameraZoom;
-
-    const pitchEff = isMortar
-      ? Math.max(0.68, simWorld.cameraPitch + 0.35)
-      : isSpyglass
-        ? 0.04
-        : state.isSailing && firingOption === 'stern'
-          ? Math.max(0.35, simWorld.cameraPitch + 0.08)
-          : simWorld.cameraPitch;
-    const horizDist = Math.cos(pitchEff) * zoom;
-    const vertDist = Math.sin(pitchEff) * zoom;
-    const lookYaw = normalizeAngle(simWorld.cameraYaw + Math.PI);
-    const desiredCamX = isSpyglass
-      ? focusX + Math.sin(lookYaw) * 5.2
-      : focusX + Math.sin(simWorld.cameraYaw) * horizDist;
-    const desiredCamZ = isSpyglass
-      ? focusZ + Math.cos(lookYaw) * 5.2
-      : focusZ + Math.cos(simWorld.cameraYaw) * horizDist;
-    const terrainUnderCam = getWorldTerrainHeight(islands, desiredCamX, desiredCamZ).height;
-    const desiredCamY = isSpyglass
-      ? Math.max(terrainUnderCam + 4.5, focusY + 7.2)
-      : Math.max(terrainUnderCam + 2.2, focusY + vertDist);
-
-    _camDesired.set(desiredCamX, desiredCamY, desiredCamZ);
-    if (isSpyglass) {
-      // Crow's-nest optical spyglass looks cleanly past the mast across open ocean
-      _camTarget.set(
-        focusX + Math.sin(lookYaw) * 140,
-        2.4,
-        focusZ + Math.cos(lookYaw) * 140,
-      );
-    } else if (isMortar) {
-      _camTarget.set(
-        focusX + state.openSeaNaval.mortarTargetOffset.x * 0.55,
-        1.2,
-        focusZ + state.openSeaNaval.mortarTargetOffset.z * 0.55,
-      );
-    } else if (state.isSailing) {
-      // Lead the sailing camera look-at slightly down the active firing lane so the player clearly sees where shots land
-      const lookLead =
-        firingOption === 'port' || firingOption === 'starboard'
-          ? 14
-          : firingOption === 'stern'
-            ? 11
-            : 10;
-      _camTarget.set(
-        focusX + Math.sin(lookYaw) * lookLead,
-        focusY - 0.55,
-        focusZ + Math.cos(lookYaw) * lookLead,
-      );
-    } else if (lockTargetPos && !state.isSailing) {
-      _camTarget.set(
-        focusX * 0.72 + lockTargetPos.x * 0.28,
-        focusY + 0.1,
-        focusZ * 0.72 + lockTargetPos.z * 0.28,
-      );
-    } else {
-      _camTarget.set(focusX, focusY, focusZ);
-    }
-    const camAlpha = 1 - Math.exp(-9.5 * dt);
-    if (camera.position.distanceTo(_camDesired) > 45) {
-      camera.position.copy(_camDesired);
-    } else {
-      camera.position.lerp(_camDesired, camAlpha);
-    }
-    if (camera instanceof THREE.PerspectiveCamera) {
-      const targetFov = isSpyglass ? 22 : isMortar ? 62 : 54;
-      if (Math.abs(camera.fov - targetFov) > 0.25) {
-        camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-8 * dt));
-        camera.updateProjectionMatrix();
+      const camAlpha = 1 - Math.exp(-9.5 * dt);
+      if (camera.position.distanceTo(_camDesired) > 45) {
+        camera.position.copy(_camDesired);
+      } else {
+        camera.position.lerp(_camDesired, camAlpha);
       }
+      if (camera instanceof THREE.PerspectiveCamera) {
+        const flipFovBoost = simWorld.bossFlipPeakTimer > 0 ? BOSS_AERIAL_KIT.flipFovPunchDeg : 0;
+        const targetFov = isSpyglass ? 22 : isMortar ? 62 : 54 + flipFovBoost;
+        if (Math.abs(camera.fov - targetFov) > 0.25) {
+          camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-8 * dt));
+          camera.updateProjectionMatrix();
+        }
+      }
+      if (simWorld.cameraShake > 0.01) {
+        camera.position.x += (Math.random() - 0.5) * simWorld.cameraShake;
+        camera.position.y += (Math.random() - 0.5) * simWorld.cameraShake;
+        simWorld.cameraShake *= Math.exp(-12 * dt);
+      }
+      camera.lookAt(_camTarget);
     }
-    if (simWorld.cameraShake > 0.01) {
-      camera.position.x += (Math.random() - 0.5) * simWorld.cameraShake;
-      camera.position.y += (Math.random() - 0.5) * simWorld.cameraShake;
-      simWorld.cameraShake *= Math.exp(-12 * dt);
-    }
-    camera.lookAt(_camTarget);
 
     // 8. THROTTLED HUD & PROXIMITY INTERACTION SYNC (<= 6Hz)
     hudSyncAccum.current += dt;

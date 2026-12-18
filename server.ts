@@ -28,6 +28,18 @@ import {
   evaluateCrewMemberAgent,
   evaluateCrewRosterAgent,
 } from './server/geminiCrewAgent.ts';
+import {
+  createLocalWorldDispatch,
+  deleteLocalAlmanacReport,
+  deleteLocalUploadedPack,
+  deleteLocalWorldDispatch,
+  getLocalWorldSummary,
+  isValidPackObjectKey,
+  listLocalAlmanacReports,
+  listLocalUploadedPacks,
+  runLocalAlmanacDigest,
+  storeLocalUploadedPack,
+} from './server/localBridge.ts';
 
 async function startServer() {
   const app = express();
@@ -181,6 +193,17 @@ async function startServer() {
     return s3Client;
   }
 
+  function hasNeonFunctionConfigured(slug: 'hello' | 'almanac' | 'assetproc'): boolean {
+    const cfg = getNeonRuntimeConfig();
+    const baseUrl =
+      slug === 'hello'
+        ? cfg.helloFunctionUrl
+        : slug === 'almanac'
+          ? cfg.almanacFunctionUrl
+          : cfg.assetprocFunctionUrl;
+    return Boolean(baseUrl && cfg.originSecret);
+  }
+
   async function callNeonFunction(
     slug: 'hello' | 'almanac' | 'assetproc',
     subpath: string,
@@ -213,12 +236,16 @@ async function startServer() {
 
   app.get('/api/world-summary', async (_req, res) => {
     try {
-      const upstream = await callNeonFunction('hello', 'summary', { method: 'GET' });
-      const data = await upstream.json();
-      return res.status(upstream.status).json(data);
+      if (hasNeonFunctionConfigured('hello')) {
+        const upstream = await callNeonFunction('hello', 'summary', { method: 'GET' });
+        const data = await upstream.json();
+        return res.status(upstream.status).json(data);
+      }
+      const localSummary = await getLocalWorldSummary();
+      return res.json(localSummary);
     } catch (error) {
       console.error('GET /api/world-summary failed:', error);
-      return res.status(502).json({ error: 'World Pulse Neon Function unavailable.' });
+      return res.status(502).json({ error: 'World Pulse service unavailable.' });
     }
   });
 
@@ -234,15 +261,19 @@ async function startServer() {
       return res.status(400).json({ error: 'Headline must be at least 3 characters.' });
     }
     try {
-      const upstream = await callNeonFunction('hello', 'dispatch', {
-        method: 'POST',
-        body: JSON.stringify({ headline, islandName, bounty }),
-      });
-      const data = await upstream.json();
-      return res.status(upstream.status).json(data);
+      if (hasNeonFunctionConfigured('hello')) {
+        const upstream = await callNeonFunction('hello', 'dispatch', {
+          method: 'POST',
+          body: JSON.stringify({ headline, islandName, bounty }),
+        });
+        const data = await upstream.json();
+        return res.status(upstream.status).json(data);
+      }
+      const created = await createLocalWorldDispatch({ headline, islandName, bounty });
+      return res.status(201).json(created);
     } catch (error) {
       console.error('POST /api/world-dispatch failed:', error);
-      return res.status(502).json({ error: 'World Pulse Neon Function unavailable.' });
+      return res.status(502).json({ error: 'World Pulse service unavailable.' });
     }
   });
 
@@ -252,35 +283,47 @@ async function startServer() {
       return res.status(400).json({ error: 'Invalid dispatch id.' });
     }
     try {
-      const upstream = await callNeonFunction('hello', `dispatch/${id}`, { method: 'DELETE' });
-      const data = await upstream.json();
-      return res.status(upstream.status).json(data);
+      if (hasNeonFunctionConfigured('hello')) {
+        const upstream = await callNeonFunction('hello', `dispatch/${id}`, { method: 'DELETE' });
+        const data = await upstream.json();
+        return res.status(upstream.status).json(data);
+      }
+      const deleted = await deleteLocalWorldDispatch(id);
+      return res.json(deleted);
     } catch (error) {
       console.error('DELETE /api/world-dispatch/:id failed:', error);
-      return res.status(502).json({ error: 'World Pulse Neon Function unavailable.' });
+      return res.status(502).json({ error: 'World Pulse service unavailable.' });
     }
   });
 
   // Scheduled Almanac Function (/api/almanac)
   app.get('/api/almanac', async (_req, res) => {
     try {
-      const upstream = await callNeonFunction('almanac', 'reports', { method: 'GET' });
-      const data = await upstream.json();
-      return res.status(upstream.status).json(data);
+      if (hasNeonFunctionConfigured('almanac')) {
+        const upstream = await callNeonFunction('almanac', 'reports', { method: 'GET' });
+        const data = await upstream.json();
+        return res.status(upstream.status).json(data);
+      }
+      const localReports = await listLocalAlmanacReports();
+      return res.json(localReports);
     } catch (error) {
       console.error('GET /api/almanac failed:', error);
-      return res.status(502).json({ error: 'Almanac Neon Function unavailable.' });
+      return res.status(502).json({ error: 'Almanac service unavailable.' });
     }
   });
 
   app.post('/api/almanac/run', async (_req, res) => {
     try {
-      const upstream = await callNeonFunction('almanac', 'run', { method: 'POST' });
-      const data = await upstream.json();
-      return res.status(upstream.status).json(data);
+      if (hasNeonFunctionConfigured('almanac')) {
+        const upstream = await callNeonFunction('almanac', 'run', { method: 'POST' });
+        const data = await upstream.json();
+        return res.status(upstream.status).json(data);
+      }
+      const created = await runLocalAlmanacDigest();
+      return res.status(201).json(created);
     } catch (error) {
       console.error('POST /api/almanac/run failed:', error);
-      return res.status(502).json({ error: 'Almanac Neon Function unavailable.' });
+      return res.status(502).json({ error: 'Almanac service unavailable.' });
     }
   });
 
@@ -290,12 +333,16 @@ async function startServer() {
       return res.status(400).json({ error: 'Invalid almanac report id.' });
     }
     try {
-      const upstream = await callNeonFunction('almanac', `reports/${id}`, { method: 'DELETE' });
-      const data = await upstream.json();
-      return res.status(upstream.status).json(data);
+      if (hasNeonFunctionConfigured('almanac')) {
+        const upstream = await callNeonFunction('almanac', `reports/${id}`, { method: 'DELETE' });
+        const data = await upstream.json();
+        return res.status(upstream.status).json(data);
+      }
+      const deleted = await deleteLocalAlmanacReport(id);
+      return res.json(deleted);
     } catch (error) {
       console.error('DELETE /api/almanac/:id failed:', error);
-      return res.status(502).json({ error: 'Almanac Neon Function unavailable.' });
+      return res.status(502).json({ error: 'Almanac service unavailable.' });
     }
   });
 
@@ -303,6 +350,10 @@ async function startServer() {
   app.get('/api/packs', async (_req, res) => {
     try {
       const cfg = getNeonRuntimeConfig();
+      if (!hasNeonFunctionConfigured('assetproc')) {
+        const localPacks = await listLocalUploadedPacks();
+        return res.json(localPacks);
+      }
       const upstream = await callNeonFunction('assetproc', 'assets', { method: 'GET' });
       const data = (await upstream.json()) as {
         ok?: boolean;
@@ -315,7 +366,7 @@ async function startServer() {
       const enriched = await Promise.all(
         data.assets.map(async (asset) => {
           const objectKey = typeof asset.objectKey === 'string' ? asset.objectKey : '';
-          if (cfg.hasObjectStorage && /^packs\/[a-zA-Z0-9._-]+$/.test(objectKey)) {
+          if (cfg.hasObjectStorage && isValidPackObjectKey(objectKey)) {
             try {
               const downloadUrl = await getSignedUrl(
                 getS3Client(),
@@ -336,15 +387,12 @@ async function startServer() {
       return res.json({ ...data, assets: enriched });
     } catch (error) {
       console.error('GET /api/packs failed:', error);
-      return res.status(502).json({ error: 'Asset Processor Neon Function unavailable.' });
+      return res.status(502).json({ error: 'Voyage Packs service unavailable.' });
     }
   });
 
   app.post('/api/packs/upload', async (req, res) => {
     const cfg = getNeonRuntimeConfig();
-    if (!cfg.hasObjectStorage) {
-      return res.status(503).json({ error: 'Neon Object Storage is not configured.' });
-    }
     const body = req.body as Record<string, unknown> | undefined;
     if (!body || typeof body !== 'object') {
       return res.status(400).json({ error: 'Upload body is required.' });
@@ -368,30 +416,39 @@ async function startServer() {
     const objectKey = `packs/${Date.now()}-${safeSlug}`;
 
     try {
-      await getS3Client().send(
-        new PutObjectCommand({
-          Bucket: cfg.storageBucket,
-          Key: objectKey,
-          Body: Buffer.from(content, 'utf8'),
-          ContentType: contentType,
-        }),
-      );
-      return res.status(201).json({
-        ok: true,
-        bucket: cfg.storageBucket,
+      if (cfg.hasObjectStorage) {
+        await getS3Client().send(
+          new PutObjectCommand({
+            Bucket: cfg.storageBucket,
+            Key: objectKey,
+            Body: Buffer.from(content, 'utf8'),
+            ContentType: contentType,
+          }),
+        );
+        return res.status(201).json({
+          ok: true,
+          bucket: cfg.storageBucket,
+          objectKey,
+          byteSize: Buffer.byteLength(content, 'utf8'),
+        });
+      }
+
+      const localStored = await storeLocalUploadedPack({
         objectKey,
-        byteSize: Buffer.byteLength(content, 'utf8'),
+        content,
+        contentType,
       });
+      return res.status(201).json(localStored);
     } catch (error) {
       console.error('POST /api/packs/upload failed:', error);
-      return res.status(500).json({ error: 'Failed to upload pack to Neon Object Storage.' });
+      return res.status(500).json({ error: 'Failed to upload voyage pack.' });
     }
   });
 
   app.delete('/api/packs', async (req, res) => {
     const cfg = getNeonRuntimeConfig();
     const key = typeof req.query.key === 'string' ? req.query.key : '';
-    if (!/^packs\/[a-zA-Z0-9._-]+$/.test(key)) {
+    if (!isValidPackObjectKey(key)) {
       return res.status(400).json({ error: 'Invalid pack key.' });
     }
     try {
@@ -403,13 +460,17 @@ async function startServer() {
           }),
         );
       }
-      const upstream = await callNeonFunction(
-        'assetproc',
-        `assets?key=${encodeURIComponent(key)}`,
-        { method: 'DELETE' },
-      );
-      const data = await upstream.json();
-      return res.status(upstream.status).json(data);
+      if (hasNeonFunctionConfigured('assetproc')) {
+        const upstream = await callNeonFunction(
+          'assetproc',
+          `assets?key=${encodeURIComponent(key)}`,
+          { method: 'DELETE' },
+        );
+        const data = await upstream.json();
+        return res.status(upstream.status).json(data);
+      }
+      const deleted = await deleteLocalUploadedPack(key);
+      return res.json(deleted);
     } catch (error) {
       console.error('DELETE /api/packs failed:', error);
       return res.status(500).json({ error: 'Failed to delete pack.' });
