@@ -17,6 +17,12 @@ import {
   rebindKeyboardAction,
 } from './controlBindings';
 import { InputController } from './input';
+import {
+  decodeDpadHat,
+  decodeRawHatAxis,
+  normalizeBrowserGamepad,
+  parsePlayStationHidReport,
+} from './dualSenseHid';
 
 test('all 3 PS5 presets cover every registered action with valid DualSense indices and D-Pad crew slots', () => {
   for (const preset of Object.values(CONTROL_PRESETS)) {
@@ -179,3 +185,105 @@ test('InputController honors rebound keyboard keys and flushes cleanly across tr
   const frame3 = ctrl.sampleAndConsume(0.016);
   assert.equal(frame3.attackJustPressed, false, 'flushForTransition should clear queued presses');
 });
+
+test('parsePlayStationHidReport decodes DualSense USB 0x01 and Bluetooth 0x01 / 0x31 reports accurately', () => {
+  // 1. DualSense USB Report (reportId 0x01, 63 bytes)
+  const usbBuf = new ArrayBuffer(63);
+  const usbView = new DataView(usbBuf);
+  usbView.setUint8(0, 255); // LX = +1.0 (right)
+  usbView.setUint8(1, 0); // LY = -1.0 (up)
+  usbView.setUint8(2, 128); // RX = 0
+  usbView.setUint8(3, 128); // RY = 0
+  usbView.setUint8(4, 200); // L2 analog pressed
+  usbView.setUint8(5, 0); // R2 released
+  // b0: D-Pad Up (0) + Square (0x10) + Cross (0x20)
+  usbView.setUint8(7, 0x00 | 0x10 | 0x20);
+  // b1: R1 (0x02) + Options (0x20)
+  usbView.setUint8(8, 0x02 | 0x20);
+  // b2: Touchpad click (0x02)
+  usbView.setUint8(9, 0x02);
+
+  const usb = parsePlayStationHidReport({ reportId: 0x01, data: usbView, productId: 0x0ce6 });
+  assert.ok(usb);
+  assert.equal(usb.source, 'webhid');
+  assert.ok(usb.axes[0] > 0.95);
+  assert.ok(usb.axes[1] < -0.95);
+  assert.equal(usb.buttons[0], true, 'Cross should be pressed');
+  assert.equal(usb.buttons[2], true, 'Square should be pressed');
+  assert.equal(usb.buttons[1], false, 'Circle should not be pressed');
+  assert.equal(usb.buttons[5], true, 'R1 should be pressed');
+  assert.equal(usb.buttons[6], true, 'L2 analog > 90 should register as pressed');
+  assert.equal(usb.buttons[9], true, 'Options should be pressed');
+  assert.equal(usb.buttons[12], true, 'D-Pad Up should be pressed');
+  assert.equal(usb.buttons[13], false, 'D-Pad Down should be false');
+  assert.equal(usb.buttons[17], true, 'Touchpad click should be pressed');
+
+  // 2. DualSense Bluetooth Short Report (reportId 0x01, 9 bytes)
+  const btShort = new DataView(new ArrayBuffer(9));
+  btShort.setUint8(0, 128);
+  btShort.setUint8(1, 128);
+  btShort.setUint8(2, 128);
+  btShort.setUint8(3, 128);
+  btShort.setUint8(4, 0x02 | 0x40); // D-Pad Right (2) + Circle (0x40)
+  btShort.setUint8(5, 0x01); // L1
+  btShort.setUint8(6, 0x00);
+  btShort.setUint8(7, 0);
+  btShort.setUint8(8, 220); // R2 analog
+
+  const shortParsed = parsePlayStationHidReport({
+    reportId: 0x01,
+    data: btShort,
+    productId: 0x0ce6,
+  });
+  assert.ok(shortParsed);
+  assert.equal(shortParsed.buttons[1], true, 'Circle should be pressed in BT short report');
+  assert.equal(shortParsed.buttons[4], true, 'L1 should be pressed in BT short report');
+  assert.equal(shortParsed.buttons[7], true, 'R2 analog should be pressed in BT short report');
+  assert.equal(shortParsed.buttons[15], true, 'D-Pad Right should be pressed');
+
+  // 3. DualSense Bluetooth Extended Report (reportId 0x31, 77 bytes)
+  const btExt = new DataView(new ArrayBuffer(77));
+  btExt.setUint8(0, 0x02); // BT header
+  btExt.setUint8(1, 128);
+  btExt.setUint8(2, 128);
+  btExt.setUint8(3, 128);
+  btExt.setUint8(4, 128);
+  btExt.setUint8(8, 0x04 | 0x80); // D-Pad Down (4) + Triangle (0x80)
+  btExt.setUint8(9, 0x80); // R3
+  const extParsed = parsePlayStationHidReport({
+    reportId: 0x31,
+    data: btExt,
+    productId: 0x0ce6,
+  });
+  assert.ok(extParsed);
+  assert.equal(extParsed.buttons[3], true, 'Triangle should be pressed in BT 0x31 report');
+  assert.equal(extParsed.buttons[11], true, 'R3 should be pressed in BT 0x31 report');
+  assert.equal(extParsed.buttons[13], true, 'D-Pad Down should be pressed in BT 0x31 report');
+});
+
+test('normalizeBrowserGamepad repairs non-standard raw Sony DualSense layouts and hat axis', () => {
+  assert.deepEqual(decodeDpadHat(8), [false, false, false, false]);
+  assert.deepEqual(decodeRawHatAxis(-1), [true, false, false, false]); // Up
+  assert.deepEqual(decodeRawHatAxis(3.2857), [false, false, false, false]); // Neutral
+
+  const rawButtons = Array.from({ length: 14 }, () => ({ pressed: false, value: 0 }));
+  rawButtons[0] = { pressed: true, value: 1 }; // Raw Square -> standard index 2
+  rawButtons[1] = { pressed: true, value: 1 }; // Raw Cross -> standard index 0
+  const rawAxes = [0.5, -0.25, 0.75, -1, -1, -0.6, 0, 0, 0, -1]; // axis 9 = -1 (D-Pad Up)
+
+  const norm = normalizeBrowserGamepad({
+    id: 'DualSense Wireless Controller (Vendor: 054c Product: 0ce6)',
+    connected: true,
+    mapping: '',
+    buttons: rawButtons,
+    axes: rawAxes,
+  });
+
+  assert.equal(norm.mapping, 'raw-dualsense-normalized');
+  assert.equal(norm.buttons[2], true, 'Raw 0 should normalize to Square (index 2)');
+  assert.equal(norm.buttons[0], true, 'Raw 1 should normalize to Cross (index 0)');
+  assert.equal(norm.buttons[12], true, 'Raw axis 9 = -1 should normalize to D-Pad Up (index 12)');
+  assert.equal(norm.axes[2], 0.75, 'Right stick X should read axis 2');
+  assert.equal(norm.axes[3], -0.6, 'Right stick Y should read axis 5');
+});
+

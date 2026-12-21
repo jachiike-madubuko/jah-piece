@@ -4,8 +4,10 @@ import {
   Copy,
   Gamepad2,
   Keyboard,
+  Plug,
   RotateCcw,
   Upload,
+  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -29,7 +31,7 @@ import {
   rebindGamepadAction,
   rebindKeyboardAction,
 } from '../game/controlBindings';
-import { inputController } from '../game/input';
+import { GamepadDiagnostics, inputController } from '../game/input';
 
 interface ControlsRemapperModalProps {
   open: boolean;
@@ -43,6 +45,7 @@ type ListeningTarget =
 
 interface LivePadSnapshot {
   connected: boolean;
+  source: 'gamepad-api' | 'webhid' | 'none';
   name: string;
   isDualSense: boolean;
   pressedIndices: GamepadButtonIndex[];
@@ -96,6 +99,7 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
   const [importError, setImportError] = useState<string | null>(null);
   const [livePad, setLivePad] = useState<LivePadSnapshot>({
     connected: false,
+    source: 'none',
     name: '',
     isDualSense: false,
     pressedIndices: [],
@@ -105,6 +109,10 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
     rsY: 0,
   });
   const [padBlocked, setPadBlocked] = useState(false);
+  const [diagOpen, setDiagOpen] = useState(false);
+  const [diag, setDiag] = useState<GamepadDiagnostics | null>(null);
+  const [connectingHid, setConnectingHid] = useState(false);
+  const [copiedDiag, setCopiedDiag] = useState(false);
 
   const prevPadButtonsRef = useRef<boolean[]>([]);
   const listeningRef = useRef<ListeningTarget>(null);
@@ -191,32 +199,32 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [open, onClose]);
 
-  // Live DualSense / Gamepad polling loop for tester + press-to-rebind capture
+  // Live DualSense / Gamepad + WebHID polling loop for tester + press-to-rebind capture
   useEffect(() => {
     if (!open) return;
     let rafId = 0;
+    let lastDiagSampleMs = 0;
 
     // Seed previous button snapshot so buttons already held on open do not misfire
-    const initialPad = inputController.readPrimaryGamepad();
-    prevPadButtonsRef.current = initialPad
-      ? Array.from({ length: Math.min(18, initialPad.buttons.length) }, (_, i) =>
-          Boolean(initialPad.buttons[i]?.pressed || (initialPad.buttons[i]?.value ?? 0) > 0.35),
-        )
-      : [];
+    const initialCtrl = inputController.readNormalizedController();
+    prevPadButtonsRef.current = initialCtrl ? [...initialCtrl.buttons] : [];
+    setDiag(inputController.getGamepadDiagnostics());
 
-    const tick = () => {
-      const pad = inputController.readPrimaryGamepad();
+    const tick = (now: number) => {
+      const ctrl = inputController.readNormalizedController();
       const access = inputController.getGamepadAccessStatus();
       setPadBlocked((prev) => (prev === access.blocked ? prev : access.blocked));
-      if (pad) {
-        const pressedArr: boolean[] = [];
+
+      if (now - lastDiagSampleMs > 350) {
+        lastDiagSampleMs = now;
+        setDiag(inputController.getGamepadDiagnostics());
+      }
+
+      if (ctrl && ctrl.connected) {
+        const pressedArr = ctrl.buttons;
         const pressedIndices: GamepadButtonIndex[] = [];
-        const len = Math.min(18, pad.buttons.length);
-        for (let i = 0; i < len; i++) {
-          const btn = pad.buttons[i];
-          const isDown = Boolean(btn?.pressed || (btn?.value ?? 0) > 0.35);
-          pressedArr[i] = isDown;
-          if (isDown) pressedIndices.push(i as GamepadButtonIndex);
+        for (let i = 0; i < Math.min(18, pressedArr.length); i++) {
+          if (pressedArr[i]) pressedIndices.push(i as GamepadButtonIndex);
         }
 
         // Capture live gamepad rebind if listening
@@ -242,16 +250,41 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
           }
         }
 
-        prevPadButtonsRef.current = pressedArr;
-        setLivePad({
-          connected: true,
-          name: pad.id || 'Standard Gamepad',
-          isDualSense: isDualSenseGamepadId(pad.id || ''),
-          pressedIndices,
-          lsX: Number((pad.axes[0] ?? 0).toFixed(2)),
-          lsY: Number((pad.axes[1] ?? 0).toFixed(2)),
-          rsX: Number((pad.axes[2] ?? 0).toFixed(2)),
-          rsY: Number((pad.axes[3] ?? 0).toFixed(2)),
+        prevPadButtonsRef.current = [...pressedArr];
+        const nextLsX = Number((ctrl.axes[0] ?? 0).toFixed(1));
+        const nextLsY = Number((ctrl.axes[1] ?? 0).toFixed(1));
+        const nextRsX = Number((ctrl.axes[2] ?? 0).toFixed(1));
+        const nextRsY = Number((ctrl.axes[3] ?? 0).toFixed(1));
+        const nextName = ctrl.id || 'Standard Gamepad';
+        const nextIsDualSense = ctrl.source === 'webhid' || isDualSenseGamepadId(nextName);
+
+        setLivePad((prev) => {
+          const sameButtons =
+            prev.pressedIndices.length === pressedIndices.length &&
+            prev.pressedIndices.every((v, i) => v === pressedIndices[i]);
+          if (
+            prev.connected &&
+            prev.source === ctrl.source &&
+            prev.name === nextName &&
+            prev.lsX === nextLsX &&
+            prev.lsY === nextLsY &&
+            prev.rsX === nextRsX &&
+            prev.rsY === nextRsY &&
+            sameButtons
+          ) {
+            return prev;
+          }
+          return {
+            connected: true,
+            source: ctrl.source,
+            name: nextName,
+            isDualSense: nextIsDualSense,
+            pressedIndices,
+            lsX: nextLsX,
+            lsY: nextLsY,
+            rsX: nextRsX,
+            rsY: nextRsY,
+          };
         });
       } else {
         prevPadButtonsRef.current = [];
@@ -259,6 +292,7 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
           prev.connected
             ? {
                 connected: false,
+                source: 'none',
                 name: '',
                 isDualSense: false,
                 pressedIndices: [],
@@ -357,6 +391,35 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
     }
   };
 
+  const handleConnectWebHid = async () => {
+    setConnectingHid(true);
+    const res = await inputController.connectDualSenseWebHid();
+    setConnectingHid(false);
+    setDiag(inputController.getGamepadDiagnostics());
+    if (res.ok) {
+      showNotice(`Connected ${res.deviceName ?? 'PS5 DualSense'} directly via WebHID.`);
+    } else if (res.error) {
+      showNotice(res.error);
+      setDiagOpen(true);
+    }
+  };
+
+  const handleCopyDiagnostics = async () => {
+    const snap = inputController.getGamepadDiagnostics();
+    setDiag(snap);
+    const text = JSON.stringify(snap, null, 2);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      }
+      setCopiedDiag(true);
+      showNotice('Copied controller diagnostics to clipboard.');
+      window.setTimeout(() => setCopiedDiag(false), 1800);
+    } catch {
+      showNotice('Clipboard blocked — view diagnostics below.');
+    }
+  };
+
   const handleImportJson = () => {
     const res = importControlSettingsJson(importText);
     if (!res.ok) {
@@ -406,69 +469,197 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
           </button>
         </div>
 
-        {/* Live DualSense Telemetry Strip */}
+        {/* Live DualSense Telemetry Strip + Direct WebHID Pairing + Diagnostics */}
+        {(() => {
+          const iframeRestricted = padBlocked || Boolean(diag?.inIframe);
+          return (
         <div
           data-testid="controls-live-tester"
-          className="px-4 sm:px-5 py-2.5 bg-[#08131f] border-b border-[#d4a24c]/20 flex flex-wrap items-center justify-between gap-2 text-xs"
+          className="px-4 sm:px-5 py-2.5 bg-[#08131f] border-b border-[#d4a24c]/20 space-y-2 text-xs"
         >
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <span
-              className={`font-semibold whitespace-nowrap shrink-0 ${
-                livePad.connected
-                  ? 'text-[#4fd1c5]'
-                  : padBlocked
-                    ? 'text-[#f4c96b]'
-                    : 'text-[#9eb4c7]'
-              }`}
-            >
-              {livePad.connected
-                ? livePad.isDualSense
-                  ? 'PS5 DualSense Connected:'
-                  : 'Controller Connected:'
-                : padBlocked
-                  ? 'Preview iframe blocked controller:'
-                  : 'Waiting for controller:'}
-            </span>
-            <span className="text-[#c7d8e6] truncate">
-              {livePad.connected
-                ? livePad.name
-                : padBlocked
-                  ? 'Open this app in its own browser tab to enable the PS5 DualSense.'
-                  : 'Click inside the game and press any button on your PS5 DualSense to wake it up.'}
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <span
+                className={`font-semibold whitespace-nowrap shrink-0 ${
+                  livePad.connected
+                    ? 'text-[#4fd1c5]'
+                    : iframeRestricted
+                      ? 'text-[#f4c96b]'
+                      : 'text-[#9eb4c7]'
+                }`}
+              >
+                {livePad.connected
+                  ? livePad.source === 'webhid'
+                    ? 'PS5 Direct (WebHID):'
+                    : livePad.isDualSense
+                      ? 'PS5 DualSense Connected:'
+                      : 'Controller Connected:'
+                  : iframeRestricted
+                    ? 'Embedded preview blocks PS5:'
+                    : 'Waiting for controller:'}
+              </span>
+              <span className="text-[#c7d8e6] truncate">
+                {livePad.connected
+                  ? livePad.name
+                  : iframeRestricted
+                    ? 'Chrome blocks USB/BT controller access inside iframes — open in a full tab.'
+                    : 'Press any PS5 button, or pair directly via USB / BT.'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 font-mono-num text-[11px] shrink-0">
+              {livePad.connected ? (
+                <>
+                  <span className="text-[#9ec7d8]">
+                    LS {livePad.lsX.toFixed(1)},{livePad.lsY.toFixed(1)}
+                  </span>
+                  <span className="text-[#9ec7d8]">
+                    RS {livePad.rsX.toFixed(1)},{livePad.rsY.toFixed(1)}
+                  </span>
+                  <span className="text-[#f4c96b] font-bold">
+                    {livePad.pressedIndices.length > 0
+                      ? livePad.pressedIndices
+                          .map((idx) => DUALSENSE_BUTTON_META[idx]?.glyph ?? `B${idx}`)
+                          .join(' + ')
+                      : 'Press buttons to test'}
+                  </span>
+                </>
+              ) : (
+                <>
+                  {iframeRestricted && typeof window !== 'undefined' && (
+                    <a
+                      href={window.location.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-testid="controls-open-full-tab-link"
+                      className="px-2.5 py-1 rounded bg-[#c84236] hover:bg-[#dc4e41] text-[#fff6e5] border border-[#f4c96b] font-sans font-semibold whitespace-nowrap"
+                    >
+                      Open Full Tab
+                    </a>
+                  )}
+                  {!iframeRestricted && (
+                    <button
+                      type="button"
+                      data-testid="controls-webhid-connect-btn"
+                      disabled={connectingHid}
+                      onClick={handleConnectWebHid}
+                      className="px-2.5 py-1 rounded bg-[#1f6a64] hover:bg-[#27827b] text-[#e6fffb] border border-[#4fd1c5] font-sans font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                    >
+                      <Plug className="w-3.5 h-3.5" />
+                      <span>{connectingHid ? 'Pairing…' : 'Connect PS5 (USB / BT)'}</span>
+                    </button>
+                  )}
+                </>
+              )}
+              <button
+                type="button"
+                data-testid="controls-diag-toggle-btn"
+                onClick={() => {
+                  setDiag(inputController.getGamepadDiagnostics());
+                  setDiagOpen((v) => !v);
+                }}
+                className={`px-2 py-1 rounded font-sans font-semibold flex items-center gap-1 cursor-pointer border whitespace-nowrap ${
+                  diagOpen
+                    ? 'bg-[#1a3752] text-[#f4c96b] border-[#d4a24c]'
+                    : 'bg-[#102234] text-[#9eb4c7] border-[#284059] hover:text-[#f7eed9]'
+                }`}
+              >
+                <Wrench className="w-3 h-3" />
+                <span>Debug</span>
+              </button>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3 font-mono-num text-[11px] shrink-0">
-            {livePad.connected ? (
-              <>
-                <span className="text-[#9ec7d8]">
-                  LS {livePad.lsX.toFixed(1)},{livePad.lsY.toFixed(1)}
+          {diagOpen && diag && (
+            <div
+              data-testid="controls-diagnostics-panel"
+              className="rounded-md bg-[#050d17] border border-[#2e4861] p-2.5 text-[11px] font-mono-num text-[#c7d8e6] space-y-1.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-[#1d3347]">
+                <span className="font-sans font-semibold text-[#f4c96b]">
+                  Live Controller Diagnostics
                 </span>
-                <span className="text-[#9ec7d8]">
-                  RS {livePad.rsX.toFixed(1)},{livePad.rsY.toFixed(1)}
-                </span>
-                <span className="text-[#f4c96b] font-bold">
-                  {livePad.pressedIndices.length > 0
-                    ? livePad.pressedIndices
-                        .map((idx) => DUALSENSE_BUTTON_META[idx]?.glyph ?? `B${idx}`)
-                        .join(' + ')
-                    : 'Press buttons to test'}
-                </span>
-              </>
-            ) : padBlocked && typeof window !== 'undefined' ? (
-              <a
-                href={window.location.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-2.5 py-1 rounded bg-[#1f6a64] hover:bg-[#27827b] text-[#e6fffb] border border-[#4fd1c5] font-sans font-semibold whitespace-nowrap"
-              >
-                Open in Full Tab
-              </a>
-            ) : (
-              <span className="text-[#7f9bb3]">Live tester ready</span>
-            )}
-          </div>
+                <div className="flex items-center gap-2">
+                  {livePad.source !== 'webhid' && (
+                    <button
+                      type="button"
+                      onClick={handleConnectWebHid}
+                      className="px-2 py-0.5 rounded bg-[#15344b] hover:bg-[#1e4969] text-[#4fd1c5] border border-[#4fd1c5]/50 font-sans font-semibold cursor-pointer"
+                    >
+                      Pair via WebHID
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="controls-copy-diag-btn"
+                    onClick={handleCopyDiagnostics}
+                    className="px-2 py-0.5 rounded bg-[#102234] hover:bg-[#18324c] text-[#e5d8bc] border border-[#2e4861] font-sans font-semibold cursor-pointer"
+                  >
+                    {copiedDiag ? 'Copied' : 'Copy Debug'}
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-0.5">
+                <div>
+                  Context:{' '}
+                  <span className={diag.secureContext ? 'text-[#4fd1c5]' : 'text-[#ff8a80]'}>
+                    {diag.secureContext ? 'HTTPS Secure' : 'Insecure HTTP (blocks controllers)'}
+                  </span>{' '}
+                  · {diag.inIframe ? 'Embedded iframe' : 'Top-level tab'}
+                </div>
+                <div>
+                  Active Source:{' '}
+                  <span className="text-[#f4c96b]">{diag.activeSource}</span>
+                  {diag.activeControllerId ? ` (${diag.activeControllerId})` : ''}
+                </div>
+                <div>
+                  Browser Gamepad API:{' '}
+                  {diag.gamepadApiBlocked ? (
+                    <span className="text-[#ff8a80]">Blocked ({diag.gamepadApiError})</span>
+                  ) : diag.hasGamepadApi ? (
+                    <span>
+                      Ready · {diag.rawSlots.length} slot(s) · {diag.gamepadEventsSeen} connect event(s)
+                    </span>
+                  ) : (
+                    <span className="text-[#ff8a80]">Unavailable in this browser</span>
+                  )}
+                </div>
+                <div>
+                  WebHID Direct PS5:{' '}
+                  <span className={diag.webHid.supported ? 'text-[#4fd1c5]' : 'text-[#f4c96b]'}>
+                    {diag.webHid.supported
+                      ? diag.webHid.connected
+                        ? `Connected (${diag.webHid.deviceName}, ${diag.webHid.packetCount} pkts)`
+                        : 'Supported — click Connect PS5 (USB / BT)'
+                      : 'Unsupported (use Chrome/Edge/Arc/Brave)'}
+                  </span>
+                </div>
+              </div>
+              {diag.rawSlots.length > 0 ? (
+                <div className="text-[10.5px] text-[#9ec7d8] pt-0.5">
+                  Slots:{' '}
+                  {diag.rawSlots
+                    .map(
+                      (s) =>
+                        `[${s.index}] ${s.id} | map=${s.mapping} | ${s.buttons}b/${s.axes}a`,
+                    )
+                    .join(' ; ')}
+                </div>
+              ) : (
+                <div className="text-[10.5px] text-[#8da7bd] pt-0.5">
+                  Browser Gamepad API sees 0 slots. Common fixes: click Connect PS5 (USB / BT) above, disable Brave Shields, close Steam/DS4Windows grabbing the DualSense, or test in Chrome/Edge.
+                </div>
+              )}
+              {diag.webHid.error && (
+                <div className="text-[10.5px] text-[#ff8a80]">
+                  WebHID note: {diag.webHid.error}
+                </div>
+              )}
+            </div>
+          )}
         </div>
+          );
+        })()}
 
         {/* Presets, HUD Icon Mode & Stick Tuning */}
         <div className="px-4 sm:px-5 py-3 border-b border-[#d4a24c]/20 bg-[#0d1d2d]/70 space-y-2.5">

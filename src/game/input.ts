@@ -17,6 +17,38 @@ import {
   loadControlSettings,
   saveControlSettings,
 } from './controlBindings';
+import {
+  DualSenseHidBridge,
+  NormalizedControllerState,
+  normalizeBrowserGamepad,
+} from './dualSenseHid';
+
+export interface GamepadDiagnostics {
+  secureContext: boolean;
+  inIframe: boolean;
+  userAgent: string;
+  hasGamepadApi: boolean;
+  gamepadApiBlocked: boolean;
+  gamepadApiError: string | null;
+  gamepadEventsSeen: number;
+  rawSlots: Array<{
+    index: number;
+    id: string;
+    connected: boolean;
+    mapping: string;
+    buttons: number;
+    axes: number;
+  }>;
+  webHid: {
+    supported: boolean;
+    connected: boolean;
+    deviceName: string | null;
+    packetCount: number;
+    error: string | null;
+  };
+  activeSource: 'gamepad-api' | 'webhid' | 'none';
+  activeControllerId: string | null;
+}
 
 export interface InputSnapshot {
   moveX: number; // -1..1
@@ -99,7 +131,9 @@ export class InputController {
   private connectedGamepadName: string | null = null;
   private gamepadApiBlocked = false;
   private gamepadApiError: string | null = null;
+  private gamepadEventsSeen = 0;
   private rebindCaptureActive = false;
+  private hidBridge = new DualSenseHidBridge();
   private listeners = new Set<InputListener>();
 
   public subscribe(listener: InputListener): () => void {
@@ -137,16 +171,80 @@ export class InputController {
     return { blocked: this.gamepadApiBlocked, error: this.gamepadApiError };
   }
 
+  public async connectDualSenseWebHid(): Promise<{
+    ok: boolean;
+    deviceName?: string;
+    error?: string;
+  }> {
+    const res = await this.hidBridge.requestPair();
+    if (res.ok) {
+      this.setConnectedGamepadName(res.deviceName ?? 'PS5 DualSense (WebHID)');
+      this.setActiveInputDevice('gamepad');
+    }
+    return res;
+  }
+
+  public getGamepadDiagnostics(): GamepadDiagnostics {
+    const secureContext = typeof window !== 'undefined' ? Boolean(window.isSecureContext) : false;
+    let inIframe = false;
+    try {
+      inIframe = typeof window !== 'undefined' && window.self !== window.top;
+    } catch {
+      inIframe = true;
+    }
+    const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : 'node';
+    const hasGamepadApi =
+      typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function';
+
+    const rawSlots: GamepadDiagnostics['rawSlots'] = [];
+    if (hasGamepadApi) {
+      try {
+        const pads = navigator.getGamepads();
+        if (pads) {
+          for (let i = 0; i < pads.length; i++) {
+            const p = pads[i];
+            if (!p) continue;
+            rawSlots.push({
+              index: i,
+              id: p.id || '(unnamed)',
+              connected: Boolean(p.connected),
+              mapping: p.mapping || '(raw/non-standard)',
+              buttons: p.buttons?.length ?? 0,
+              axes: p.axes?.length ?? 0,
+            });
+          }
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.gamepadApiBlocked = true;
+        this.gamepadApiError = msg;
+      }
+    }
+
+    const active = this.readNormalizedController();
+    return {
+      secureContext,
+      inIframe,
+      userAgent,
+      hasGamepadApi,
+      gamepadApiBlocked: this.gamepadApiBlocked,
+      gamepadApiError: this.gamepadApiError,
+      gamepadEventsSeen: this.gamepadEventsSeen,
+      rawSlots,
+      webHid: this.hidBridge.getStatus(),
+      activeSource: active ? active.source : 'none',
+      activeControllerId: active ? active.id : null,
+    };
+  }
+
   public setRebindCaptureActive(active: boolean) {
     this.rebindCaptureActive = active;
     if (active) {
       this.clearHeld();
     } else {
       // Snapshot currently held gamepad buttons so releasing the rebound button never fires in-game
-      const pad = this.readPrimaryGamepad();
-      this.prevGamepadButtons = pad
-        ? Array.from(pad.buttons, (b) => Boolean(b?.pressed || (b?.value ?? 0) > 0.35))
-        : [];
+      const ctrl = this.readNormalizedController();
+      this.prevGamepadButtons = ctrl ? [...ctrl.buttons] : [];
     }
   }
 
@@ -165,12 +263,19 @@ export class InputController {
   }
 
   public readPrimaryGamepad(): Gamepad | null {
-    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
-      return null;
-    }
+    if (typeof navigator === 'undefined') return null;
+    const nav = navigator as Navigator & { webkitGetGamepads?: () => (Gamepad | null)[] };
+    const getter =
+      typeof nav.getGamepads === 'function'
+        ? nav.getGamepads.bind(nav)
+        : typeof nav.webkitGetGamepads === 'function'
+          ? nav.webkitGetGamepads.bind(nav)
+          : null;
+    if (!getter) return null;
+
     let pads: (Gamepad | null)[] | null = null;
     try {
-      pads = navigator.getGamepads();
+      pads = getter();
       if (this.gamepadApiBlocked) {
         this.gamepadApiBlocked = false;
         this.gamepadApiError = null;
@@ -205,6 +310,21 @@ export class InputController {
     return best;
   }
 
+  /**
+   * Unified controller reader:
+   *  1. Checks WebHID Direct DualSense first if explicitly paired & connected (zero OS/browser remap bugs)
+   *  2. Falls back to standard/raw-normalized Browser Gamepad API (`navigator.getGamepads()`)
+   */
+  public readNormalizedController(): NormalizedControllerState | null {
+    const hidState = this.hidBridge.getState();
+    if (hidState && hidState.connected) {
+      return hidState;
+    }
+    const pad = this.readPrimaryGamepad();
+    if (!pad) return null;
+    return normalizeBrowserGamepad(pad);
+  }
+
   public attach() {
     if (this.attached || typeof window === 'undefined') return;
     this.attached = true;
@@ -221,7 +341,18 @@ export class InputController {
     window.addEventListener('gamepadconnected', this.onGamepadConnected);
     window.addEventListener('gamepaddisconnected', this.onGamepadDisconnected);
 
-    const existing = this.readPrimaryGamepad();
+    this.hidBridge.setOnChange(() => {
+      const st = this.hidBridge.getState();
+      if (st?.connected) {
+        this.setConnectedGamepadName(st.id);
+        this.setActiveInputDevice('gamepad');
+      } else {
+        this.emitChange();
+      }
+    });
+    void this.hidBridge.tryAutoReconnect();
+
+    const existing = this.readNormalizedController();
     if (existing) {
       this.setConnectedGamepadName(existing.id);
     }
@@ -241,15 +372,17 @@ export class InputController {
     window.removeEventListener('contextmenu', this.onContextMenu);
     window.removeEventListener('gamepadconnected', this.onGamepadConnected);
     window.removeEventListener('gamepaddisconnected', this.onGamepadDisconnected);
+    this.hidBridge.setOnChange(null);
   }
 
   private onGamepadConnected = (e: GamepadEvent) => {
+    this.gamepadEventsSeen += 1;
     this.setConnectedGamepadName(e.gamepad?.id ?? 'PS5 DualSense Controller');
     this.setActiveInputDevice('gamepad');
   };
 
   private onGamepadDisconnected = () => {
-    const remaining = this.readPrimaryGamepad();
+    const remaining = this.readNormalizedController();
     this.setConnectedGamepadName(remaining?.id ?? null);
     if (!remaining) {
       this.prevGamepadButtons = [];
@@ -287,11 +420,9 @@ export class InputController {
       this.suppressedUntilKeyUp.add(code);
     }
     // Snapshot currently held gamepad buttons so held buttons don't re-trigger after mode transition
-    const pad = this.readPrimaryGamepad();
-    if (pad) {
-      this.prevGamepadButtons = Array.from(pad.buttons, (b) =>
-        Boolean(b?.pressed || (b?.value ?? 0) > 0.35),
-      );
+    const ctrl = this.readNormalizedController();
+    if (ctrl) {
+      this.prevGamepadButtons = [...ctrl.buttons];
     }
     this.clearHeld();
   }
@@ -467,25 +598,39 @@ export class InputController {
    */
   public pollGamepadPauseEdge(): boolean {
     if (this.rebindCaptureActive) return false;
-    const pad = this.readPrimaryGamepad();
-    if (!pad) return false;
-    this.setConnectedGamepadName(pad.id);
-    const pressed = Array.from(pad.buttons, (b) =>
-      Boolean(b?.pressed || (b?.value ?? 0) > 0.35),
-    );
+    const ctrl = this.readNormalizedController();
+    if (!ctrl) return false;
+    this.setConnectedGamepadName(ctrl.id);
+    const pressed = ctrl.buttons;
     const evalRes = evaluateGamepadFrame({
       pressed,
       prevPressed: this.prevGamepadButtons,
       settings: this.controlSettings,
     });
-    this.prevGamepadButtons = pressed;
+    this.prevGamepadButtons = [...pressed];
     if (evalRes.anyActive) {
       this.setActiveInputDevice('gamepad');
     }
     return Boolean(evalRes.justPressed.pause);
   }
 
-  /** Poll combined keyboard + touch + PS5 DualSense / standard Gamepad input and consume one-shot edges */
+  /** Polls Cross (0) or Options (9) on the Title Screen so pressing PS5 buttons starts the voyage */
+  public pollTitleStartEdge(): boolean {
+    if (this.rebindCaptureActive) return false;
+    const ctrl = this.readNormalizedController();
+    if (!ctrl) return false;
+    this.setConnectedGamepadName(ctrl.id);
+    const pressed = ctrl.buttons;
+    const crossEdge = Boolean(pressed[0]) && !Boolean(this.prevGamepadButtons[0]);
+    const optionsEdge = Boolean(pressed[9]) && !Boolean(this.prevGamepadButtons[9]);
+    this.prevGamepadButtons = [...pressed];
+    if (pressed.some(Boolean)) {
+      this.setActiveInputDevice('gamepad');
+    }
+    return crossEdge || optionsEdge;
+  }
+
+  /** Poll combined keyboard + touch + PS5 DualSense (Gamepad API + WebHID) input and consume one-shot edges */
   public sampleAndConsume(dt: number): InputSnapshot {
     let mx = this.virtualMoveX;
     let mz = this.virtualMoveZ;
@@ -505,17 +650,17 @@ export class InputController {
 
     let gpEval: ReturnType<typeof evaluateGamepadFrame> | null = null;
 
-    // PS5 DualSense / Standard Gamepad API polling with true rising-edge & chord resolution
+    // PS5 DualSense / Standard Gamepad API + WebHID polling with true rising-edge & chord resolution
     if (!this.rebindCaptureActive) {
-      const pad = this.readPrimaryGamepad();
-      if (pad) {
-        this.setConnectedGamepadName(pad.id);
+      const ctrl = this.readNormalizedController();
+      if (ctrl) {
+        this.setConnectedGamepadName(ctrl.id);
         const dz = this.controlSettings.stickDeadzone;
         const sens = this.controlSettings.cameraSensitivity;
-        const ax0 = applyStickDeadzone(pad.axes[0] ?? 0, dz);
-        const ax1 = applyStickDeadzone(pad.axes[1] ?? 0, dz);
-        const ax2 = applyStickDeadzone(pad.axes[2] ?? 0, dz);
-        const ax3 = applyStickDeadzone(pad.axes[3] ?? 0, dz);
+        const ax0 = applyStickDeadzone(ctrl.axes[0] ?? 0, dz);
+        const ax1 = applyStickDeadzone(ctrl.axes[1] ?? 0, dz);
+        const ax2 = applyStickDeadzone(ctrl.axes[2] ?? 0, dz);
+        const ax3 = applyStickDeadzone(ctrl.axes[3] ?? 0, dz);
 
         mx += ax0;
         mz += ax1;
@@ -523,15 +668,13 @@ export class InputController {
         const ySign = this.controlSettings.invertLookY ? -1 : 1;
         this.orbitDeltaY += ax3 * 1.35 * sens * ySign * dt;
 
-        const pressed = Array.from(pad.buttons, (b) =>
-          Boolean(b?.pressed || (b?.value ?? 0) > 0.35),
-        );
+        const pressed = ctrl.buttons;
         gpEval = evaluateGamepadFrame({
           pressed,
           prevPressed: this.prevGamepadButtons,
           settings: this.controlSettings,
         });
-        this.prevGamepadButtons = pressed;
+        this.prevGamepadButtons = [...pressed];
 
         this.lastGamepadPower1Held = gpEval.held.power1;
         this.lastGamepadPower2Held = gpEval.held.power2;

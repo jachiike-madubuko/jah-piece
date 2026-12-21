@@ -1,5 +1,8 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { Gamepad2 } from 'lucide-react';
 import { useGameStore } from '../game/store';
+import { inputController } from '../game/input';
+import { ControlsRemapperModal } from './ControlsRemapperModal';
 
 export function TitleOverlay() {
   const phase = useGameStore((s) => s.phase);
@@ -8,9 +11,10 @@ export function TitleOverlay() {
   const startGame = useGameStore((s) => s.startGame);
   const loadGame = useGameStore((s) => s.loadGame);
   const openPvpLobby = useGameStore((s) => s.openPvpLobby);
+  const [controlsOpen, setControlsOpen] = useState(false);
 
   useEffect(() => {
-    if (phase !== 'title' || pvpLobbyOpen) return;
+    if (phase !== 'title' || pvpLobbyOpen || controlsOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Enter' || e.code === 'Space') {
         e.preventDefault();
@@ -18,8 +22,22 @@ export function TitleOverlay() {
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [phase, pvpLobbyOpen, startGame]);
+
+    let rafId = 0;
+    const pollPad = () => {
+      if (inputController.pollTitleStartEdge()) {
+        startGame();
+        return;
+      }
+      rafId = window.requestAnimationFrame(pollPad);
+    };
+    rafId = window.requestAnimationFrame(pollPad);
+
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [phase, pvpLobbyOpen, controlsOpen, startGame]);
 
   if (phase !== 'title') return null;
 
@@ -137,12 +155,26 @@ export function TitleOverlay() {
             </button>
           )}
         </div>
+
+        <div className="mt-3">
+          <button
+            type="button"
+            data-testid="title-controls-btn"
+            onClick={() => setControlsOpen(true)}
+            className="px-3.5 py-2 rounded-md text-xs font-semibold tracking-wider uppercase bg-[#0e2234]/90 hover:bg-[#16344f] text-[#c7e9e6] border border-[#4fd1c5]/45 inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
+          >
+            <Gamepad2 className="w-4 h-4 text-[#4fd1c5]" />
+            <span>Controls &amp; PS5 Controller</span>
+          </button>
+        </div>
       </div>
 
       {/* Single flat borderless control-hint line in bottom safe margin */}
       <div className="text-xs sm:text-sm text-[#e8dcc2]/90 tracking-wide hud-text-shadow font-medium">
-        WASD Move / Turn · Space Jump / Glide · F Interact · E Engage · J/K/L/I Attacks &amp; Combo · U Dodge · 1-4 Swap Crew · Tab Lock-On · Esc Pause
+        PS5 DualSense (✕ Start · □ Attack · ○ Dodge · R1/R2 Powers) · Keyboard (WASD · Space · J/K/L/I · U Dodge · Esc Pause)
       </div>
+
+      <ControlsRemapperModal open={controlsOpen} onClose={() => setControlsOpen(false)} />
     </div>
   );
 }
