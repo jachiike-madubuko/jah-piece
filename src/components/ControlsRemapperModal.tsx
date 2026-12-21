@@ -1,0 +1,891 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  Copy,
+  Gamepad2,
+  Keyboard,
+  RotateCcw,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  CONTROL_ACTION_DEFS,
+  CONTROL_PRESETS,
+  ControlActionId,
+  ControlCategory,
+  ControlPresetId,
+  ControlSettings,
+  DUALSENSE_BUTTON_META,
+  GamepadBinding,
+  GamepadButtonIndex,
+  InputPromptMode,
+  applyControlPreset,
+  captureGamepadRebindInput,
+  exportControlSettingsJson,
+  formatGamepadBinding,
+  formatKeyboardCode,
+  importControlSettingsJson,
+  isDualSenseGamepadId,
+  rebindGamepadAction,
+  rebindKeyboardAction,
+} from '../game/controlBindings';
+import { inputController } from '../game/input';
+
+interface ControlsRemapperModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+type ListeningTarget =
+  | { actionId: ControlActionId; kind: 'gamepad' }
+  | { actionId: ControlActionId; kind: 'keyboard' }
+  | null;
+
+interface LivePadSnapshot {
+  connected: boolean;
+  name: string;
+  isDualSense: boolean;
+  pressedIndices: GamepadButtonIndex[];
+  lsX: number;
+  lsY: number;
+  rsX: number;
+  rsY: number;
+}
+
+const ALL_DUALSENSE_INDICES: GamepadButtonIndex[] = [
+  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17,
+];
+
+const MODIFIER_INDICES: Array<{ value: string; label: string }> = [
+  { value: '', label: 'No Modifier' },
+  { value: '4', label: 'L1 +' },
+  { value: '6', label: 'L2 +' },
+  { value: '5', label: 'R1 +' },
+  { value: '7', label: 'R2 +' },
+];
+
+const PRESET_LIST: Array<Exclude<ControlPresetId, 'custom'>> = [
+  'ps5_action_brawler',
+  'ps5_souls_tactical',
+  'ps5_face_chord',
+];
+
+const CATEGORY_TABS: Array<{ id: ControlCategory; label: string }> = [
+  { id: 'combat', label: 'Combat' },
+  { id: 'movement', label: 'Movement & Crew' },
+  { id: 'naval', label: 'Sailing & Naval' },
+];
+
+function getButtonColorClass(binding: GamepadBinding | null): string {
+  if (!binding) return 'text-[#7c94a8]';
+  return DUALSENSE_BUTTON_META[binding.button]?.colorClass ?? 'text-[#f7eed9]';
+}
+
+export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalProps) {
+  const [settings, setSettings] = useState<ControlSettings>(() =>
+    inputController.getControlSettings(),
+  );
+  const [activeCategory, setActiveCategory] = useState<ControlCategory>('combat');
+  const [listening, setListening] = useState<ListeningTarget>(null);
+  const [manualModifier, setManualModifier] = useState<string>('');
+  const [manualButton, setManualButton] = useState<GamepadButtonIndex>(0);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [copiedJson, setCopiedJson] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importError, setImportError] = useState<string | null>(null);
+  const [livePad, setLivePad] = useState<LivePadSnapshot>({
+    connected: false,
+    name: '',
+    isDualSense: false,
+    pressedIndices: [],
+    lsX: 0,
+    lsY: 0,
+    rsX: 0,
+    rsY: 0,
+  });
+  const [padBlocked, setPadBlocked] = useState(false);
+
+  const prevPadButtonsRef = useRef<boolean[]>([]);
+  const listeningRef = useRef<ListeningTarget>(null);
+  listeningRef.current = listening;
+
+  const settingsRef = useRef<ControlSettings>(settings);
+  settingsRef.current = settings;
+
+  // Keep synced with inputController store
+  useEffect(() => {
+    if (!open) return;
+    setSettings(inputController.getControlSettings());
+    const unsub = inputController.subscribe(() => {
+      setSettings(inputController.getControlSettings());
+    });
+    return unsub;
+  }, [open]);
+
+  // Guard live game input while the Controls & PS5 tester modal is open
+  useEffect(() => {
+    inputController.setRebindCaptureActive(open);
+    return () => {
+      inputController.setRebindCaptureActive(false);
+    };
+  }, [open]);
+
+  // Reset transient modal UI when closed
+  useEffect(() => {
+    if (!open) {
+      setListening(null);
+      setImportOpen(false);
+      setImportError(null);
+      setStatusNotice(null);
+    }
+  }, [open]);
+
+  const showNotice = (message: string) => {
+    setStatusNotice(message);
+  };
+
+  // Keyboard listener: handles Esc close/cancel and keyboard rebinding
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = listeningRef.current;
+      if (target) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.code === 'Escape') {
+          setListening(null);
+          return;
+        }
+        if (target.kind === 'keyboard') {
+          const result = rebindKeyboardAction(settingsRef.current, target.actionId, e.code);
+          inputController.setControlSettings(result.settings);
+          setListening(null);
+          const actionDef = CONTROL_ACTION_DEFS.find((d) => d.id === target.actionId);
+          if (result.clearedConflicts.length > 0) {
+            const conflictNames = result.clearedConflicts
+              .map((id) => CONTROL_ACTION_DEFS.find((d) => d.id === id)?.label ?? id)
+              .join(', ');
+            showNotice(
+              `Bound ${actionDef?.label ?? target.actionId} to ${formatKeyboardCode(e.code)} (shared key note: ${conflictNames}).`,
+            );
+          } else {
+            showNotice(
+              `Bound ${actionDef?.label ?? target.actionId} to ${formatKeyboardCode(e.code)}.`,
+            );
+          }
+        }
+        return;
+      }
+
+      if (e.code === 'Escape') {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT') return;
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [open, onClose]);
+
+  // Live DualSense / Gamepad polling loop for tester + press-to-rebind capture
+  useEffect(() => {
+    if (!open) return;
+    let rafId = 0;
+
+    // Seed previous button snapshot so buttons already held on open do not misfire
+    const initialPad = inputController.readPrimaryGamepad();
+    prevPadButtonsRef.current = initialPad
+      ? Array.from({ length: Math.min(18, initialPad.buttons.length) }, (_, i) =>
+          Boolean(initialPad.buttons[i]?.pressed || (initialPad.buttons[i]?.value ?? 0) > 0.35),
+        )
+      : [];
+
+    const tick = () => {
+      const pad = inputController.readPrimaryGamepad();
+      const access = inputController.getGamepadAccessStatus();
+      setPadBlocked((prev) => (prev === access.blocked ? prev : access.blocked));
+      if (pad) {
+        const pressedArr: boolean[] = [];
+        const pressedIndices: GamepadButtonIndex[] = [];
+        const len = Math.min(18, pad.buttons.length);
+        for (let i = 0; i < len; i++) {
+          const btn = pad.buttons[i];
+          const isDown = Boolean(btn?.pressed || (btn?.value ?? 0) > 0.35);
+          pressedArr[i] = isDown;
+          if (isDown) pressedIndices.push(i as GamepadButtonIndex);
+        }
+
+        // Capture live gamepad rebind if listening
+        const target = listeningRef.current;
+        if (target && target.kind === 'gamepad') {
+          const captured = captureGamepadRebindInput(pressedArr, prevPadButtonsRef.current);
+          if (captured) {
+            const result = rebindGamepadAction(settingsRef.current, target.actionId, captured);
+            inputController.setControlSettings(result.settings);
+            setListening(null);
+            const actionDef = CONTROL_ACTION_DEFS.find((d) => d.id === target.actionId);
+            const bindingLabel = formatGamepadBinding(captured);
+            if (result.clearedConflicts.length > 0) {
+              const clearedNames = result.clearedConflicts
+                .map((id) => CONTROL_ACTION_DEFS.find((d) => d.id === id)?.label ?? id)
+                .join(', ');
+              showNotice(
+                `Bound ${actionDef?.label ?? target.actionId} to ${bindingLabel} (cleared from ${clearedNames}).`,
+              );
+            } else {
+              showNotice(`Bound ${actionDef?.label ?? target.actionId} to ${bindingLabel}.`);
+            }
+          }
+        }
+
+        prevPadButtonsRef.current = pressedArr;
+        setLivePad({
+          connected: true,
+          name: pad.id || 'Standard Gamepad',
+          isDualSense: isDualSenseGamepadId(pad.id || ''),
+          pressedIndices,
+          lsX: Number((pad.axes[0] ?? 0).toFixed(2)),
+          lsY: Number((pad.axes[1] ?? 0).toFixed(2)),
+          rsX: Number((pad.axes[2] ?? 0).toFixed(2)),
+          rsY: Number((pad.axes[3] ?? 0).toFixed(2)),
+        });
+      } else {
+        prevPadButtonsRef.current = [];
+        setLivePad((prev) =>
+          prev.connected
+            ? {
+                connected: false,
+                name: '',
+                isDualSense: false,
+                pressedIndices: [],
+                lsX: 0,
+                lsY: 0,
+                rsX: 0,
+                rsY: 0,
+              }
+            : prev,
+        );
+      }
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [open]);
+
+  if (!open) return null;
+
+  const updateSettings = (next: ControlSettings) => {
+    inputController.setControlSettings(next);
+  };
+
+  const handleSelectPreset = (presetId: Exclude<ControlPresetId, 'custom'>) => {
+    setListening(null);
+    updateSettings(applyControlPreset(settings, presetId));
+    showNotice(`Switched layout to ${CONTROL_PRESETS[presetId].name}.`);
+  };
+
+  const handleResetPreset = () => {
+    const basePreset: Exclude<ControlPresetId, 'custom'> =
+      settings.presetId === 'custom' ? 'ps5_action_brawler' : settings.presetId;
+    setListening(null);
+    updateSettings(applyControlPreset(settings, basePreset));
+    showNotice(`Reset bindings to ${CONTROL_PRESETS[basePreset].name} defaults.`);
+  };
+
+  const handleStartGamepadListen = (actionId: ControlActionId) => {
+    const existing = settings.bindings[actionId]?.gamepad;
+    setManualModifier(
+      existing && existing.modifier !== null && existing.modifier !== undefined
+        ? String(existing.modifier)
+        : '',
+    );
+    setManualButton(existing ? existing.button : 0);
+    setListening({ actionId, kind: 'gamepad' });
+  };
+
+  const handleApplyManualGamepad = (actionId: ControlActionId) => {
+    const modVal = manualModifier === '' ? null : (Number(manualModifier) as GamepadButtonIndex);
+    if (modVal !== null && modVal === manualButton) {
+      showNotice('Modifier and primary button must be different buttons.');
+      return;
+    }
+    const nextBinding: GamepadBinding = { button: manualButton, modifier: modVal };
+    const result = rebindGamepadAction(settings, actionId, nextBinding);
+    updateSettings(result.settings);
+    setListening(null);
+    const actionDef = CONTROL_ACTION_DEFS.find((d) => d.id === actionId);
+    const bindingLabel = formatGamepadBinding(nextBinding);
+    if (result.clearedConflicts.length > 0) {
+      const clearedNames = result.clearedConflicts
+        .map((id) => CONTROL_ACTION_DEFS.find((d) => d.id === id)?.label ?? id)
+        .join(', ');
+      showNotice(
+        `Bound ${actionDef?.label ?? actionId} to ${bindingLabel} (cleared from ${clearedNames}).`,
+      );
+    } else {
+      showNotice(`Bound ${actionDef?.label ?? actionId} to ${bindingLabel}.`);
+    }
+  };
+
+  const handleUnbindGamepad = (actionId: ControlActionId) => {
+    const result = rebindGamepadAction(settings, actionId, null);
+    updateSettings(result.settings);
+    setListening(null);
+    const actionDef = CONTROL_ACTION_DEFS.find((d) => d.id === actionId);
+    showNotice(`Unbound PS5 button for ${actionDef?.label ?? actionId}.`);
+  };
+
+  const handleCopyJson = async () => {
+    const json = exportControlSettingsJson(settings);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(json);
+      }
+      setCopiedJson(true);
+      showNotice('Copied controller layout JSON to clipboard.');
+      window.setTimeout(() => setCopiedJson(false), 1800);
+    } catch {
+      setImportOpen(true);
+      setImportText(json);
+      showNotice('Clipboard unavailable — layout JSON placed in the box below.');
+    }
+  };
+
+  const handleImportJson = () => {
+    const res = importControlSettingsJson(importText);
+    if (!res.ok) {
+      setImportError(res.error);
+      return;
+    }
+    setImportError(null);
+    setImportOpen(false);
+    setImportText('');
+    updateSettings(res.settings);
+    showNotice('Imported controller layout JSON and saved.');
+  };
+
+  const visibleActions = CONTROL_ACTION_DEFS.filter((d) => d.category === activeCategory);
+  const activePresetMeta =
+    settings.presetId === 'custom' ? null : CONTROL_PRESETS[settings.presetId];
+
+  return (
+    <div
+      data-testid="controls-remapper-modal"
+      className="fixed inset-0 z-50 bg-[#050d17]/86 flex items-center justify-center p-3 sm:p-4 pointer-events-auto"
+    >
+      <div className="nautical-panel rounded-xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden border border-[#d4a24c]/60 shadow-2xl">
+        {/* Header */}
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-[#d4a24c]/25 bg-[#0c1a29]/90">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Gamepad2 className="w-5 h-5 text-[#4fd1c5] shrink-0" />
+            <div className="min-w-0">
+              <h2 className="font-display font-extrabold text-base sm:text-lg text-[#f7eed9] tracking-wide truncate">
+                Controls &amp; PS5 Controller
+              </h2>
+              <p className="text-[11px] text-[#9eb4c7] truncate">
+                {activePresetMeta
+                  ? `${activePresetMeta.name} — ${activePresetMeta.summary}`
+                  : 'Custom Layout — changes save automatically and apply immediately'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="controls-close-top-btn"
+            aria-label="Close Controls"
+            onClick={onClose}
+            className="w-8 h-8 rounded-md bg-[#122538] hover:bg-[#1c3752] border border-[#d4a24c]/30 text-[#d8cbb0] flex items-center justify-center cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Live DualSense Telemetry Strip */}
+        <div
+          data-testid="controls-live-tester"
+          className="px-4 sm:px-5 py-2.5 bg-[#08131f] border-b border-[#d4a24c]/20 flex flex-wrap items-center justify-between gap-2 text-xs"
+        >
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <span
+              className={`font-semibold whitespace-nowrap shrink-0 ${
+                livePad.connected
+                  ? 'text-[#4fd1c5]'
+                  : padBlocked
+                    ? 'text-[#f4c96b]'
+                    : 'text-[#9eb4c7]'
+              }`}
+            >
+              {livePad.connected
+                ? livePad.isDualSense
+                  ? 'PS5 DualSense Connected:'
+                  : 'Controller Connected:'
+                : padBlocked
+                  ? 'Preview iframe blocked controller:'
+                  : 'Waiting for controller:'}
+            </span>
+            <span className="text-[#c7d8e6] truncate">
+              {livePad.connected
+                ? livePad.name
+                : padBlocked
+                  ? 'Open this app in its own browser tab to enable the PS5 DualSense.'
+                  : 'Click inside the game and press any button on your PS5 DualSense to wake it up.'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3 font-mono-num text-[11px] shrink-0">
+            {livePad.connected ? (
+              <>
+                <span className="text-[#9ec7d8]">
+                  LS {livePad.lsX.toFixed(1)},{livePad.lsY.toFixed(1)}
+                </span>
+                <span className="text-[#9ec7d8]">
+                  RS {livePad.rsX.toFixed(1)},{livePad.rsY.toFixed(1)}
+                </span>
+                <span className="text-[#f4c96b] font-bold">
+                  {livePad.pressedIndices.length > 0
+                    ? livePad.pressedIndices
+                        .map((idx) => DUALSENSE_BUTTON_META[idx]?.glyph ?? `B${idx}`)
+                        .join(' + ')
+                    : 'Press buttons to test'}
+                </span>
+              </>
+            ) : padBlocked && typeof window !== 'undefined' ? (
+              <a
+                href={window.location.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2.5 py-1 rounded bg-[#1f6a64] hover:bg-[#27827b] text-[#e6fffb] border border-[#4fd1c5] font-sans font-semibold whitespace-nowrap"
+              >
+                Open in Full Tab
+              </a>
+            ) : (
+              <span className="text-[#7f9bb3]">Live tester ready</span>
+            )}
+          </div>
+        </div>
+
+        {/* Presets, HUD Icon Mode & Stick Tuning */}
+        <div className="px-4 sm:px-5 py-3 border-b border-[#d4a24c]/20 bg-[#0d1d2d]/70 space-y-2.5">
+          {/* Row 1: PS5 Layout Presets */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] uppercase tracking-wider font-semibold text-[#d4a24c] mr-1">
+                PS5 Preset
+              </span>
+              {PRESET_LIST.map((pid) => {
+                const isSelected = settings.presetId === pid;
+                return (
+                  <button
+                    key={pid}
+                    type="button"
+                    data-testid={`preset-btn-${pid}`}
+                    onClick={() => handleSelectPreset(pid)}
+                    className={`px-2.5 py-1 rounded text-xs font-semibold cursor-pointer border transition-colors whitespace-nowrap shrink-0 ${
+                      isSelected
+                        ? 'bg-[#c84236] text-[#fff6e5] border-[#f4c96b]'
+                        : 'bg-[#112437] text-[#d8cbb0] border-[#2e4861] hover:border-[#d4a24c]/70'
+                    }`}
+                  >
+                    {CONTROL_PRESETS[pid].name}
+                  </button>
+                );
+              })}
+              {settings.presetId === 'custom' && (
+                <span
+                  data-testid="preset-custom-label"
+                  className="px-2 py-1 rounded text-[11px] font-semibold bg-[#243952] text-[#f4c96b] border border-[#f4c96b]/50 whitespace-nowrap shrink-0"
+                >
+                  Custom
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              data-testid="controls-reset-btn"
+              onClick={handleResetPreset}
+              className="px-2.5 py-1 rounded text-xs font-semibold bg-[#13283d] hover:bg-[#1c3854] text-[#e5d8bc] border border-[#d4a24c]/35 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-[#f4c96b]" />
+              <span>Reset Preset</span>
+            </button>
+          </div>
+
+          {/* Row 2: HUD Prompt Mode + Stick/Camera Tuning */}
+          <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 pt-2 border-t border-[#d4a24c]/15 text-xs">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] uppercase tracking-wider font-semibold text-[#9eb4c7] mr-1">
+                HUD Prompts
+              </span>
+              {(
+                [
+                  ['auto', 'Auto'],
+                  ['ps5', 'PS5 Icons'],
+                  ['keyboard', 'Keyboard'],
+                ] as ReadonlyArray<[InputPromptMode, string]>
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  data-testid={`prompt-mode-${mode}`}
+                  onClick={() => updateSettings({ ...settings, promptMode: mode })}
+                  className={`px-2 py-1 rounded text-[11px] font-semibold cursor-pointer border transition-colors whitespace-nowrap shrink-0 ${
+                    settings.promptMode === mode
+                      ? 'bg-[#1f6a64] text-[#e6fffb] border-[#4fd1c5]'
+                      : 'bg-[#102234] text-[#9eb4c7] border-[#284059] hover:text-[#f7eed9]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="flex items-center gap-2 text-[11px] text-[#c7d8e6] whitespace-nowrap">
+                <span>Deadzone</span>
+                <input
+                  type="range"
+                  data-testid="controls-deadzone-slider"
+                  min={0.08}
+                  max={0.35}
+                  step={0.01}
+                  value={settings.stickDeadzone}
+                  onChange={(e) =>
+                    updateSettings({
+                      ...settings,
+                      stickDeadzone: Number(e.target.value),
+                    })
+                  }
+                  className="w-20 accent-[#4fd1c5] cursor-pointer"
+                />
+                <span className="font-mono-num text-[#f4c96b] w-8">
+                  {Math.round(settings.stickDeadzone * 100)}%
+                </span>
+              </label>
+
+              <label className="flex items-center gap-2 text-[11px] text-[#c7d8e6] whitespace-nowrap">
+                <span>Camera</span>
+                <input
+                  type="range"
+                  data-testid="controls-sensitivity-slider"
+                  min={0.5}
+                  max={2.5}
+                  step={0.1}
+                  value={settings.cameraSensitivity}
+                  onChange={(e) =>
+                    updateSettings({
+                      ...settings,
+                      cameraSensitivity: Number(e.target.value),
+                    })
+                  }
+                  className="w-20 accent-[#4fd1c5] cursor-pointer"
+                />
+                <span className="font-mono-num text-[#f4c96b] w-8">
+                  {settings.cameraSensitivity.toFixed(1)}×
+                </span>
+              </label>
+
+              <button
+                type="button"
+                data-testid="controls-invert-y-btn"
+                onClick={() =>
+                  updateSettings({ ...settings, invertLookY: !settings.invertLookY })
+                }
+                className={`px-2 py-1 rounded text-[11px] font-semibold cursor-pointer border whitespace-nowrap shrink-0 ${
+                  settings.invertLookY
+                    ? 'bg-[#6b4616] text-[#fff4d4] border-[#f4c96b]'
+                    : 'bg-[#102234] text-[#9eb4c7] border-[#284059] hover:text-[#f7eed9]'
+                }`}
+              >
+                Invert Y: {settings.invertLookY ? 'ON' : 'OFF'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Category Tabs + Optional Status Feedback */}
+        <div className="px-4 sm:px-5 pt-2.5 pb-2 border-b border-[#d4a24c]/20 flex flex-wrap items-center justify-between gap-2 bg-[#0a1724]">
+          <div className="flex items-center gap-1.5">
+            {CATEGORY_TABS.map((tab) => {
+              const active = activeCategory === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  data-testid={`controls-tab-${tab.id}`}
+                  onClick={() => {
+                    setActiveCategory(tab.id);
+                    setListening(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-md text-xs font-bold uppercase tracking-wider cursor-pointer border transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-[#1a3752] text-[#f4c96b] border-[#d4a24c]'
+                      : 'bg-transparent text-[#9eb4c7] border-transparent hover:text-[#f7eed9] hover:bg-[#12263a]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {statusNotice && (
+            <div
+              data-testid="controls-status-notice"
+              className="text-[11px] text-[#4fd1c5] font-medium truncate max-w-[360px]"
+            >
+              {statusNotice}
+            </div>
+          )}
+        </div>
+
+        {/* Action Binding List */}
+        <div className="flex-1 overflow-y-auto nautical-scroll px-4 sm:px-5 py-2.5 bg-[#091420]/95">
+          {/* Column Header */}
+          <div className="grid grid-cols-[1fr_132px_116px] sm:grid-cols-[1fr_160px_132px] gap-2 pb-1.5 mb-1.5 border-b border-[#d4a24c]/20 text-[10px] uppercase tracking-wider text-[#9eb4c7] font-semibold">
+            <div>Action</div>
+            <div className="flex items-center gap-1 justify-center">
+              <Gamepad2 className="w-3.5 h-3.5 text-[#4fd1c5]" />
+              <span>PS5 DualSense</span>
+            </div>
+            <div className="flex items-center gap-1 justify-center">
+              <Keyboard className="w-3.5 h-3.5 text-[#f4c96b]" />
+              <span>Keyboard</span>
+            </div>
+          </div>
+
+          <div className="divide-y divide-[#d4a24c]/12">
+            {visibleActions.map((def) => {
+              const entry = settings.bindings[def.id];
+              const isGpListening =
+                listening?.actionId === def.id && listening.kind === 'gamepad';
+              const isKbListening =
+                listening?.actionId === def.id && listening.kind === 'keyboard';
+
+              return (
+                <div key={def.id} className="py-2">
+                  <div className="grid grid-cols-[1fr_132px_116px] sm:grid-cols-[1fr_160px_132px] gap-2 items-center">
+                    <div className="min-w-0 pr-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs sm:text-[13px] font-bold text-[#f7eed9] truncate">
+                          {def.label}
+                        </span>
+                        {def.supportsHold && (
+                          <span className="text-[9.5px] font-mono-num uppercase text-[#9ec7d8]">
+                            Hold
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-[#8da7bd] truncate">
+                        {def.description}
+                      </div>
+                    </div>
+
+                    {/* PS5 DualSense Rebind Button */}
+                    <button
+                      type="button"
+                      data-testid={`rebind-gp-${def.id}`}
+                      onClick={() =>
+                        isGpListening ? setListening(null) : handleStartGamepadListen(def.id)
+                      }
+                      className={`h-8 px-2.5 rounded-md font-mono-num text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap truncate ${
+                        isGpListening
+                          ? 'bg-[#174845] text-[#e6fffb] border-[#4fd1c5]'
+                          : 'bg-[#102235] hover:bg-[#19334d] border-[#2e4963] hover:border-[#4fd1c5]/70'
+                      }`}
+                    >
+                      {isGpListening ? (
+                        'Press PS5 button…'
+                      ) : (
+                        <span className={getButtonColorClass(entry?.gamepad ?? null)}>
+                          {formatGamepadBinding(entry?.gamepad ?? null)}
+                        </span>
+                      )}
+                    </button>
+
+                    {/* Keyboard Rebind Button */}
+                    <button
+                      type="button"
+                      data-testid={`rebind-kb-${def.id}`}
+                      onClick={() =>
+                        isKbListening
+                          ? setListening(null)
+                          : setListening({ actionId: def.id, kind: 'keyboard' })
+                      }
+                      className={`h-8 px-2.5 rounded-md font-mono-num text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap truncate ${
+                        isKbListening
+                          ? 'bg-[#6b4616] text-[#fff6e5] border-[#f4c96b]'
+                          : 'bg-[#102235] hover:bg-[#19334d] text-[#f5ebd6] border-[#2e4963] hover:border-[#f4c96b]/70'
+                      }`}
+                    >
+                      {isKbListening
+                        ? 'Press key…'
+                        : formatKeyboardCode(entry?.keyboard ?? '')}
+                    </button>
+                  </div>
+
+                  {/* Inline Live Capture & Manual PS5 Picker when listening for PS5 button */}
+                  {isGpListening && (
+                    <div
+                      data-testid="controls-manual-ps5-picker"
+                      className="mt-2 px-3 py-2 rounded-md bg-[#0e2234] border border-[#4fd1c5]/45 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                    >
+                      <span className="text-[#c9f5ef]">
+                        Press any DualSense button (or hold L1/R1/L2/R2 + button for a chord), or pick manually:
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <select
+                          aria-label="Chord Modifier"
+                          data-testid="manual-ps5-modifier-select"
+                          value={manualModifier}
+                          onChange={(e) => setManualModifier(e.target.value)}
+                          className="h-7 px-2 rounded bg-[#091522] text-[#f7eed9] border border-[#2e4963] text-xs"
+                        >
+                          {MODIFIER_INDICES.map((m) => (
+                            <option key={m.value} value={m.value}>
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          aria-label="PS5 Button"
+                          data-testid="manual-ps5-button-select"
+                          value={manualButton}
+                          onChange={(e) =>
+                            setManualButton(Number(e.target.value) as GamepadButtonIndex)
+                          }
+                          className="h-7 px-2 rounded bg-[#091522] text-[#f7eed9] border border-[#2e4963] text-xs"
+                        >
+                          {ALL_DUALSENSE_INDICES.map((idx) => {
+                            const meta = DUALSENSE_BUTTON_META[idx];
+                            return (
+                              <option key={idx} value={idx}>
+                                {meta.glyph} ({meta.name})
+                              </option>
+                            );
+                          })}
+                        </select>
+                        <button
+                          type="button"
+                          data-testid="manual-ps5-apply-btn"
+                          onClick={() => handleApplyManualGamepad(def.id)}
+                          className="h-7 px-2.5 rounded bg-[#1f6a64] hover:bg-[#27827b] text-[#e6fffb] font-semibold border border-[#4fd1c5] cursor-pointer whitespace-nowrap"
+                        >
+                          Apply
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="manual-ps5-unbind-btn"
+                          onClick={() => handleUnbindGamepad(def.id)}
+                          className="h-7 px-2 rounded bg-[#331a20] hover:bg-[#4a252e] text-[#ffb8b0] font-semibold border border-[#c84236]/60 cursor-pointer whitespace-nowrap"
+                        >
+                          Unbind
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setListening(null)}
+                          className="h-7 px-2 rounded bg-[#122436] hover:bg-[#1c354f] text-[#9eb4c7] font-semibold border border-[#2e4963] cursor-pointer whitespace-nowrap"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Optional Import JSON Drawer */}
+        {importOpen && (
+          <div
+            data-testid="controls-import-drawer"
+            className="px-4 sm:px-5 py-3 bg-[#0a1826] border-t border-[#d4a24c]/25 space-y-2"
+          >
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-[#f4c96b]">
+                Paste Control Layout JSON
+              </span>
+              {importError && <span className="text-[#ff8a80]">{importError}</span>}
+            </div>
+            <textarea
+              data-testid="controls-import-textarea"
+              value={importText}
+              onChange={(e) => {
+                setImportText(e.target.value);
+                setImportError(null);
+              }}
+              rows={3}
+              placeholder='{"presetId":"custom","bindings":{...}}'
+              className="w-full rounded-md bg-[#060f19] border border-[#2e4963] p-2 font-mono-num text-[11px] text-[#e5edf5] focus:outline-none focus:border-[#4fd1c5]"
+            />
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setImportOpen(false);
+                  setImportError(null);
+                }}
+                className="px-3 py-1 rounded text-xs font-semibold bg-[#122436] text-[#9eb4c7] border border-[#2e4963] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="controls-import-apply-btn"
+                onClick={handleImportJson}
+                className="px-3 py-1 rounded text-xs font-bold bg-[#1f6a64] hover:bg-[#27827b] text-[#e6fffb] border border-[#4fd1c5] cursor-pointer"
+              >
+                Apply JSON
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Footer */}
+        <div className="px-4 sm:px-5 py-3 border-t border-[#d4a24c]/25 bg-[#0c1a29]/95 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="controls-copy-json-btn"
+              onClick={handleCopyJson}
+              className="px-3 py-1.5 rounded-md text-xs font-semibold bg-[#13283d] hover:bg-[#1c3854] text-[#e5d8bc] border border-[#d4a24c]/35 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              {copiedJson ? (
+                <Check className="w-3.5 h-3.5 text-[#4fd1c5]" />
+              ) : (
+                <Copy className="w-3.5 h-3.5 text-[#9ec7d8]" />
+              )}
+              <span>{copiedJson ? 'Copied' : 'Copy JSON'}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="controls-import-toggle-btn"
+              onClick={() => setImportOpen((v) => !v)}
+              className="px-3 py-1.5 rounded-md text-xs font-semibold bg-[#13283d] hover:bg-[#1c3854] text-[#e5d8bc] border border-[#d4a24c]/35 flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5 text-[#f4c96b]" />
+              <span>Import JSON</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            data-testid="controls-close-btn"
+            onClick={onClose}
+            className="px-5 py-1.5 rounded-md font-display font-bold text-xs uppercase tracking-wider bg-[#c84236] hover:bg-[#dc4e41] text-[#fff6e5] border border-[#f2cf72] cursor-pointer whitespace-nowrap"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

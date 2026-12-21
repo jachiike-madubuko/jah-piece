@@ -83,7 +83,7 @@ export default function App() {
         e.preventDefault();
         st.toggleTargetLock();
       } else if (
-        e.code === 'KeyR' &&
+        e.code === inputController.getControlSettings().bindings.aimToggle.keyboard &&
         !e.repeat &&
         st.phase === 'playing' &&
         !st.isSailing &&
@@ -95,8 +95,31 @@ export default function App() {
       }
     };
 
+    // Lightweight Gamepad Options poller when OceanWorld playing loop is not active (paused/combat/naval/escape)
+    let rafId = 0;
+    const pollGamepadMenu = () => {
+      const st = useGameStore.getState();
+      if (
+        st.phase === 'paused' ||
+        st.phase === 'combat' ||
+        st.phase === 'naval' ||
+        st.phase === 'escape'
+      ) {
+        if (inputController.pollGamepadPauseEdge()) {
+          if (st.phase === 'paused') {
+            st.resumeGame();
+          } else {
+            st.pauseGame();
+          }
+        }
+      }
+      rafId = window.requestAnimationFrame(pollGamepadMenu);
+    };
+    rafId = window.requestAnimationFrame(pollGamepadMenu);
+
     window.addEventListener('keydown', onKeyDown);
     return () => {
+      window.cancelAnimationFrame(rafId);
       window.removeEventListener('keydown', onKeyDown);
       inputController.detach();
     };

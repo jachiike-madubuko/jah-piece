@@ -9,6 +9,7 @@ import {
   Database,
   Dices,
   FlaskConical,
+  Gamepad2,
   Hammer,
   Map as MapIcon,
   MoreHorizontal,
@@ -27,6 +28,8 @@ import {
 import { ActivePanel, getActiveCrewMember, getCurrentBountyTier, useGameStore } from '../game/store';
 import { simWorld } from '../game/simState';
 import { inputController } from '../game/input';
+import { ControlActionId, getActionPromptBadge } from '../game/controlBindings';
+import { ControlsRemapperModal } from './ControlsRemapperModal';
 import { resolveFightingStyle } from '../data/schema';
 import {
   BOSS_ENCOUNTER_SPECS,
@@ -333,6 +336,19 @@ export function GameHud() {
   const exitPvpArena = useGameStore((s) => s.exitPvpArena);
 
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(false);
+  const [controlSettings, setControlSettings] = useState(() => inputController.getControlSettings());
+  const [activeInputDevice, setActiveInputDevice] = useState<'keyboard' | 'gamepad'>(() =>
+    inputController.getActiveInputDevice(),
+  );
+  useEffect(() => {
+    return inputController.subscribe(() => {
+      setControlSettings(inputController.getControlSettings());
+      setActiveInputDevice(inputController.getActiveInputDevice());
+    });
+  }, []);
+  const promptBadge = (actionId: ControlActionId) =>
+    getActionPromptBadge(controlSettings, actionId, activeInputDevice);
   const [waypointTick, setWaypointTick] = useState(0);
   useEffect(() => {
     const id = window.setInterval(() => setWaypointTick((t) => (t + 1) % 1000), 250);
@@ -583,7 +599,9 @@ export function GameHud() {
                   >
                     <div className="flex items-center justify-between gap-1 text-[10px]">
                       <span className="font-semibold text-[#f7eed9] truncate">
-                        <span className="font-mono-num text-[#d4a24c] mr-1">[{idx + 1}]</span>
+                        <span className="font-mono-num text-[#d4a24c] mr-1">
+                          [{promptBadge((`crewSlot${idx + 1}`) as ControlActionId)}]
+                        </span>
                         {member.name.split(' ')[0]}
                       </span>
                       <span className={`font-mono-num text-[9px] font-bold ${statusTone}`}>
@@ -715,6 +733,20 @@ export function GameHud() {
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Rematch</span>
+              </button>
+
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="pvp-hud-controls-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setControlsOpen(true);
+                }}
+                className="h-8 px-2.5 rounded-md nautical-panel flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[#4fd1c5] hover:border-[#4fd1c5] cursor-pointer whitespace-nowrap"
+              >
+                <Gamepad2 className="w-3.5 h-3.5" />
+                <span>PS5 / Keys</span>
               </button>
 
               <button
@@ -1037,7 +1069,7 @@ export function GameHud() {
                       <span className="leading-snug">
                         {activeTel.segment === 'recovery'
                           ? `PUNISH WINDOW! (${activeTel.name})`
-                          : `${activeTel.name.toUpperCase()} — ${activeTel.counterplayHint}`}
+                          : `${activeTel.name.toUpperCase()} — ${activeTel.counterplayHint.replace('[U/Ctrl]', `[${promptBadge('dodge')}]`)}`}
                       </span>
                       <span className="shrink-0">{activeTelRemaining.toFixed(1)}s</span>
                     </div>
@@ -1254,8 +1286,8 @@ export function GameHud() {
                 }`}
               >
                 {lockOnEnabled
-                  ? `TARGET LOCK [R]${lockedTargetLabel ? ` · ${lockedTargetLabel.split(' ')[0]}` : ''} · Q/E`
-                  : 'FREE AIM [R]'}
+                  ? `TARGET LOCK [${promptBadge('aimToggle')}]${lockedTargetLabel ? ` · ${lockedTargetLabel.split(' ')[0]}` : ''} · ${promptBadge('targetPrev')}/${promptBadge('targetNext')}`
+                  : `FREE AIM [${promptBadge('aimToggle')}]`}
               </button>
 
               {openWorldFight.riposteArmed[activeFighter.id] && (
@@ -1374,7 +1406,7 @@ export function GameHud() {
                     <span className="hidden sm:inline">{basicLabel}</span>
                     <span className="sm:hidden">Strike</span>
                     <span className="font-mono-num text-[10px] opacity-90">
-                      {onCd ? `${cd.toFixed(1)}s` : '[J]'}
+                      {onCd ? `${cd.toFixed(1)}s` : `[${promptBadge('attack')}]`}
                     </span>
                   </button>
                 );
@@ -1383,10 +1415,10 @@ export function GameHud() {
               {/* [K] Signature 1 & [L] Signature 2 */}
               {(
                 [
-                  { keyLabel: 'K' as const, testId: 'ow-power-k-btn', power: attackSlots.kPower },
-                  { keyLabel: 'L' as const, testId: 'ow-power-l-btn', power: attackSlots.lPower },
+                  { keyLabel: 'K' as const, actionId: 'power1' as const, testId: 'ow-power-k-btn', power: attackSlots.kPower },
+                  { keyLabel: 'L' as const, actionId: 'power2' as const, testId: 'ow-power-l-btn', power: attackSlots.lPower },
                 ] as const
-              ).map(({ keyLabel, testId, power }) => {
+              ).map(({ keyLabel, actionId, testId, power }) => {
                 if (!power) return null;
                 const cd = openWorldFight.cooldowns[power.id] ?? 0;
                 const onCd = cd > 0.05;
@@ -1429,7 +1461,7 @@ export function GameHud() {
                       </span>
                     )}
                     <span className="font-mono-num text-[10px] text-[#4fd1c5]">
-                      {onCd ? `${cd.toFixed(1)}s` : `[${keyLabel}]`}
+                      {onCd ? `${cd.toFixed(1)}s` : `[${promptBadge(actionId)}]`}
                     </span>
                   </button>
                 );
@@ -1485,7 +1517,7 @@ export function GameHud() {
                       </span>
                     )}
                     <span className="font-mono-num text-[10px] text-[#ffd97d]">
-                      {isChargingThis ? 'CHG' : onCd ? `${cd.toFixed(1)}s` : '[I]'}
+                      {isChargingThis ? 'CHG' : onCd ? `${cd.toFixed(1)}s` : `[${promptBadge('teamCombo')}]`}
                     </span>
                   </button>
                 );
@@ -1513,7 +1545,7 @@ export function GameHud() {
                 <Wind className="w-4 h-4 text-[#3be3cf]" />
                 <div className="text-left leading-tight">
                   <div className="flex items-center gap-1.5">
-                    <span>DODGE [U]</span>
+                    <span>DODGE [{promptBadge('dodge')}]</span>
                     <span className="font-mono-num text-[10px] text-[#f4c96b]">
                       {openWorldFight.dodgeCharges}/{openWorldFight.maxDodgeCharges}
                     </span>
@@ -1562,7 +1594,9 @@ export function GameHud() {
                   <div className="text-left leading-tight min-w-[96px]">
                     <div className="flex items-center justify-between gap-1.5">
                       <span className="font-display uppercase tracking-wider text-[10.5px]">
-                        {activeBossRuntime.ultimateReady ? '[F] ULTIMATE' : 'ULTIMATE'}
+                        {activeBossRuntime.ultimateReady
+                          ? `[${promptBadge('ultimateInteract')}] ULTIMATE`
+                          : 'ULTIMATE'}
                       </span>
                       <span className="font-mono-num text-[10px] text-[#f4c96b]">
                         {Math.round(activeBossRuntime.ultimateMeter)}%
@@ -1632,8 +1666,11 @@ export function GameHud() {
             }}
             className="pointer-events-auto nautical-panel rounded-lg px-4 py-2 flex items-center gap-3 hover:border-[#f4c96b] cursor-pointer transition-colors"
           >
-            <span className="px-2 py-0.5 rounded bg-[#d4a24c] text-[#0c1a27] font-mono-num font-bold text-xs">
-              F
+            <span
+              data-testid="hud-interact-badge"
+              className="px-2 py-0.5 rounded bg-[#d4a24c] text-[#0c1a27] font-mono-num font-bold text-xs"
+            >
+              {promptBadge('ultimateInteract')}
             </span>
             <div className="text-left">
               <div className="text-xs sm:text-sm font-bold text-[#f7eed9]">{nearbyPrompt.label}</div>
@@ -1911,6 +1948,21 @@ export function GameHud() {
             <button
               type="button"
               tabIndex={-1}
+              data-testid="hud-controls-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setMoreToolsOpen(false);
+                setControlsOpen(true);
+              }}
+              className="px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer bg-[#15344b] hover:bg-[#1e4969] text-[#e6fffb] border border-[#4fd1c5]/55 whitespace-nowrap"
+            >
+              <Gamepad2 className="w-3.5 h-3.5 text-[#4fd1c5]" />
+              <span>Controls / PS5</span>
+            </button>
+
+            <button
+              type="button"
+              tabIndex={-1}
               data-testid="lab-toggle-btn"
               onClick={(e) => {
                 e.currentTarget.blur();
@@ -2144,6 +2196,7 @@ export function GameHud() {
           </div>
         </div>
       )}
+      <ControlsRemapperModal open={controlsOpen} onClose={() => setControlsOpen(false)} />
     </div>
   );
 }

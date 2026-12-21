@@ -1,7 +1,8 @@
-import React from 'react';
-import { Play, RotateCcw, Save, Home, Swords, SlidersHorizontal } from 'lucide-react';
+import React, { useState } from 'react';
+import { Play, RotateCcw, Save, Home, Swords, SlidersHorizontal, Gamepad2 } from 'lucide-react';
 import { useGameStore } from '../game/store';
 import { COMBAT_FEEL_PRESETS } from '../game/variations';
+import { ControlsRemapperModal } from './ControlsRemapperModal';
 
 export function PauseModal() {
   const phase = useGameStore((s) => s.phase);
@@ -21,6 +22,7 @@ export function PauseModal() {
   const openPvpLobby = useGameStore((s) => s.openPvpLobby);
   const rematchPvp = useGameStore((s) => s.rematchPvp);
   const exitPvpArena = useGameStore((s) => s.exitPvpArena);
+  const [controlsOpen, setControlsOpen] = useState(false);
 
   if (phase !== 'paused') return null;
 
@@ -100,6 +102,14 @@ export function PauseModal() {
             </button>
             <button
               type="button"
+              data-testid="pause-controls-btn"
+              onClick={() => setControlsOpen(true)}
+              className="w-full py-2.5 rounded-md font-semibold text-xs uppercase tracking-wider bg-[#15344b] hover:bg-[#1e4969] text-[#f5ebd6] border border-[#4fd1c5]/55 flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Gamepad2 className="w-4 h-4 text-[#4fd1c5]" /> Controls &amp; PS5 Controller
+            </button>
+            <button
+              type="button"
               onClick={() => exitPvpArena(false)}
               className="w-full py-2 rounded-md font-semibold text-xs uppercase tracking-wider bg-[#0f1f30] hover:bg-[#182d42] text-[#9eb4c7] border border-[#d4a24c]/20 flex items-center justify-center gap-2 cursor-pointer"
             >
@@ -107,6 +117,7 @@ export function PauseModal() {
             </button>
           </div>
         </div>
+        <ControlsRemapperModal open={controlsOpen} onClose={() => setControlsOpen(false)} />
       </div>
     );
   }
@@ -181,6 +192,14 @@ export function PauseModal() {
           </button>
           <button
             type="button"
+            data-testid="pause-controls-btn"
+            onClick={() => setControlsOpen(true)}
+            className="w-full py-2.5 rounded-md font-semibold text-xs uppercase tracking-wider bg-[#15344b] hover:bg-[#1e4969] text-[#f5ebd6] border border-[#4fd1c5]/60 flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Gamepad2 className="w-4 h-4 text-[#4fd1c5]" /> Controls &amp; PS5 Controller
+          </button>
+          <button
+            type="button"
             data-testid="pause-pvp-arena-btn"
             onClick={() => openPvpLobby()}
             className="w-full py-2.5 rounded-md font-semibold text-xs uppercase tracking-wider bg-[#15344b] hover:bg-[#1e4969] text-[#f5ebd6] border border-[#4fd1c5]/60 flex items-center justify-center gap-2 cursor-pointer"
@@ -213,6 +232,7 @@ export function PauseModal() {
           </button>
         </div>
       </div>
+      <ControlsRemapperModal open={controlsOpen} onClose={() => setControlsOpen(false)} />
     </div>
   );
 }

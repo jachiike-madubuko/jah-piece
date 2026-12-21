@@ -1643,6 +1643,21 @@ function WorldSimulationController() {
     simWorld.cameraPitch = THREE.MathUtils.clamp(simWorld.cameraPitch + inp.orbitDeltaY, 0.16, 1.05);
     simWorld.cameraZoom = THREE.MathUtils.clamp(simWorld.cameraZoom + inp.zoomDelta, 7, 26);
 
+    // PS5 DualSense Options button pauses cleanly
+    if (inp.pauseJustPressed) {
+      if (state.activePanel) {
+        state.setActivePanel(null);
+      } else {
+        state.pauseGame();
+      }
+      return;
+    }
+
+    // PS5 DualSense Target Lock / Free Aim toggle (e.g. R3)
+    if (inp.gamepadAimToggleJustPressed && !state.activePanel && !state.isSailing) {
+      state.toggleTargetLock();
+    }
+
     if (inp.interactJustPressed && !state.activePanel) {
       // Context-gated Boss Ultimate [F] on foot when 100/100 ready: suppresses triggerNearbyInteraction()
       const activeBossRt = state.openWorldFight?.bossEncounter;

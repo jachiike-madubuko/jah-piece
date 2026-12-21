@@ -1,8 +1,22 @@
 /**
- * Unified keyboard, mouse, touch, and Gamepad input manager.
- * Separates continuous `held` intents from single-frame `justPressed` edges
- * and clears all held keys on window blur/visibilitychange.
+ * Unified keyboard, mouse, touch, and PS5 DualSense / Gamepad input manager.
+ *
+ * Features:
+ *  - Data-driven action mapping backed by `controlBindings.ts` (live presets + custom rebinding)
+ *  - True rising-edge (`justPressed`) vs continuous (`held`) gamepad detection
+ *  - 2-button chord support (e.g. L1 + R1, L1 + Triangle) with automatic single-button suppression
+ *  - Auto-detection of active input device ('keyboard' vs 'gamepad') for live HUD prompts
+ *  - Transition-safe flushing (`flushForTransition` / `flush`) on mode changes and window blur
  */
+
+import {
+  ControlActionId,
+  ControlSettings,
+  evaluateGamepadFrame,
+  isDualSenseGamepadId,
+  loadControlSettings,
+  saveControlSettings,
+} from './controlBindings';
 
 export interface InputSnapshot {
   moveX: number; // -1..1
@@ -13,17 +27,19 @@ export interface InputSnapshot {
   interactJustPressed: boolean;
   combatJustPressed: boolean;
   dodgeJustPressed: boolean;
-  attackJustPressed: boolean; // J: Weapon Strike
-  power1JustPressed: boolean; // K: Power Slot 1
-  power2JustPressed: boolean; // L: Power Slot 2
-  teamComboJustPressed: boolean; // I: Coordinated Team Combo
-  power1Held: boolean; // K held: preview K strike geometry
-  power2Held: boolean; // L held: preview L strike geometry
-  teamComboHeld: boolean; // I held: preview I strike geometry
-  aimToggleJustPressed: boolean; // R (on-foot fight): toggle Free Aim / Target Lock
-  targetCyclePrevJustPressed: boolean; // Q (Target Lock fight): cycle previous target
-  targetCycleNextJustPressed: boolean; // E (Target Lock fight): cycle next target
-  swapCrewIndexJustPressed: number | null; // 1-4: Instant Crew Swap
+  attackJustPressed: boolean; // J / PS5 Attack
+  power1JustPressed: boolean; // K / PS5 Power 1
+  power2JustPressed: boolean; // L / PS5 Power 2
+  teamComboJustPressed: boolean; // I / PS5 Team Combo
+  power1Held: boolean;
+  power2Held: boolean;
+  teamComboHeld: boolean;
+  aimToggleJustPressed: boolean; // R / PS5 R3: toggle Free Aim / Target Lock
+  gamepadAimToggleJustPressed: boolean; // Controller-only edge so App.tsx KeyR doesn't double-toggle
+  pauseJustPressed: boolean; // Controller Options edge
+  targetCyclePrevJustPressed: boolean; // Q / PS5 Target Prev
+  targetCycleNextJustPressed: boolean; // E / PS5 Target Next
+  swapCrewIndexJustPressed: number | null; // 1-4 / PS5 D-Pad: Instant Crew Swap
   orbitDeltaX: number;
   orbitDeltaY: number;
   cameraRotateX: number; // -1 (Q or [) to +1 (E or ])
@@ -43,7 +59,16 @@ export interface InputSnapshot {
   spyglassToggleJustPressed: boolean;
 }
 
-class InputController {
+type InputListener = () => void;
+
+function applyStickDeadzone(raw: number, deadzone: number): number {
+  const abs = Math.abs(raw);
+  if (abs <= deadzone) return 0;
+  const scaled = (abs - deadzone) / Math.max(0.01, 1 - deadzone);
+  return Math.sign(raw) * Math.min(1, scaled);
+}
+
+export class InputController {
   private held = new Set<string>();
   private justPressed = new Set<string>();
   /** Keys physically held at transition flush time; ignored until released via keyup. */
@@ -64,6 +89,122 @@ class InputController {
   private zoomDelta = 0;
   private attached = false;
 
+  // Data-driven PS5 DualSense & Keyboard control bindings
+  private controlSettings: ControlSettings = loadControlSettings();
+  private prevGamepadButtons: boolean[] = [];
+  private lastGamepadPower1Held = false;
+  private lastGamepadPower2Held = false;
+  private lastGamepadTeamComboHeld = false;
+  private activeInputDevice: 'keyboard' | 'gamepad' = 'keyboard';
+  private connectedGamepadName: string | null = null;
+  private gamepadApiBlocked = false;
+  private gamepadApiError: string | null = null;
+  private rebindCaptureActive = false;
+  private listeners = new Set<InputListener>();
+
+  public subscribe(listener: InputListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private emitChange() {
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+
+  public getControlSettings(): ControlSettings {
+    return this.controlSettings;
+  }
+
+  public setControlSettings(next: ControlSettings) {
+    this.controlSettings = next;
+    saveControlSettings(next);
+    this.emitChange();
+  }
+
+  public getActiveInputDevice(): 'keyboard' | 'gamepad' {
+    return this.activeInputDevice;
+  }
+
+  public getConnectedGamepadName(): string | null {
+    return this.connectedGamepadName;
+  }
+
+  public getGamepadAccessStatus(): { blocked: boolean; error: string | null } {
+    return { blocked: this.gamepadApiBlocked, error: this.gamepadApiError };
+  }
+
+  public setRebindCaptureActive(active: boolean) {
+    this.rebindCaptureActive = active;
+    if (active) {
+      this.clearHeld();
+    } else {
+      // Snapshot currently held gamepad buttons so releasing the rebound button never fires in-game
+      const pad = this.readPrimaryGamepad();
+      this.prevGamepadButtons = pad
+        ? Array.from(pad.buttons, (b) => Boolean(b?.pressed || (b?.value ?? 0) > 0.35))
+        : [];
+    }
+  }
+
+  private setActiveInputDevice(device: 'keyboard' | 'gamepad') {
+    if (this.activeInputDevice !== device) {
+      this.activeInputDevice = device;
+      this.emitChange();
+    }
+  }
+
+  private setConnectedGamepadName(name: string | null) {
+    if (this.connectedGamepadName !== name) {
+      this.connectedGamepadName = name;
+      this.emitChange();
+    }
+  }
+
+  public readPrimaryGamepad(): Gamepad | null {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
+      return null;
+    }
+    let pads: (Gamepad | null)[] | null = null;
+    try {
+      pads = navigator.getGamepads();
+      if (this.gamepadApiBlocked) {
+        this.gamepadApiBlocked = false;
+        this.gamepadApiError = null;
+        this.emitChange();
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!this.gamepadApiBlocked || this.gamepadApiError !== msg) {
+        this.gamepadApiBlocked = true;
+        this.gamepadApiError = msg;
+        this.emitChange();
+      }
+      return null;
+    }
+    if (!pads) return null;
+
+    let best: Gamepad | null = null;
+    let bestScore = -1;
+    for (let i = 0; i < pads.length; i++) {
+      const p = pads[i];
+      if (!p || !p.connected) continue;
+      let score = 1;
+      if (isDualSenseGamepadId(p.id || '')) score += 100;
+      if (p.mapping === 'standard') score += 20;
+      const hasPressed = p.buttons.some((b) => Boolean(b?.pressed || (b?.value ?? 0) > 0.35));
+      if (hasPressed) score += 50;
+      if (score > bestScore) {
+        best = p;
+        bestScore = score;
+      }
+    }
+    return best;
+  }
+
   public attach() {
     if (this.attached || typeof window === 'undefined') return;
     this.attached = true;
@@ -77,6 +218,13 @@ class InputController {
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('contextmenu', this.onContextMenu);
+    window.addEventListener('gamepadconnected', this.onGamepadConnected);
+    window.addEventListener('gamepaddisconnected', this.onGamepadDisconnected);
+
+    const existing = this.readPrimaryGamepad();
+    if (existing) {
+      this.setConnectedGamepadName(existing.id);
+    }
   }
 
   public detach() {
@@ -91,7 +239,25 @@ class InputController {
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
     window.removeEventListener('contextmenu', this.onContextMenu);
+    window.removeEventListener('gamepadconnected', this.onGamepadConnected);
+    window.removeEventListener('gamepaddisconnected', this.onGamepadDisconnected);
   }
+
+  private onGamepadConnected = (e: GamepadEvent) => {
+    this.setConnectedGamepadName(e.gamepad?.id ?? 'PS5 DualSense Controller');
+    this.setActiveInputDevice('gamepad');
+  };
+
+  private onGamepadDisconnected = () => {
+    const remaining = this.readPrimaryGamepad();
+    this.setConnectedGamepadName(remaining?.id ?? null);
+    if (!remaining) {
+      this.prevGamepadButtons = [];
+      this.lastGamepadPower1Held = false;
+      this.lastGamepadPower2Held = false;
+      this.lastGamepadTeamComboHeld = false;
+    }
+  };
 
   public clearHeld() {
     this.held.clear();
@@ -105,6 +271,9 @@ class InputController {
     this.orbitDeltaX = 0;
     this.orbitDeltaY = 0;
     this.zoomDelta = 0;
+    this.lastGamepadPower1Held = false;
+    this.lastGamepadPower2Held = false;
+    this.lastGamepadTeamComboHeld = false;
   }
 
   /**
@@ -116,6 +285,13 @@ class InputController {
   public flushForTransition() {
     for (const code of this.held) {
       this.suppressedUntilKeyUp.add(code);
+    }
+    // Snapshot currently held gamepad buttons so held buttons don't re-trigger after mode transition
+    const pad = this.readPrimaryGamepad();
+    if (pad) {
+      this.prevGamepadButtons = Array.from(pad.buttons, (b) =>
+        Boolean(b?.pressed || (b?.value ?? 0) > 0.35),
+      );
     }
     this.clearHeld();
   }
@@ -155,6 +331,7 @@ class InputController {
 
   /** Processes a keydown code (shared by DOM events and deterministic tests). */
   public handleKeyDownCode(code: string) {
+    if (this.rebindCaptureActive) return;
     if (this.suppressedUntilKeyUp.has(code)) {
       return;
     }
@@ -162,6 +339,7 @@ class InputController {
       this.justPressed.add(code);
     }
     this.held.add(code);
+    this.setActiveInputDevice('keyboard');
   }
 
   /** Processes a keyup code (clears held state and releases transition suppression). */
@@ -252,18 +430,62 @@ class InputController {
     this.pointerDragging = false;
   };
 
-  /** Non-consuming held-key checks for live 3D melee floor preview wedge */
-  public isPower1Held(): boolean {
-    return this.held.has('KeyK');
-  }
-  public isPower2Held(): boolean {
-    return this.held.has('KeyL');
-  }
-  public isTeamComboHeld(): boolean {
-    return this.held.has('KeyI');
+  private getActionKeyboardCodes(actionId: ControlActionId): string[] {
+    const entry = this.controlSettings.bindings[actionId];
+    if (!entry) return [];
+    return entry.keyboardAlt ? [entry.keyboard, ...entry.keyboardAlt] : [entry.keyboard];
   }
 
-  /** Poll combined keyboard + touch + standard Gamepad input and consume one-shot edges */
+  private isKeyboardActionHeld(actionId: ControlActionId): boolean {
+    for (const code of this.getActionKeyboardCodes(actionId)) {
+      if (this.held.has(code)) return true;
+    }
+    return false;
+  }
+
+  private isKeyboardActionJustPressed(actionId: ControlActionId): boolean {
+    for (const code of this.getActionKeyboardCodes(actionId)) {
+      if (this.justPressed.has(code)) return true;
+    }
+    return false;
+  }
+
+  /** Non-consuming held checks for live 3D melee floor preview wedge */
+  public isPower1Held(): boolean {
+    return this.isKeyboardActionHeld('power1') || this.lastGamepadPower1Held;
+  }
+  public isPower2Held(): boolean {
+    return this.isKeyboardActionHeld('power2') || this.lastGamepadPower2Held;
+  }
+  public isTeamComboHeld(): boolean {
+    return this.isKeyboardActionHeld('teamCombo') || this.lastGamepadTeamComboHeld;
+  }
+
+  /**
+   * Lightweight poll used while paused / in non-3D-loop phases so pressing
+   * DualSense Options still resumes/pauses cleanly.
+   */
+  public pollGamepadPauseEdge(): boolean {
+    if (this.rebindCaptureActive) return false;
+    const pad = this.readPrimaryGamepad();
+    if (!pad) return false;
+    this.setConnectedGamepadName(pad.id);
+    const pressed = Array.from(pad.buttons, (b) =>
+      Boolean(b?.pressed || (b?.value ?? 0) > 0.35),
+    );
+    const evalRes = evaluateGamepadFrame({
+      pressed,
+      prevPressed: this.prevGamepadButtons,
+      settings: this.controlSettings,
+    });
+    this.prevGamepadButtons = pressed;
+    if (evalRes.anyActive) {
+      this.setActiveInputDevice('gamepad');
+    }
+    return Boolean(evalRes.justPressed.pause);
+  }
+
+  /** Poll combined keyboard + touch + PS5 DualSense / standard Gamepad input and consume one-shot edges */
   public sampleAndConsume(dt: number): InputSnapshot {
     let mx = this.virtualMoveX;
     let mz = this.virtualMoveZ;
@@ -281,26 +503,53 @@ class InputController {
     if (this.held.has('KeyQ')) cameraRotateX = Math.max(-1, cameraRotateX - 1);
     if (this.held.has('KeyE')) cameraRotateX = Math.min(1, cameraRotateX + 1);
 
-    let gpSprint = false;
-    let gpJump = false;
-    let gpDodge = false;
-    let gpAttack = false;
+    let gpEval: ReturnType<typeof evaluateGamepadFrame> | null = null;
 
-    // Controller-friendly Gamepad API polling
-    if (typeof navigator !== 'undefined' && navigator.getGamepads) {
-      const pads = navigator.getGamepads();
-      const pad = pads?.[0];
+    // PS5 DualSense / Standard Gamepad API polling with true rising-edge & chord resolution
+    if (!this.rebindCaptureActive) {
+      const pad = this.readPrimaryGamepad();
       if (pad) {
-        const ax0 = Math.abs(pad.axes[0] ?? 0) > 0.18 ? pad.axes[0] : 0;
-        const ax1 = Math.abs(pad.axes[1] ?? 0) > 0.18 ? pad.axes[1] : 0;
-        const ax2 = Math.abs(pad.axes[2] ?? 0) > 0.2 ? pad.axes[2] : 0;
+        this.setConnectedGamepadName(pad.id);
+        const dz = this.controlSettings.stickDeadzone;
+        const sens = this.controlSettings.cameraSensitivity;
+        const ax0 = applyStickDeadzone(pad.axes[0] ?? 0, dz);
+        const ax1 = applyStickDeadzone(pad.axes[1] ?? 0, dz);
+        const ax2 = applyStickDeadzone(pad.axes[2] ?? 0, dz);
+        const ax3 = applyStickDeadzone(pad.axes[3] ?? 0, dz);
+
         mx += ax0;
         mz += ax1;
-        this.orbitDeltaX += ax2 * 2.2 * dt;
-        gpSprint = Boolean(pad.buttons[4]?.pressed || pad.buttons[7]?.pressed);
-        gpJump = Boolean(pad.buttons[0]?.pressed);
-        gpDodge = Boolean(pad.buttons[1]?.pressed);
-        gpAttack = Boolean(pad.buttons[2]?.pressed);
+        this.orbitDeltaX += ax2 * 2.4 * sens * dt;
+        const ySign = this.controlSettings.invertLookY ? -1 : 1;
+        this.orbitDeltaY += ax3 * 1.35 * sens * ySign * dt;
+
+        const pressed = Array.from(pad.buttons, (b) =>
+          Boolean(b?.pressed || (b?.value ?? 0) > 0.35),
+        );
+        gpEval = evaluateGamepadFrame({
+          pressed,
+          prevPressed: this.prevGamepadButtons,
+          settings: this.controlSettings,
+        });
+        this.prevGamepadButtons = pressed;
+
+        this.lastGamepadPower1Held = gpEval.held.power1;
+        this.lastGamepadPower2Held = gpEval.held.power2;
+        this.lastGamepadTeamComboHeld = gpEval.held.teamCombo;
+
+        if (
+          gpEval.anyActive ||
+          Math.abs(ax0) > 0 ||
+          Math.abs(ax1) > 0 ||
+          Math.abs(ax2) > 0 ||
+          Math.abs(ax3) > 0
+        ) {
+          this.setActiveInputDevice('gamepad');
+        }
+      } else {
+        this.lastGamepadPower1Held = false;
+        this.lastGamepadPower2Held = false;
+        this.lastGamepadTeamComboHeld = false;
       }
     }
 
@@ -310,32 +559,46 @@ class InputController {
       mz /= len;
     }
 
+    const gpJust = gpEval?.justPressed;
+    const gpHeld = gpEval?.held;
+
     let swapCrewIndexJustPressed: number | null = null;
-    if (this.justPressed.has('Digit1')) swapCrewIndexJustPressed = 0;
-    else if (this.justPressed.has('Digit2')) swapCrewIndexJustPressed = 1;
-    else if (this.justPressed.has('Digit3')) swapCrewIndexJustPressed = 2;
-    else if (this.justPressed.has('Digit4')) swapCrewIndexJustPressed = 3;
+    if (this.isKeyboardActionJustPressed('crewSlot1') || gpJust?.crewSlot1) {
+      swapCrewIndexJustPressed = 0;
+    } else if (this.isKeyboardActionJustPressed('crewSlot2') || gpJust?.crewSlot2) {
+      swapCrewIndexJustPressed = 1;
+    } else if (this.isKeyboardActionJustPressed('crewSlot3') || gpJust?.crewSlot3) {
+      swapCrewIndexJustPressed = 2;
+    } else if (this.isKeyboardActionJustPressed('crewSlot4') || gpJust?.crewSlot4) {
+      swapCrewIndexJustPressed = 3;
+    }
 
     const snap: InputSnapshot = {
       moveX: mx,
       moveZ: mz,
-      sprint: this.held.has('ShiftLeft') || this.held.has('ShiftRight') || gpSprint,
-      jumpJustPressed: this.justPressed.has('Space') || gpJump,
-      jumpHeld: this.held.has('Space') || gpJump,
-      interactJustPressed: this.justPressed.has('KeyF'),
+      sprint: this.isKeyboardActionHeld('sprint') || Boolean(gpHeld?.sprint),
+      jumpJustPressed: this.isKeyboardActionJustPressed('jump') || Boolean(gpJust?.jump),
+      jumpHeld: this.isKeyboardActionHeld('jump') || Boolean(gpHeld?.jump),
+      interactJustPressed:
+        this.isKeyboardActionJustPressed('ultimateInteract') || Boolean(gpJust?.ultimateInteract),
       combatJustPressed: this.justPressed.has('KeyB'),
-      dodgeJustPressed:
-        this.justPressed.has('KeyU') || this.justPressed.has('ControlLeft') || gpDodge,
-      attackJustPressed: this.justPressed.has('KeyJ') || gpAttack,
-      power1JustPressed: this.justPressed.has('KeyK'),
-      power2JustPressed: this.justPressed.has('KeyL'),
-      teamComboJustPressed: this.justPressed.has('KeyI'),
-      power1Held: this.held.has('KeyK'),
-      power2Held: this.held.has('KeyL'),
-      teamComboHeld: this.held.has('KeyI'),
-      aimToggleJustPressed: this.justPressed.has('KeyR'),
-      targetCyclePrevJustPressed: this.justPressed.has('KeyQ'),
-      targetCycleNextJustPressed: this.justPressed.has('KeyE'),
+      dodgeJustPressed: this.isKeyboardActionJustPressed('dodge') || Boolean(gpJust?.dodge),
+      attackJustPressed: this.isKeyboardActionJustPressed('attack') || Boolean(gpJust?.attack),
+      power1JustPressed: this.isKeyboardActionJustPressed('power1') || Boolean(gpJust?.power1),
+      power2JustPressed: this.isKeyboardActionJustPressed('power2') || Boolean(gpJust?.power2),
+      teamComboJustPressed:
+        this.isKeyboardActionJustPressed('teamCombo') || Boolean(gpJust?.teamCombo),
+      power1Held: this.isKeyboardActionHeld('power1') || Boolean(gpHeld?.power1),
+      power2Held: this.isKeyboardActionHeld('power2') || Boolean(gpHeld?.power2),
+      teamComboHeld: this.isKeyboardActionHeld('teamCombo') || Boolean(gpHeld?.teamCombo),
+      aimToggleJustPressed:
+        this.isKeyboardActionJustPressed('aimToggle') || Boolean(gpJust?.aimToggle),
+      gamepadAimToggleJustPressed: Boolean(gpJust?.aimToggle),
+      pauseJustPressed: Boolean(gpJust?.pause),
+      targetCyclePrevJustPressed:
+        this.isKeyboardActionJustPressed('targetPrev') || Boolean(gpJust?.targetPrev),
+      targetCycleNextJustPressed:
+        this.isKeyboardActionJustPressed('targetNext') || Boolean(gpJust?.targetNext),
       swapCrewIndexJustPressed,
       orbitDeltaX: this.orbitDeltaX,
       orbitDeltaY: this.orbitDeltaY,
@@ -345,14 +608,23 @@ class InputController {
       pointerNdcX: this.pointerNdcX,
       pointerNdcY: this.pointerNdcY,
       pointerOverCanvas: this.pointerOverCanvas,
-      sailUpJustPressed: this.justPressed.has('KeyW') || this.justPressed.has('ArrowUp'),
-      sailDownJustPressed: this.justPressed.has('KeyS') || this.justPressed.has('ArrowDown'),
-      navalAimHeld: this.rightMouseHeld || this.held.has('KeyR'),
-      navalFireJustPressed: this.canvasPrimaryClickPending || this.justPressed.has('KeyJ') || gpAttack,
-      mortarToggleJustPressed: this.justPressed.has('KeyM'),
-      swivelJustPressed: this.justPressed.has('ShiftLeft') || this.justPressed.has('ShiftRight'),
-      cycleNavalWeaponJustPressed: this.justPressed.has('KeyK'),
-      spyglassToggleJustPressed: this.justPressed.has('KeyT'),
+      sailUpJustPressed: this.isKeyboardActionJustPressed('sailUp') || Boolean(gpJust?.sailUp),
+      sailDownJustPressed:
+        this.isKeyboardActionJustPressed('sailDown') || Boolean(gpJust?.sailDown),
+      navalAimHeld:
+        this.rightMouseHeld || this.isKeyboardActionHeld('navalAim') || Boolean(gpHeld?.navalAim),
+      navalFireJustPressed:
+        this.canvasPrimaryClickPending ||
+        this.isKeyboardActionJustPressed('navalFire') ||
+        Boolean(gpJust?.navalFire),
+      mortarToggleJustPressed:
+        this.isKeyboardActionJustPressed('navalMortar') || Boolean(gpJust?.navalMortar),
+      swivelJustPressed:
+        this.isKeyboardActionJustPressed('navalSwivel') || Boolean(gpJust?.navalSwivel),
+      cycleNavalWeaponJustPressed:
+        this.isKeyboardActionJustPressed('navalCycleAmmo') || Boolean(gpJust?.navalCycleAmmo),
+      spyglassToggleJustPressed:
+        this.isKeyboardActionJustPressed('navalSpyglass') || Boolean(gpJust?.navalSpyglass),
     };
 
     this.justPressed.clear();
