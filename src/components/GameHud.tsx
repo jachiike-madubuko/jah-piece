@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Anchor,
   BookOpen,
   Bug,
@@ -8,6 +9,7 @@ import {
   Crosshair,
   Database,
   Dices,
+  EyeOff,
   FlaskConical,
   Gamepad2,
   Hammer,
@@ -16,6 +18,7 @@ import {
   Pause,
   RefreshCw,
   ScrollText,
+  ShieldAlert,
   Ship,
   Sparkles,
   Swords,
@@ -29,7 +32,10 @@ import { ActivePanel, getActiveCrewMember, getCurrentBountyTier, useGameStore } 
 import { simWorld } from '../game/simState';
 import { inputController } from '../game/input';
 import { ControlActionId, getActionPromptBadge } from '../game/controlBindings';
+import { computeDynamicHudVisibility, getStealthReadout } from '../game/uiPreferences';
+import { soundFx } from '../game/audio';
 import { ControlsRemapperModal } from './ControlsRemapperModal';
+import { TutorialMissionTrackerCard } from './TutorialOverlay';
 import { resolveFightingStyle } from '../data/schema';
 import {
   BOSS_ENCOUNTER_SPECS,
@@ -63,6 +69,7 @@ import {
 } from '../game/variations';
 import { evaluateEscapeTrigger } from '../game/escapeEngine';
 import { SEASON_PALETTES, TINY_INTERMEDIATE_ISLETS } from '../game/worldMath';
+import { createTutorialIsland } from '../game/tutorialEngine';
 import {
   OCEAN_CURRENT_LANES,
   computeCrewNavalAssists,
@@ -90,7 +97,7 @@ function MiniMapWidget({ onOpenWorldMap }: { onOpenWorldMap: () => void }) {
   }, []);
   void tick;
 
-  const islands = [...db.islands, createSaga2PreviewIsland(saga2Biome)];
+  const islands = [...db.islands, createTutorialIsland(), createSaga2PreviewIsland(saga2Biome)];
   const seaGates = getSeaGateWorldBarriers(db, story);
   const mapScale = 0.072; // world meters -> px around center (56,56) for expanded geological Suncrest Sea archipelago
   const cx = 56;
@@ -334,6 +341,7 @@ export function GameHud() {
   const pvpConfig = useGameStore((s) => s.pvpConfig);
   const rematchPvp = useGameStore((s) => s.rematchPvp);
   const exitPvpArena = useGameStore((s) => s.exitPvpArena);
+  const uiPrefs = useGameStore((s) => s.uiPrefs);
 
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
@@ -370,9 +378,11 @@ export function GameHud() {
   const standingAlliesCount = recruitedSquad.filter(
     (c) => c.id !== activeFighter.id && c.stats.hp > 0,
   ).length;
+  const tutorial = useGameStore((s) => s.tutorial);
+  const tutorialIsland = createTutorialIsland();
   const saga2Island = createSaga2PreviewIsland(saga2Biome);
   const currentIsland =
-    [...db.islands, saga2Island].find((i) => i.id === currentIslandId) ?? db.islands[0];
+    [...db.islands, tutorialIsland, saga2Island].find((i) => i.id === currentIslandId) ?? db.islands[0];
   const bountyTier = getCurrentBountyTier(db, bounty);
   const activeStoryBeat = getActiveStoryBeat(db, story);
   const activeStoryArc = activeStoryBeat
@@ -446,79 +456,119 @@ export function GameHud() {
             ? 'text-[#f2b35e]'
             : 'text-[#e7be5d]';
 
+  const hudVis = computeDynamicHudVisibility({
+    hudDensity: uiPrefs.hudDensity,
+    inCombat: Boolean(openWorldFight || pvpActive),
+    isSailing,
+    hp: activeFighter.stats.hp,
+    maxHp: activeFighter.stats.maxHp,
+    stamina: hudStamina,
+    maxStamina: hudMaxStamina,
+    hull: ship.hull,
+    maxHull: ship.maxHull,
+    factionControl: currentIsland.factionControl,
+    stealthAlertLevel,
+  });
+  const stealthReadout = getStealthReadout(stealthAlertLevel, islandStealthCover);
+  const cornerScaleStyle =
+    uiPrefs.uiScale !== 1
+      ? ({ transform: `scale(${uiPrefs.uiScale})` } as React.CSSProperties)
+      : undefined;
+
   return (
-    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-3 sm:p-4">
+    <div
+      className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-3 sm:p-4"
+      style={{ opacity: uiPrefs.hudOpacity }}
+    >
       {/* TOP PERIMETER CLUSTERS */}
       <div className="flex items-start justify-between gap-2">
-        {/* TOP-LEFT: Active Fighter Vitality Card + Live Squad Strip [1]-[4] */}
-        <div className="flex flex-col gap-1.5">
-          <div className="pointer-events-auto nautical-panel rounded-lg px-2.5 sm:px-3 py-2 sm:py-2.5 w-[212px] sm:w-[278px]">
-            <div className="flex items-center justify-between gap-2 mb-1.5">
+        {/* TOP-LEFT: Active Fighter Vitality Card + Live Squad Strip [1]-[4] + Tutorial/Campaign Stack */}
+        <div
+          className="flex flex-col gap-2 origin-top-left"
+          style={cornerScaleStyle}
+        >
+          <div
+            data-testid="hud-vitality-card"
+            className="pointer-events-auto nautical-panel rounded-lg px-3 py-2.5 min-w-[260px] max-w-[348px] w-fit"
+          >
+            <div className="flex items-start justify-between gap-3 mb-1.5">
               <div className="min-w-0">
-                <div className="font-display font-bold text-xs sm:text-sm text-[#f7eed9] tracking-wide truncate">
+                <div
+                  data-testid="hud-fighter-name"
+                  className="font-display font-bold text-sm text-[#f7eed9] tracking-wide leading-tight whitespace-nowrap"
+                >
                   {activeFighter.name}
                 </div>
-                <div className="text-[10px] uppercase tracking-widest text-[#d4a24c]">
+                <div className="text-xs text-[#e3b963] font-medium mt-0.5 whitespace-nowrap">
                   {pvpActive
                     ? `STR ${activeFighter.stats.strength} · SPD ${activeFighter.stats.speed} · DEF ${activeFighter.stats.defense}`
                     : `Lv.${activeFighter.level} · SPD ${activeFighter.stats.speed} · ${bountyTier.title}`}
                 </div>
               </div>
-              <div className="text-right shrink-0">
-                <div className="text-[9px] uppercase tracking-widest text-[#9eb4c7]">
+              <div className="text-right shrink-0 pl-1">
+                <div className="text-xs uppercase tracking-wider text-[#b4cadb] font-semibold">
                   {pvpActive ? 'TEAM A' : 'BOUNTY'}
                 </div>
-                <div className="font-mono-num text-xs sm:text-sm font-bold text-[#f4c96b]">
+                <div className="font-mono-num text-sm font-bold text-[#f4c96b] whitespace-nowrap">
                   {pvpActive ? pvpConfig.format.toUpperCase() : `฿ ${bounty.toLocaleString()}`}
                 </div>
               </div>
             </div>
 
-            <div className="mb-1.5">
+            <div className="mb-2">
               <ClassStyleIdentityRow role={activeFighter.role} kit={attackSlots.kit} compact />
             </div>
 
-            {/* HP Bar with delayed ghost bar */}
-            <div className="mb-1.5">
-              <div className="flex justify-between text-[10px] font-mono-num text-[#e9dfc8] mb-0.5">
-                <span className="uppercase tracking-wider text-[#f28479] font-semibold">HP</span>
-                <span>
-                  {activeFighter.stats.hp} / {activeFighter.stats.maxHp}
-                </span>
-              </div>
-              <div className="relative h-2 rounded-sm bg-[#09131e] overflow-hidden border border-[#d4a24c]/30">
-                <div
-                  className="absolute inset-y-0 left-0 bg-[#f2b66d] transition-all duration-300"
-                  style={{ width: `${ghostHp}%` }}
-                />
-                <div
-                  className="absolute inset-y-0 left-0 bg-[#c84236]"
-                  style={{ width: `${hpPct}%` }}
-                />
-              </div>
-            </div>
+            {/* Dynamic Disclosure for HP & Stamina bars */}
+            {hudVis.showVitalsBars && (
+              <div
+                className={`transition-opacity duration-200 ${
+                  hudVis.vitalsCalmFade ? 'opacity-75 hover:opacity-100' : 'opacity-100'
+                }`}
+              >
+                {/* HP Bar with delayed trailing ghost bar */}
+                <div className="mb-1.5">
+                  <div className="flex justify-between text-xs font-mono-num text-[#efe5cf] mb-0.5">
+                    <span className="uppercase tracking-wider text-[#ff9b91] font-semibold">HP</span>
+                    <span>
+                      {activeFighter.stats.hp} / {activeFighter.stats.maxHp}
+                    </span>
+                  </div>
+                  <div className="relative h-2.5 rounded-sm bg-[#09131e] overflow-hidden border border-[#d4a24c]/35">
+                    <div
+                      className="absolute inset-y-0 left-0 bg-[#f2b66d] transition-all duration-300"
+                      style={{ width: `${ghostHp}%` }}
+                    />
+                    <div
+                      className="absolute inset-y-0 left-0 bg-[#c84236]"
+                      style={{ width: `${hpPct}%` }}
+                    />
+                  </div>
+                </div>
 
-            {/* Stamina Bar */}
-            <div className="mb-2">
-              <div className="flex justify-between text-[10px] font-mono-num text-[#d8e8ea] mb-0.5">
-                <span className="uppercase tracking-wider text-[#4fd1c5] font-semibold">STA</span>
-                <span>
-                  {hudStamina} / {hudMaxStamina}
-                </span>
+                {/* Stamina Bar */}
+                <div className="mb-2">
+                  <div className="flex justify-between text-xs font-mono-num text-[#d8e8ea] mb-0.5">
+                    <span className="uppercase tracking-wider text-[#64e8dc] font-semibold">STA</span>
+                    <span>
+                      {hudStamina} / {hudMaxStamina}
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-sm bg-[#09131e] overflow-hidden border border-[#2aa89c]/40">
+                    <div
+                      className="h-full bg-[#2aa89c] transition-all duration-100"
+                      style={{ width: `${stamPct}%` }}
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="h-1.5 rounded-sm bg-[#09131e] overflow-hidden border border-[#2aa89c]/35">
-                <div
-                  className="h-full bg-[#2aa89c] transition-all duration-100"
-                  style={{ width: `${stamPct}%` }}
-                />
-              </div>
-            </div>
+            )}
 
-            {/* Compact stats footer: PvP Arena feel summary OR Campaign Gold, Hull, Mode */}
-            <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#d4a24c]/20 font-mono-num">
+            {/* Compact stats footer: Gold, Hull (only when sailing or damaged), Mode */}
+            <div className="flex items-center justify-between gap-2 text-xs pt-1.5 border-t border-[#d4a24c]/20 font-mono-num">
               {pvpActive ? (
                 <>
-                  <span className="text-[#4fd1c5] font-semibold">PvP Sandbox</span>
+                  <span className="text-[#64e8dc] font-semibold">PvP Sandbox</span>
                   <span className="text-[#f2cf72]">
                     {COMBAT_FEEL_PRESETS[combatFeelPreset].label}
                   </span>
@@ -526,10 +576,12 @@ export function GameHud() {
               ) : (
                 <>
                   <span className="text-[#f2cf72] font-semibold">{gold}G</span>
-                  <span className="text-[#9ec7d8]">
-                    Hull {ship.hull}/{ship.maxHull}
-                  </span>
-                  <span className="uppercase text-[10px] px-1.5 py-0.5 rounded bg-[#1b334a] text-[#f5ebd6] font-sans font-semibold">
+                  {hudVis.showHullStat && (
+                    <span className="text-[#b8d8e8]">
+                      Hull {ship.hull}/{ship.maxHull}
+                    </span>
+                  )}
+                  <span className="uppercase text-xs px-2 py-0.5 rounded bg-[#1b334a] text-[#f5ebd6] font-sans font-semibold">
                     {isSailing ? `${hudSpeedKnots} kt` : hudMode}
                   </span>
                 </>
@@ -541,7 +593,7 @@ export function GameHud() {
           {recruitedSquad.length > 1 && (
             <div
               data-testid="live-squad-strip"
-              className="pointer-events-auto nautical-panel rounded-lg p-1.5 w-[212px] sm:w-[278px] grid grid-cols-2 sm:flex sm:flex-col gap-1"
+              className="pointer-events-auto nautical-panel rounded-lg p-1.5 min-w-[260px] max-w-[330px] w-full grid grid-cols-2 sm:flex sm:flex-col gap-1"
             >
               {recruitedSquad.slice(0, 4).map((member, idx) => {
                 const isSelected = member.id === activeFighter.id;
@@ -621,7 +673,7 @@ export function GameHud() {
           )}
 
           {/* Live 3D Story Compass Waypoint (Physical travel auto-triggers at anchor; click opens Chronicle) */}
-          {!pvpActive && activeStoryBeat && storyWaypoint && !openWorldFight && !activePanel && (
+          {!pvpActive && !tutorial.active && activeStoryBeat && storyWaypoint && !openWorldFight && !activePanel && (
             <button
               type="button"
               tabIndex={-1}
@@ -630,25 +682,28 @@ export function GameHud() {
                 e.currentTarget.blur();
                 setActivePanel('story');
               }}
-              className="hidden sm:block pointer-events-auto nautical-panel rounded-lg px-3 py-2 w-[278px] text-left hover:border-[#f4c96b] transition-colors cursor-pointer"
+              className="hidden sm:block pointer-events-auto nautical-panel rounded-lg px-3 py-2 min-w-[260px] max-w-[330px] w-full text-left hover:border-[#f4c96b] cursor-pointer"
             >
-              <div className="flex items-center justify-between gap-2 text-[10px] font-mono-num uppercase tracking-wider text-[#d4a24c]">
+              <div className="flex items-center justify-between gap-2 text-xs font-mono-num uppercase tracking-wider text-[#e3b963]">
                 <span className="truncate">
                   {activeStoryArc ? `Arc 0${activeStoryArc.order}` : 'Campaign'} ·{' '}
                   {ODA_PHASE_LABELS[activeStoryBeat.phaseKind]}
                 </span>
-                <span className="text-[#4fd1c5] font-bold shrink-0">
+                <span className="text-[#64e8dc] font-bold shrink-0">
                   {storyWaypoint.distanceMeters}m {storyWaypoint.cardinal}
                 </span>
               </div>
-              <div className="font-display font-bold text-xs text-[#f7eed9] truncate mt-0.5">
+              <div className="font-display font-bold text-sm text-[#f7eed9] truncate mt-0.5">
                 {activeStoryBeat.title}
               </div>
-              <div className="text-[10px] text-[#9ec7d8] truncate mt-0.5">
+              <div className="text-xs text-[#b8d4e6] truncate mt-0.5">
                 Head to {storyWaypoint.islandName} beacon to trigger
               </div>
             </button>
           )}
+
+          {/* Flex-stacked Tutorial Mission Tracker (never collides with Live Squad Strip) */}
+          <TutorialMissionTrackerCard />
         </div>
 
         {/* TOP-RIGHT: PvP Arena Control Strip OR Campaign Island Location Badge & Circular Minimap */}
@@ -746,7 +801,7 @@ export function GameHud() {
                 className="h-8 px-2.5 rounded-md nautical-panel flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[#4fd1c5] hover:border-[#4fd1c5] cursor-pointer whitespace-nowrap"
               >
                 <Gamepad2 className="w-3.5 h-3.5" />
-                <span>PS5 / Keys</span>
+                <span>Controls</span>
               </button>
 
               <button
@@ -777,94 +832,105 @@ export function GameHud() {
             </div>
           </div>
         ) : (
-        <div className="flex items-start gap-2.5">
+        <div className="flex items-start gap-2.5 origin-top-right" style={cornerScaleStyle}>
           <div className="hidden sm:flex flex-col items-end gap-1.5">
             <div
               data-testid="hud-island-badge"
-              className="nautical-panel rounded-lg px-3 py-1.5 text-right pointer-events-auto"
+              className="nautical-panel rounded-lg px-3.5 py-2 text-right pointer-events-auto"
             >
               <div className="flex items-baseline justify-end gap-1.5">
-                <span className="font-display font-bold text-xs text-[#f7eed9] tracking-wide">
+                <span className="font-display font-bold text-sm text-[#f7eed9] tracking-wide">
                   {currentIsland.name}
                 </span>
-                <span aria-hidden="true" className="text-[#5e7488] text-[10px]">·</span>
-                <span className="text-[10.5px] text-[#c7d8e6] truncate max-w-[165px]">
+                <span aria-hidden="true" className="text-[#9bb4c9] text-xs">·</span>
+                <span className="text-xs text-[#d3e3f0] max-w-[220px] truncate">
                   {currentZoneName}
                 </span>
               </div>
-              <div className="flex items-center justify-end gap-1.5 text-[10px] font-mono-num mt-0.5">
+              <div className="flex items-center justify-end gap-1.5 text-xs font-mono-num mt-0.5">
                 <span style={{ color: SEASON_PALETTES[currentSeason].accent }}>
                   {SEASON_PALETTES[currentSeason].label.split(' ')[0]}
                 </span>
-                <span aria-hidden="true" className="text-[#5e7488]">·</span>
+                <span aria-hidden="true" className="text-[#9bb4c9]">·</span>
                 <span className={`uppercase font-semibold ${controlColor}`}>
                   {currentIsland.factionControl}
                 </span>
-                <span aria-hidden="true" className="text-[#5e7488]">·</span>
-                <span
-                  data-testid="hud-stealth-status"
-                  className={`font-semibold ${
-                    stealthAlertLevel === 'compromised'
-                      ? 'text-[#ff8a80]'
-                      : stealthAlertLevel === 'cautious'
-                        ? 'text-[#f59e0b]'
-                        : 'text-[#4fd1c5]'
-                  }`}
-                >
-                  Stealth {islandStealthCover}%
-                </span>
-                <span aria-hidden="true" className="text-[#5e7488]">·</span>
-                <span className="text-[#9eb4c7]">
+                {hudVis.showStealthReadout && (
+                  <>
+                    <span aria-hidden="true" className="text-[#9bb4c9]">·</span>
+                    <span
+                      data-testid="hud-stealth-status"
+                      className={`inline-flex items-center gap-1 font-semibold ${stealthReadout.textClass}`}
+                    >
+                      {stealthReadout.iconKind === 'spotted' ? (
+                        <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                      ) : stealthReadout.iconKind === 'cautious' ? (
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>{stealthReadout.formatted}</span>
+                    </span>
+                  </>
+                )}
+                <span aria-hidden="true" className="text-[#9bb4c9]">·</span>
+                <span className="text-[#c3d7e6]">
                   {formatTimeOfDay(timeOfDay)} {weather !== 'clear' ? `· ${weather}` : ''}
                 </span>
               </div>
               {(lockedTargetLabel || (!isSailing && escapePreview.shouldTrigger)) && (
-                <div className="text-[10px] font-mono-num font-semibold text-[#ff8a80] mt-0.5">
+                <div className="text-xs font-mono-num font-semibold text-[#ff9389] mt-0.5">
                   {lockedTargetLabel ? `Locked: ${lockedTargetLabel}` : 'Departure Risk: Navy Escape'}
                 </div>
               )}
             </div>
 
-            {/* Utility Controls: Combat Mode Toggle, Lock-On Toggle, Mute, Pause */}
+            {/* Utility Controls: Combat Mode & Lock-On surface dynamically in combat or Full HUD mode */}
             <div className="flex items-center gap-1.5 pointer-events-auto">
-              <button
-                type="button"
-                tabIndex={-1}
-                data-testid="combat-mode-toggle"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  toggleCombatMode();
-                }}
-                title="Switch between Open-World Free-Roam & Turn-Based Combat"
-                className={`h-8 px-2.5 rounded-md nautical-panel flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider cursor-pointer transition-colors ${
-                  combatMode === 'open-world'
-                    ? 'text-[#f4c96b] border-[#d4a24c]'
-                    : 'text-[#4fd1c5] border-[#2aa89c]'
-                }`}
-              >
-                <Swords className="w-3.5 h-3.5" />
-                <span>{combatMode === 'open-world' ? 'Open-World' : 'Turn-Based'}</span>
-              </button>
+              {hudVis.showCombatModeUtilityButtons && (
+                <>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="combat-mode-toggle"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      soundFx.playUiConfirm();
+                      toggleCombatMode();
+                    }}
+                    title="Switch between Open-World Free-Roam & Turn-Based Combat"
+                    className={`h-8 px-2.5 rounded-md nautical-panel flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider cursor-pointer ${
+                      combatMode === 'open-world'
+                        ? 'text-[#f4c96b] border-[#d4a24c]'
+                        : 'text-[#64e8dc] border-[#2aa89c]'
+                    }`}
+                  >
+                    <Swords className="w-3.5 h-3.5" />
+                    <span>{combatMode === 'open-world' ? 'Open-World' : 'Turn-Based'}</span>
+                  </button>
 
-              <button
-                type="button"
-                tabIndex={-1}
-                data-testid="lock-on-toggle"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  toggleTargetLock();
-                }}
-                aria-label="Toggle Lock-On Mode"
-                title="Lock-On Mode ON/OFF [Tab]"
-                className={`h-8 px-2.5 rounded-md nautical-panel flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider cursor-pointer transition-colors ${
-                  lockOnEnabled
-                    ? 'bg-[#c84236] text-[#fff6e5] border-[#f4c96b]'
-                    : 'text-[#e8dcc2] hover:border-[#f0c869]'
-                }`}
-              >
-                <Crosshair className="w-3.5 h-3.5" />
-                <span>Lock-On: {lockOnEnabled ? 'ON' : 'OFF'}</span>
-              </button>
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="lock-on-toggle"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      soundFx.playUiConfirm();
+                      toggleTargetLock();
+                    }}
+                    aria-label="Toggle Lock-On Mode"
+                    title={`Lock-On Mode [${promptBadge('aimToggle')}]`}
+                    className={`h-8 px-2.5 rounded-md nautical-panel flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider cursor-pointer ${
+                      lockOnEnabled
+                        ? 'bg-[#c84236] text-[#fff6e5] border-[#f4c96b]'
+                        : 'text-[#e8dcc2] hover:border-[#f0c869]'
+                    }`}
+                  >
+                    <Crosshair className="w-3.5 h-3.5" />
+                    <span>Lock-On: {lockOnEnabled ? 'ON' : 'OFF'}</span>
+                  </button>
+                </>
+              )}
 
               <button
                 type="button"
@@ -1115,14 +1181,14 @@ export function GameHud() {
                           : 'bg-[#102133] border-[#d4a24c]/30 hover:border-[#f0c869]'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2 text-[10px]">
-                      <span className="font-bold text-[#f7eed9] truncate max-w-[140px]">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-[#f7eed9] truncate max-w-[160px]">
                         {e.isBoss ? `[P${e.bossPhase ?? 1}] ` : ''}
                         {e.name}
                       </span>
                       <span className="font-mono-num text-[#f2b35e]">AC {e.defense}</span>
                     </div>
-                    <div className="h-1.5 rounded-sm bg-[#09131e] overflow-hidden mt-1">
+                    <div className="h-2 rounded-sm bg-[#09131e] overflow-hidden mt-1">
                       <div
                         className={`h-full transition-all duration-100 ${
                           e.isBoss && e.bossPhase === 2 ? 'bg-[#f59e0b]' : 'bg-[#e05246]'
@@ -1130,17 +1196,17 @@ export function GameHud() {
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                    <div className="flex items-center justify-between gap-2 text-[9px] font-mono-num text-[#d8cbb0] mt-0.5">
+                    <div className="flex items-center justify-between gap-2 text-xs font-mono-num text-[#e6dac3] mt-0.5">
                       <span>
                         {Math.ceil(e.hp)}/{e.maxHp} HP
                       </span>
                       {e.telegraphTimer > 0 ? (
-                        <span className="text-[#ff8375] font-bold truncate max-w-[110px]">
+                        <span className="text-[#ff9185] font-bold truncate max-w-[125px]">
                           {e.isBoss && e.telegraphAttackName ? e.telegraphAttackName : 'DODGE!'}
                         </span>
                       ) : (wound.tier === 'bloodied' || wound.tier === 'critical') ? (
                         <span
-                          className="font-bold uppercase tracking-wider px-1 rounded-xs"
+                          className="font-bold uppercase tracking-wider px-1.5 rounded-xs"
                           style={{
                             color: '#fff',
                             backgroundColor: wound.badgeColor,
@@ -1157,7 +1223,7 @@ export function GameHud() {
                           return (
                             <span
                               key={st.id}
-                              className={`px-1 py-0.2 rounded-xs border text-[8.5px] font-mono-num font-bold ${meta.cls}`}
+                              className={`px-1.5 py-0.5 rounded-xs border text-xs font-mono-num font-bold ${meta.cls}`}
                             >
                               {meta.label} {st.timeLeft.toFixed(0)}s
                             </span>
@@ -1166,7 +1232,7 @@ export function GameHud() {
                         {(e.activeBuffs ?? []).map((buff) => (
                           <span
                             key={buff.kind}
-                            className="px-1 py-0.2 rounded-xs border text-[8.5px] font-mono-num font-bold text-[#0b1521]"
+                            className="px-1.5 py-0.5 rounded-xs border text-xs font-mono-num font-bold text-[#0b1521]"
                             style={{
                               backgroundColor: buff.color,
                               borderColor: '#ffffffaa',
@@ -1219,17 +1285,51 @@ export function GameHud() {
         </>
       )}
 
-      {/* TOAST NOTIFICATIONS (Non-blocking, offset below Enemy HP strip during open-world fights) */}
+      {/* CENTER-OF-GAZE COMBAT ARC: Keeps urgent Dodge pips, Low-Stamina & Telegraph alert near focal playfield */}
+      {openWorldFight && !activePanel && !activeBossRuntime?.ultimateCutsceneActive && (
+        <div
+          data-testid="center-gaze-combat-arc"
+          className="fixed left-1/2 bottom-[21%] -translate-x-1/2 z-20 pointer-events-none flex flex-col items-center gap-1.5"
+        >
+          {openWorldFight.enemies.some((e) => e.hp > 0 && e.telegraphTimer > 0) && (
+            <div className="px-3 py-1 rounded bg-[#6b1414]/95 border border-[#ff8375] text-[#fff2ef] text-xs font-display font-bold uppercase tracking-wider shadow-lg flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-[#ffd05b]" />
+              <span>Incoming Strike · Dodge [{promptBadge('dodge')}]</span>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2.5 px-3 py-1 rounded-md bg-[#0b1826]/86 border border-[#d4a24c]/35">
+            <div className="flex items-center gap-1.5" aria-label="Dodge charges">
+              {Array.from({ length: openWorldFight.maxDodgeCharges }).map((_, i) => {
+                const filled = i < openWorldFight.dodgeCharges;
+                return (
+                  <span
+                    key={i}
+                    className={`inline-block w-2.5 h-2.5 rotate-45 border ${
+                      filled
+                        ? 'bg-[#64e8dc] border-[#b5fff6]'
+                        : 'bg-transparent border-[#7f9bb3]'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+            {stamPct < 30 && (
+              <span className="text-xs font-mono-num font-bold text-[#ffd05b]">
+                LOW STA {stamPct}%
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TOAST NOTIFICATIONS (Bottom-right upper lane during combat so Enemy Boss bars stay unobstructed) */}
       {toasts.length > 0 && (
         <div
-          className={`fixed left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 w-[90vw] max-w-md pointer-events-none ${
+          className={`fixed z-30 flex flex-col gap-1.5 w-[90vw] max-w-md pointer-events-none ${
             openWorldFight
-              ? recruitedSquad.length > 1
-                ? 'top-[304px] sm:top-[116px]'
-                : 'top-[256px] sm:top-[116px]'
-              : recruitedSquad.length > 1
-                ? 'top-[224px] sm:top-4'
-                : 'top-[174px] sm:top-4'
+              ? 'right-4 bottom-28 items-end'
+              : 'left-1/2 -translate-x-1/2 top-4 items-center'
           }`}
         >
           {toasts.map((t) => {
@@ -1254,7 +1354,7 @@ export function GameHud() {
       )}
 
       {/* BOTTOM AREA: Open-World Combat Bar + Contextual Prompt + Mobile Touch Pad + Bottom Dock */}
-      <div className="flex flex-col items-center gap-2">
+      <div className="flex flex-col items-center gap-2 origin-bottom" style={cornerScaleStyle}>
         {/* OPEN-WORLD FREE-ROAM ACTION BAR (Fighting-Style Kit + Resource Meter + Aim Mode + Boss Ultimate) */}
         {openWorldFight && !activePanel && !activeBossRuntime?.ultimateCutsceneActive && (
           <div className="flex flex-col items-center gap-1.5 max-w-[96vw]">
@@ -1378,34 +1478,51 @@ export function GameHud() {
               {(() => {
                 const cd = openWorldFight.cooldowns.weapon ?? 0;
                 const onCd = cd > 0.05;
+                const cdPct = onCd ? Math.min(100, Math.round((cd / 0.85) * 100)) : 0;
                 const basicLabel = attackSlots.jPower?.name ?? attackSlots.jWeapon.name;
                 return (
                   <button
                     type="button"
                     tabIndex={-1}
                     data-testid="ow-attack-btn"
-                    disabled={onCd}
                     onMouseEnter={() => {
                       simWorld.hoveredPreviewSlot = 'J';
                     }}
                     onMouseLeave={() => {
                       simWorld.hoveredPreviewSlot = null;
                     }}
+                    onFocus={() => {
+                      simWorld.hoveredPreviewSlot = 'J';
+                    }}
+                    onBlur={() => {
+                      simWorld.hoveredPreviewSlot = null;
+                    }}
                     onClick={(e) => {
                       e.currentTarget.blur();
+                      if (onCd) {
+                        soundFx.playUiError();
+                        return;
+                      }
                       openWorldAttack();
                     }}
-                    title={`${basicLabel} (${attackSlots.jWeapon.name} · ${attackSlots.jWeapon.damageDice})`}
-                    className={`relative px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+                    title={`${basicLabel} [${promptBadge('attack')}] (${attackSlots.jWeapon.name} · ${attackSlots.jWeapon.damageDice})`}
+                    className={`relative overflow-hidden px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer border ${
                       onCd
-                        ? 'bg-[#132232] text-[#7c94a8] border-[#324a61]'
+                        ? 'bg-[#132232] text-[#a5bccf] border-[#324a61]'
                         : 'bg-[#c84236] hover:bg-[#dc4f43] text-[#fff6e5] border-[#f4c96b]'
                     }`}
                   >
-                    <Swords className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">{basicLabel}</span>
-                    <span className="sm:hidden">Strike</span>
-                    <span className="font-mono-num text-[10px] opacity-90">
+                    {onCd && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-y-0 left-0 bg-[#07111c]/65 pointer-events-none"
+                        style={{ width: `${cdPct}%` }}
+                      />
+                    )}
+                    <Swords className="w-3.5 h-3.5 relative z-10" />
+                    <span className="hidden sm:inline relative z-10">{basicLabel}</span>
+                    <span className="sm:hidden relative z-10">Strike</span>
+                    <span className="font-mono-num text-xs opacity-95 relative z-10">
                       {onCd ? `${cd.toFixed(1)}s` : `[${promptBadge('attack')}]`}
                     </span>
                   </button>
@@ -1421,7 +1538,9 @@ export function GameHud() {
               ).map(({ keyLabel, actionId, testId, power }) => {
                 if (!power) return null;
                 const cd = openWorldFight.cooldowns[power.id] ?? 0;
+                const maxCd = Math.max(1, power.openWorld?.cooldownSeconds ?? 4);
                 const onCd = cd > 0.05;
+                const cdPct = onCd ? Math.min(100, Math.round((cd / maxCd) * 100)) : 0;
                 const resCost = power.openWorld?.resourceCost ?? 0;
                 const curRes =
                   openWorldFight.classResources[activeFighter.id]?.value ??
@@ -1434,33 +1553,49 @@ export function GameHud() {
                     type="button"
                     tabIndex={-1}
                     data-testid={testId}
-                    disabled={disabled}
                     onMouseEnter={() => {
                       simWorld.hoveredPreviewSlot = keyLabel;
                     }}
                     onMouseLeave={() => {
                       simWorld.hoveredPreviewSlot = null;
                     }}
+                    onFocus={() => {
+                      simWorld.hoveredPreviewSlot = keyLabel;
+                    }}
+                    onBlur={() => {
+                      simWorld.hoveredPreviewSlot = null;
+                    }}
                     onClick={(e) => {
                       e.currentTarget.blur();
+                      if (disabled) {
+                        soundFx.playUiError();
+                        return;
+                      }
                       openWorldAttack(power.id);
                     }}
-                    title={`${power.description} (${power.damageDice} · ${power.staminaCost} STA${resCost > 0 ? ` · ${resCost} ${attackSlots.kit.resource.label}` : ''})`}
-                    className={`px-2.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+                    title={`${power.name} [${promptBadge(actionId)}]: ${power.description} (${power.damageDice} · ${power.staminaCost} STA${resCost > 0 ? ` · ${resCost} ${attackSlots.kit.resource.label}` : ''})`}
+                    className={`relative overflow-hidden px-2.5 py-2 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer border ${
                       disabled
-                        ? 'bg-[#122030] text-[#7d95aa] border-[#2e455c]'
+                        ? 'bg-[#122030] text-[#9bb4c9] border-[#2e455c]'
                         : 'bg-[#1a344c] hover:bg-[#234869] text-[#f5ebd6] border-[#d4a24c]/55'
                     }`}
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-[#f4c96b]" />
-                    <span className="hidden sm:inline">{power.name}</span>
-                    <span className="sm:hidden">{power.name.split(' ')[0]}</span>
+                    {onCd && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-y-0 left-0 bg-[#07111c]/65 pointer-events-none"
+                        style={{ width: `${cdPct}%` }}
+                      />
+                    )}
+                    <Sparkles className="w-3.5 h-3.5 text-[#f4c96b] relative z-10" />
+                    <span className="hidden sm:inline relative z-10">{power.name}</span>
+                    <span className="sm:hidden relative z-10">{power.name.split(' ')[0]}</span>
                     {resCost > 0 && (
-                      <span className="font-mono-num text-[9.5px] px-1 rounded-xs bg-[#0d1d2e] text-[#f4c96b]">
+                      <span className="font-mono-num text-xs px-1 rounded-xs bg-[#0d1d2e] text-[#f4c96b] relative z-10">
                         {resCost}
                       </span>
                     )}
-                    <span className="font-mono-num text-[10px] text-[#4fd1c5]">
+                    <span className="font-mono-num text-xs text-[#64e8dc] relative z-10">
                       {onCd ? `${cd.toFixed(1)}s` : `[${promptBadge(actionId)}]`}
                     </span>
                   </button>
@@ -1474,7 +1609,9 @@ export function GameHud() {
                   openWorldFight.cooldowns['team-combo'] ?? 0,
                   openWorldFight.cooldowns[combo.id] ?? 0,
                 );
+                const maxCd = Math.max(1, combo.openWorld?.cooldownSeconds ?? 8);
                 const onCd = cd > 0.05;
+                const cdPct = onCd ? Math.min(100, Math.round((cd / maxCd) * 100)) : 0;
                 const resCost = combo.openWorld?.resourceCost ?? 0;
                 const curRes =
                   openWorldFight.classResources[activeFighter.id]?.value ??
@@ -1488,35 +1625,51 @@ export function GameHud() {
                     type="button"
                     tabIndex={-1}
                     data-testid="ow-combo-btn"
-                    disabled={disabled}
                     onMouseEnter={() => {
                       simWorld.hoveredPreviewSlot = 'I';
                     }}
                     onMouseLeave={() => {
                       simWorld.hoveredPreviewSlot = null;
                     }}
+                    onFocus={() => {
+                      simWorld.hoveredPreviewSlot = 'I';
+                    }}
+                    onBlur={() => {
+                      simWorld.hoveredPreviewSlot = null;
+                    }}
                     onClick={(e) => {
                       e.currentTarget.blur();
+                      if (disabled) {
+                        soundFx.playUiError();
+                        return;
+                      }
                       openWorldTeamCombo();
                     }}
-                    title={`Style Burst [I]: ${combo.name} — ${combo.description} (${combo.staminaCost} STA${resCost > 0 ? ` · ${resCost} ${attackSlots.kit.resource.label}` : ''})`}
-                    className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer border transition-colors ${
+                    title={`Style Burst [${promptBadge('teamCombo')}]: ${combo.name} — ${combo.description} (${combo.staminaCost} STA${resCost > 0 ? ` · ${resCost} ${attackSlots.kit.resource.label}` : ''})`}
+                    className={`relative overflow-hidden px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer border ${
                       isChargingThis
-                        ? 'bg-[#8a4d12] text-[#fff6e5] border-[#fef08a] animate-pulse'
+                        ? 'bg-[#8a4d12] text-[#fff6e5] border-[#fef08a]'
                         : disabled
-                          ? 'bg-[#181e2a] text-[#7d95aa] border-[#364457]'
+                          ? 'bg-[#181e2a] text-[#9bb4c9] border-[#364457]'
                           : 'bg-[#6b3c14] hover:bg-[#824b1b] text-[#fff3cf] border-[#f4c96b]'
                     }`}
                   >
-                    <Users className="w-3.5 h-3.5 text-[#f4c96b]" />
-                    <span className="hidden md:inline">{combo.name}</span>
-                    <span className="md:hidden">Burst</span>
+                    {onCd && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-y-0 left-0 bg-[#07111c]/65 pointer-events-none"
+                        style={{ width: `${cdPct}%` }}
+                      />
+                    )}
+                    <Users className="w-3.5 h-3.5 text-[#f4c96b] relative z-10" />
+                    <span className="hidden md:inline relative z-10">{combo.name}</span>
+                    <span className="md:hidden relative z-10">Burst</span>
                     {resCost > 0 && (
-                      <span className="font-mono-num text-[10px] px-1 rounded bg-[#2b1708] text-[#f4c96b]">
+                      <span className="font-mono-num text-xs px-1 rounded bg-[#2b1708] text-[#f4c96b] relative z-10">
                         {resCost}
                       </span>
                     )}
-                    <span className="font-mono-num text-[10px] text-[#ffd97d]">
+                    <span className="font-mono-num text-xs text-[#ffd97d] relative z-10">
                       {isChargingThis ? 'CHG' : onCd ? `${cd.toFixed(1)}s` : `[${promptBadge('teamCombo')}]`}
                     </span>
                   </button>
@@ -1525,50 +1678,77 @@ export function GameHud() {
 
               <div className="w-px h-7 bg-[#d4a24c]/30 hidden sm:block" />
 
-              {/* Prominent Speed-Scaled DODGE Button [U] */}
-              <button
-                type="button"
-                tabIndex={-1}
-                data-testid="ow-dodge-btn"
-                disabled={openWorldFight.dodgeCharges <= 0}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  openWorldDodge();
-                }}
-                title={`High-speed Dodge [U / Ctrl] · SPD ${activeFighter.stats.speed} grants ${dodgeProfile.maxCharges} charges & ${dodgeProfile.cooldownSeconds}s recharge`}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 cursor-pointer border transition-colors ${
-                  openWorldFight.dodgeCharges > 0
-                    ? 'bg-[#134e4a] hover:bg-[#196661] text-[#d6fff9] border-[#3be3cf]'
-                    : 'bg-[#10202e] text-[#748fa6] border-[#324c63]'
-                }`}
-              >
-                <Wind className="w-4 h-4 text-[#3be3cf]" />
-                <div className="text-left leading-tight">
-                  <div className="flex items-center gap-1.5">
-                    <span>DODGE [{promptBadge('dodge')}]</span>
-                    <span className="font-mono-num text-[10px] text-[#f4c96b]">
-                      {openWorldFight.dodgeCharges}/{openWorldFight.maxDodgeCharges}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1 mt-0.5">
-                    {Array.from({ length: openWorldFight.maxDodgeCharges }).map((_, i) => (
+              {/* Prominent Speed-Scaled DODGE Button with Hollow vs Solid Diamond Pips & Cooldown Sweep */}
+              {(() => {
+                const dodgeEmpty = openWorldFight.dodgeCharges <= 0;
+                const dodgeSweepPct =
+                  openWorldFight.dodgeCooldownTimer > 0 && openWorldFight.dodgeCooldownDuration > 0
+                    ? Math.min(
+                        100,
+                        Math.round(
+                          (openWorldFight.dodgeCooldownTimer / openWorldFight.dodgeCooldownDuration) *
+                            100,
+                        ),
+                      )
+                    : 0;
+                return (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="ow-dodge-btn"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      if (dodgeEmpty) {
+                        soundFx.playUiError();
+                        return;
+                      }
+                      openWorldDodge();
+                    }}
+                    title={`High-speed Dodge [${promptBadge('dodge')}] · SPD ${activeFighter.stats.speed} grants ${dodgeProfile.maxCharges} charges & ${dodgeProfile.cooldownSeconds}s recharge`}
+                    className={`relative overflow-hidden px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 cursor-pointer border ${
+                      !dodgeEmpty
+                        ? 'bg-[#134e4a] hover:bg-[#196661] text-[#d6fff9] border-[#3be3cf]'
+                        : 'bg-[#10202e] text-[#a5bccf] border-[#324c63]'
+                    }`}
+                  >
+                    {dodgeSweepPct > 0 && (
                       <span
-                        key={i}
-                        className={`inline-block w-2.5 h-1.5 rounded-xs ${
-                          i < openWorldFight.dodgeCharges ? 'bg-[#3be3cf]' : 'bg-[#243c4d]'
-                        }`}
+                        aria-hidden="true"
+                        className="absolute inset-y-0 left-0 bg-[#07111c]/55 pointer-events-none"
+                        style={{ width: `${dodgeSweepPct}%` }}
                       />
-                    ))}
-                    <span className="font-mono-num text-[9px] text-[#9ec7d8] ml-1">
-                      {openWorldFight.dodgeCooldownTimer > 0
-                        ? `${openWorldFight.dodgeCooldownTimer.toFixed(1)}s`
-                        : `${openWorldFight.dodgeCooldownDuration}s CD`}
-                    </span>
-                  </div>
-                </div>
-              </button>
+                    )}
+                    <Wind className="w-4 h-4 text-[#64e8dc] relative z-10" />
+                    <div className="text-left leading-tight relative z-10">
+                      <div className="flex items-center gap-1.5">
+                        <span>DODGE [{promptBadge('dodge')}]</span>
+                        <span className="font-mono-num text-xs text-[#f4c96b]">
+                          {openWorldFight.dodgeCharges}/{openWorldFight.maxDodgeCharges}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 mt-1">
+                        {Array.from({ length: openWorldFight.maxDodgeCharges }).map((_, i) => (
+                          <span
+                            key={i}
+                            className={`inline-block w-2 h-2 rotate-45 border ${
+                              i < openWorldFight.dodgeCharges
+                                ? 'bg-[#64e8dc] border-[#b5fff6]'
+                                : 'bg-transparent border-[#7f9bb3]'
+                            }`}
+                          />
+                        ))}
+                        <span className="font-mono-num text-xs text-[#c3d7e6] ml-0.5">
+                          {openWorldFight.dodgeCooldownTimer > 0
+                            ? `${openWorldFight.dodgeCooldownTimer.toFixed(1)}s`
+                            : `${openWorldFight.dodgeCooldownDuration}s CD`}
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })()}
 
-              {/* Shared Party Boss Ultimate Meter & [F] Trigger */}
+              {/* Shared Party Boss Ultimate Meter & Dynamic Interact Trigger */}
               {activeBossRuntime && (
                 <button
                   type="button"
@@ -1579,30 +1759,30 @@ export function GameHud() {
                     e.currentTarget.blur();
                     triggerBossUltimate();
                   }}
-                  title={`${activeUltimateSpec.name} (${activeUltimateSpec.damageDice}) — Press [F] when 100/100`}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 border transition-colors ${
+                  title={`${activeUltimateSpec.name} (${activeUltimateSpec.damageDice}) — Press [${promptBadge('ultimateInteract')}] when 100%`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-2 border ${
                     activeBossRuntime.ultimateReady
                       ? 'bg-[#7c2d12] hover:bg-[#9a3412] text-[#fef9c3] border-[#facc15] cursor-pointer shadow-md'
-                      : 'bg-[#10202e] text-[#9ec7d8] border-[#324c63] opacity-85'
+                      : 'bg-[#10202e] text-[#b8d4e6] border-[#324c63]'
                   }`}
                 >
                   <Sparkles
                     className={`w-4 h-4 ${
-                      activeBossRuntime.ultimateReady ? 'text-[#fde047]' : 'text-[#64748b]'
+                      activeBossRuntime.ultimateReady ? 'text-[#fde047]' : 'text-[#8aa4ba]'
                     }`}
                   />
-                  <div className="text-left leading-tight min-w-[96px]">
+                  <div className="text-left leading-tight min-w-[116px]">
                     <div className="flex items-center justify-between gap-1.5">
-                      <span className="font-display uppercase tracking-wider text-[10.5px]">
+                      <span className="font-display uppercase tracking-wider text-xs">
                         {activeBossRuntime.ultimateReady
                           ? `[${promptBadge('ultimateInteract')}] ULTIMATE`
                           : 'ULTIMATE'}
                       </span>
-                      <span className="font-mono-num text-[10px] text-[#f4c96b]">
+                      <span className="font-mono-num text-xs text-[#f4c96b]">
                         {Math.round(activeBossRuntime.ultimateMeter)}%
                       </span>
                     </div>
-                    <div className="h-1.5 rounded-xs bg-[#09131e] overflow-hidden mt-0.5">
+                    <div className="h-2 rounded-xs bg-[#09131e] overflow-hidden mt-0.5">
                       <div
                         data-testid="ow-boss-ultimate-meter"
                         className={`h-full transition-all duration-150 ${
@@ -1613,7 +1793,7 @@ export function GameHud() {
                         }}
                       />
                     </div>
-                    <div className="text-[9px] text-[#d8cbb0] truncate max-w-[122px] mt-0.5">
+                    <div className="text-xs text-[#e6dac3] truncate max-w-[160px] mt-0.5">
                       {activeUltimateSpec.name}
                     </div>
                   </div>
@@ -1629,7 +1809,7 @@ export function GameHud() {
                     e.currentTarget.blur();
                     cycleLockOnTarget(1);
                   }}
-                  title="Cycle Locked Enemy (Q / E)"
+                  title={`Cycle Locked Enemy (${promptBadge('targetPrev')} / ${promptBadge('targetNext')})`}
                   className="px-2 py-2 rounded-lg text-xs font-semibold bg-[#182e45] hover:bg-[#22405e] text-[#f4e5c4] border border-[#d4a24c]/40 flex items-center gap-1 cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />

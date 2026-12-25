@@ -858,6 +858,44 @@ export function getIslandGeologyProfile(island: IslandData): IslandGeologyProfil
         },
       ],
     };
+  } else if (island.id === 'corsair-cove') {
+    // Corsair's Cove (Tutorial Training Atoll): wide gentle sandy beach on north pier,
+    // flat central courtyard for sparring & supply gathering, scenic southern watchtower rise
+    profile = {
+      coastLobes: [
+        { freq: 2, phase: 0.4, amp: 0.08 },
+        { freq: 3, phase: 1.7, amp: 0.06 },
+      ],
+      baseReliefScale: 0.28,
+      terraceStrength: 0.08,
+      terraceHeight: 1.8,
+      mountains: [
+        {
+          name: 'Southern Watchtower Rise',
+          x: 2,
+          z: 24,
+          radius: 22,
+          height: 7.4,
+          sharpness: 1.15,
+          ridgeAngle: 0.1,
+          ridgeStretch: 1.25,
+        },
+      ],
+      plateaus: [
+        {
+          name: 'Training Courtyard',
+          x: 2,
+          z: -2,
+          rx: 26,
+          rz: 20,
+          rotation: 0,
+          elevation: 2.3,
+          cliffSharpness: 0.36,
+        },
+      ],
+      valleys: [],
+      rivers: [],
+    };
   } else {
     // Tiny Intermediate Islets & Sea-Stacks: organic multi-lobed coastlines + mini crag/mesa personality!
     const rng = createSeededRng(island.seed * 31 + 7);
@@ -1658,7 +1696,7 @@ export const SUNCREST_WORLD_BOUNDS = {
   minX: -640,
   maxX: 860,
   minZ: -880,
-  maxZ: 240,
+  maxZ: 340,
 } as const;
 
 /**

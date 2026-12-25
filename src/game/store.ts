@@ -64,6 +64,12 @@ import {
 import { soundFx } from './audio';
 import { loadDamageVisualsPreference, saveDamageVisualsPreference } from './combatHitFeedback';
 import {
+  UiAccessibilityPrefs,
+  loadUiPrefs,
+  sanitizeUiPrefs,
+  saveUiPrefs,
+} from './uiPreferences';
+import {
   OpenWorldFightState,
   cancelOpenWorldCharge,
   computeDodgeProfile,
@@ -217,6 +223,22 @@ import {
   randomizePvpMatchup,
   resizeTeamSelection,
 } from './pvpArena';
+import {
+  TUTORIAL_ENCOUNTER_ID,
+  TUTORIAL_ISLAND_ID,
+  TutorialSignalEvent,
+  TutorialState,
+  createInitialTutorialState,
+  createTutorialIsland,
+  createTutorialSparEncounter,
+  createTutorialSparEnemy,
+  dismissTutorialPopupState,
+  loadTutorialCompleted,
+  recordTutorialEvent,
+  reopenTutorialPopupState,
+  saveTutorialCompleted,
+  skipTutorialState,
+} from './tutorialEngine';
 
 export interface PvpCampaignSnapshot {
   phase: AppPhase;
@@ -411,6 +433,7 @@ export interface GameStoreState {
   // Combat Settings, Active Open-World Fighter & Fight States
   combatMode: CombatMode;
   showDamageVisuals: boolean;
+  uiPrefs: UiAccessibilityPrefs;
   activeCrewId: string;
   companionStatuses: Record<string, CompanionBehavior>;
   combat: CombatState | null;
@@ -452,6 +475,9 @@ export interface GameStoreState {
   // Notifications & Centralized Activity Logbook
   toasts: ToastMessage[];
   activityLog: ActivityLogEntry[];
+
+  // Tutorial Island & Onboarding Phase
+  tutorial: TutorialState;
 
   // Lifecycle Actions
   startGame: (silent?: boolean) => void;
@@ -499,6 +525,7 @@ export interface GameStoreState {
   setCombatMode: (mode: CombatMode) => void;
   toggleCombatMode: () => void;
   setShowDamageVisuals: (enabled: boolean) => void;
+  updateUiPrefs: (patch: Partial<UiAccessibilityPrefs>) => void;
   setActiveCrewMember: (crewId: string) => void;
   triggerNearbyInteraction: () => void;
   fastTravelToIsland: (islandId: string) => void;
@@ -701,6 +728,15 @@ export interface GameStoreState {
   startPvpMatch: (overrideConfig?: PvpMatchConfig) => void;
   rematchPvp: () => void;
   exitPvpArena: (reopenLobby?: boolean) => void;
+
+  // Tutorial Island Actions
+  startTutorial: () => void;
+  skipTutorial: () => void;
+  dismissTutorialPopup: () => void;
+  reopenTutorialPopup: () => void;
+  recordTutorialSignal: (event: TutorialSignalEvent) => void;
+  launchTutorialSpar: () => void;
+  sailTutorialToWindward: () => void;
 
   // Save / Load / JSON Database Import-Export
   saveGame: () => boolean;
@@ -1258,6 +1294,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     combatMode: 'open-world',
     showDamageVisuals: loadDamageVisualsPreference(),
+    uiPrefs: loadUiPrefs(),
     activeCrewId: 'capt-rowan',
     companionStatuses: {},
     combat: null,
@@ -1299,12 +1336,25 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     pvpCampaignSnapshot: null,
     toasts: [],
     activityLog: [],
+    tutorial: createInitialTutorialState(false, loadTutorialCompleted()),
 
     startGame: (silent = false) => {
       if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
       }
       const state = get();
+      // First-time interactive players start on Corsair's Cove (skippable Tutorial Island)
+      if (
+        !silent &&
+        !state.hasSave &&
+        !state.tutorial.completed &&
+        !state.tutorial.skipped &&
+        !loadTutorialCompleted()
+      ) {
+        state.startTutorial();
+        return;
+      }
+
       const targetMode: GameMode = state.isSailing ? 'sailing' : 'exploration';
       const ok = transitionToMode(targetMode, 'start_game', ({ cleanupPatch }) => {
         set({
@@ -1320,6 +1370,248 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         });
       });
       if (ok && !silent) soundFx.playSailHorn();
+    },
+
+    startTutorial: () => {
+      if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      const state = get();
+      const tutIsland = createTutorialIsland();
+      const land = getIslandLandingWorldPos(tutIsland);
+      const dock = getIslandDockWorldPos(tutIsland);
+      const ok = transitionToMode('exploration', 'start_game', ({ cleanupPatch }) => {
+        simWorld.playerPos.x = land.x;
+        simWorld.playerPos.y = Math.max(0.4, land.y + 0.12);
+        simWorld.playerPos.z = land.z;
+        simWorld.playerVel = { x: 0, y: 0, z: 0 };
+        simWorld.playerGrounded = true;
+        // Face south-inland toward the sunlit courtyard, supply crate, sparring ring & watchtower
+        simWorld.playerYaw = 0;
+        simWorld.cameraYaw = Math.PI;
+        simWorld.cameraPitch = 0.34;
+        simWorld.playerMode = 'walk';
+        simWorld.shipPos.x = dock.x + Math.sin(dock.yaw) * 4.5;
+        simWorld.shipPos.y = 0.25;
+        simWorld.shipPos.z = dock.z + Math.cos(dock.yaw) * 4.5;
+        simWorld.shipYaw = dock.yaw;
+        simWorld.shipSpeed = 0;
+        simWorld.sailOpen = false;
+        simWorld.shipHydro.x = simWorld.shipPos.x;
+        simWorld.shipHydro.z = simWorld.shipPos.z;
+        simWorld.shipHydro.yaw = simWorld.shipYaw;
+        simWorld.shipHydro.sailGear = 'stopped';
+        simWorld.shipHydro.surgeSpeed = 0;
+        resetTransientCombatSim(simWorld);
+        placeCompanionsNearPlayer(state.db, state.activeCrewId);
+
+        set({
+          ...cleanupPatch,
+          phase: 'playing',
+          pausedFromPhase: null,
+          activePanel: null,
+          activeStoryBeatModalId: null,
+          openWorldFight: null,
+          combat: null,
+          navalBattle: null,
+          escapeState: null,
+          isSailing: false,
+          hudMode: 'walk',
+          hudSailGear: 'stopped',
+          currentIslandId: TUTORIAL_ISLAND_ID,
+          currentZoneName: tutIsland.zones?.[0]?.name ?? 'Training Pier & Sandy Quay',
+          currentSeason: 'spring',
+          clearedEncounters: state.clearedEncounters.filter((id) => id !== TUTORIAL_ENCOUNTER_ID),
+          gatheredNodes: state.gatheredNodes.filter((id) => !id.startsWith('res-tut-')),
+          openedChests: state.openedChests.filter((id) => !id.startsWith('chest-tut-')),
+          tutorial: createInitialTutorialState(true, false),
+        });
+      });
+      if (ok) {
+        soundFx.playSailHorn();
+        get().pushToast(
+          "Welcome to Corsair's Cove! Complete the training missions or Skip Tutorial anytime.",
+          'gold',
+        );
+      }
+    },
+
+    skipTutorial: () => {
+      const state = get();
+      saveTutorialCompleted(true);
+      const windward =
+        state.db.islands.find((i) => i.id === 'windward-cay') ?? state.db.islands[0];
+      const land = getIslandLandingWorldPos(windward);
+      const dock = getIslandDockWorldPos(windward);
+
+      const moveToWindward = () => {
+        simWorld.playerPos.x = land.x;
+        simWorld.playerPos.y = Math.max(0.4, land.y + 0.12);
+        simWorld.playerPos.z = land.z;
+        simWorld.playerVel = { x: 0, y: 0, z: 0 };
+        simWorld.playerGrounded = true;
+        simWorld.playerYaw = Math.PI;
+        simWorld.cameraYaw = 0;
+        simWorld.playerMode = 'walk';
+        simWorld.shipPos.x = dock.x + Math.sin(dock.yaw) * 4.5;
+        simWorld.shipPos.y = 0.25;
+        simWorld.shipPos.z = dock.z + Math.cos(dock.yaw) * 4.5;
+        simWorld.shipYaw = dock.yaw;
+        simWorld.shipSpeed = 0;
+        simWorld.sailOpen = false;
+        simWorld.shipHydro.x = simWorld.shipPos.x;
+        simWorld.shipHydro.z = simWorld.shipPos.z;
+        simWorld.shipHydro.yaw = simWorld.shipYaw;
+        simWorld.shipHydro.sailGear = 'stopped';
+        simWorld.shipHydro.surgeSpeed = 0;
+        resetTransientCombatSim(simWorld);
+        placeCompanionsNearPlayer(state.db, state.activeCrewId);
+      };
+
+      const onTutorialIsland =
+        state.currentIslandId === TUTORIAL_ISLAND_ID ||
+        state.openWorldFight?.encounterId === TUTORIAL_ENCOUNTER_ID;
+
+      const nextTut = skipTutorialState(state.tutorial);
+      if (onTutorialIsland) {
+        transitionToMode('exploration', 'start_game', ({ cleanupPatch }) => {
+          moveToWindward();
+          set({
+            ...cleanupPatch,
+            phase: 'playing',
+            pausedFromPhase: null,
+            activePanel: null,
+            openWorldFight: null,
+            combat: null,
+            navalBattle: null,
+            escapeState: null,
+            isSailing: false,
+            hudMode: 'walk',
+            hudSailGear: 'stopped',
+            currentIslandId: windward.id,
+            currentZoneName: windward.zones?.[0]?.name ?? 'Blossom Harbor Quay',
+            currentSeason: windward.seasonProfile?.primarySeason ?? 'spring',
+            tutorial: nextTut,
+          });
+        });
+      } else {
+        set({
+          tutorial: nextTut,
+          phase: state.phase === 'paused' ? 'playing' : state.phase,
+          pausedFromPhase: null,
+        });
+      }
+      soundFx.playSailHorn();
+      get().pushToast('Tutorial skipped — Welcome to Windward Cay! Set your own course.', 'teal');
+    },
+
+    dismissTutorialPopup: () => {
+      if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      set((s) => ({ tutorial: dismissTutorialPopupState(s.tutorial) }));
+    },
+
+    reopenTutorialPopup: () => {
+      set((s) => ({ tutorial: reopenTutorialPopupState(s.tutorial) }));
+    },
+
+    recordTutorialSignal: (event) => {
+      const state = get();
+      if (!state.tutorial.active) return;
+      const res = recordTutorialEvent(state.tutorial, event);
+      if (res.state === state.tutorial) return;
+
+      set({
+        tutorial: res.state,
+        ...(res.rewardGold > 0 ? { gold: state.gold + res.rewardGold } : {}),
+      });
+
+      if (res.missionCompleted) {
+        soundFx.playVictory();
+        if (res.tutorialFinished) {
+          saveTutorialCompleted(true);
+          get().pushToast(
+            `Training Complete! +${res.rewardGold}G — Suncrest Sea awaits!`,
+            'gold',
+          );
+        } else {
+          get().pushToast(
+            `Tutorial Mission Complete: ${res.missionCompleted.title} (+${res.rewardGold}G)!`,
+            'gold',
+          );
+        }
+      }
+    },
+
+    launchTutorialSpar: () => {
+      const state = get();
+      if (state.tutorial.popupOpen) {
+        set((s) => ({ tutorial: dismissTutorialPopupState(s.tutorial) }));
+      }
+      state.startCombatEncounter(TUTORIAL_ENCOUNTER_ID);
+    },
+
+    sailTutorialToWindward: () => {
+      const state = get();
+      saveTutorialCompleted(true);
+      const windward =
+        state.db.islands.find((i) => i.id === 'windward-cay') ?? state.db.islands[0];
+      const land = getIslandLandingWorldPos(windward);
+      const dock = getIslandDockWorldPos(windward);
+
+      const finalRes = recordTutorialEvent(state.tutorial, { type: 'docked_windward' });
+      const bonusGold = finalRes.rewardGold;
+      transitionToMode('exploration', 'start_game', ({ cleanupPatch }) => {
+        simWorld.playerPos.x = land.x;
+        simWorld.playerPos.y = Math.max(0.4, land.y + 0.12);
+        simWorld.playerPos.z = land.z;
+        simWorld.playerVel = { x: 0, y: 0, z: 0 };
+        simWorld.playerGrounded = true;
+        simWorld.playerYaw = Math.PI;
+        simWorld.cameraYaw = 0;
+        simWorld.playerMode = 'walk';
+        simWorld.shipPos.x = dock.x + Math.sin(dock.yaw) * 4.5;
+        simWorld.shipPos.y = 0.25;
+        simWorld.shipPos.z = dock.z + Math.cos(dock.yaw) * 4.5;
+        simWorld.shipYaw = dock.yaw;
+        simWorld.shipSpeed = 0;
+        simWorld.sailOpen = false;
+        simWorld.shipHydro.x = simWorld.shipPos.x;
+        simWorld.shipHydro.z = simWorld.shipPos.z;
+        simWorld.shipHydro.yaw = simWorld.shipYaw;
+        simWorld.shipHydro.sailGear = 'stopped';
+        simWorld.shipHydro.surgeSpeed = 0;
+        resetTransientCombatSim(simWorld);
+        placeCompanionsNearPlayer(state.db, state.activeCrewId);
+
+        set({
+          ...cleanupPatch,
+          phase: 'playing',
+          activePanel: null,
+          openWorldFight: null,
+          isSailing: false,
+          hudMode: 'walk',
+          hudSailGear: 'stopped',
+          currentIslandId: windward.id,
+          currentZoneName: windward.zones?.[0]?.name ?? 'Blossom Harbor Quay',
+          currentSeason: windward.seasonProfile?.primarySeason ?? 'spring',
+          gold: state.gold + bonusGold,
+          tutorial: {
+            ...finalRes.state,
+            active: false,
+            completed: true,
+            popupOpen: false,
+          },
+        });
+      });
+      soundFx.playVictory();
+      get().pushToast(
+        bonusGold > 0
+          ? `Arrived at Windward Cay! Tutorial Graduated (+${bonusGold}G)!`
+          : 'Arrived at Windward Cay — Your Suncrest Sea adventure begins!',
+        'gold',
+      );
     },
 
     pauseGame: () => {
@@ -1550,8 +1842,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     if (!state.isSailing) {
       const onTinyIslet = isTinyIntermediateIslet(state.currentIslandId);
+      const onTutorialIsland = state.currentIslandId === TUTORIAL_ISLAND_ID;
       // Check if departing this island triggers Escape the Island (not allied OR Navy patrol in sight!)
-      if (!onTinyIslet) {
+      if (!onTinyIslet && !onTutorialIsland) {
         const currentIsland =
           state.db.islands.find((i) => i.id === state.currentIslandId) ??
           findNearestIsland(state.db.islands, simWorld.playerPos.x, simWorld.playerPos.z).island;
@@ -1571,7 +1864,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         }
       }
 
-      // Safe departure from allied harbor or uncharted tiny islet -> board ship normally
+      // Safe departure from allied harbor, tutorial atoll, or uncharted tiny islet -> board ship normally
       simWorld.playerMode = 'sail';
       simWorld.sailOpen = true;
       simWorld.shipHydro.x = simWorld.shipPos.x;
@@ -1585,11 +1878,13 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       set({ isSailing: true, hudMode: 'sail', hudSailGear: 'half', activePanel: null });
       soundFx.playSailHorn();
       state.pushToast(`Boarded ${state.ship.name} — Set sail across Suncrest Sea!`, 'teal');
+      state.recordTutorialSignal({ type: 'boarded_ship' });
     } else {
-      // Disembark to nearest major island or tiny intermediate islet if close enough, otherwise swim beside ship
+      // Disembark to nearest major island, tutorial island, or tiny intermediate islet if close enough
       const dockableIslands = [
         ...state.db.islands,
         ...TINY_INTERMEDIATE_ISLETS,
+        createTutorialIsland(),
         createSaga2PreviewIsland(state.saga2Biome),
       ];
       const { island, distance } = findNearestIsland(dockableIslands, simWorld.shipPos.x, simWorld.shipPos.z);
@@ -1622,6 +1917,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           unlockedIslands: unlocked,
         });
         state.pushToast(`Docked at ${island.name} — Fast travel unlocked!`, 'gold');
+        if (island.id === 'windward-cay') {
+          state.recordTutorialSignal({ type: 'docked_windward' });
+        }
       } else {
         simWorld.shipSpeed = 0;
         simWorld.sailOpen = false;
@@ -1637,7 +1935,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
   dockAtNearestIsland: () => {
     const state = get();
-    const { island } = findNearestIsland(state.db.islands, simWorld.shipPos.x, simWorld.shipPos.z);
+    const allDockables = [...state.db.islands, createTutorialIsland()];
+    const { island } = findNearestIsland(allDockables, simWorld.shipPos.x, simWorld.shipPos.z);
     const land = getIslandLandingWorldPos(island);
     const dock = getIslandDockWorldPos(island);
     simWorld.shipPos.x = dock.x + Math.sin(dock.yaw) * 4.5;
@@ -1661,6 +1960,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     });
     soundFx.playSailHorn();
     state.pushToast(`Docked safely at ${island.name}.`, 'gold');
+    if (island.id === 'windward-cay') {
+      state.recordTutorialSignal({ type: 'docked_windward' });
+    }
   },
 
   setLockOnEnabled: (enabled) => {
@@ -1686,13 +1988,18 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           lockedTargetLabel: nearest.name,
         });
         state.pushToast(`Lock-On ON: ${nearest.name}`, 'crimson');
+        state.recordTutorialSignal({ type: 'toggled_lock' });
         return;
       }
     }
 
-    const island = state.db.islands.find((i) => i.id === state.currentIslandId) ?? state.db.islands[0];
+    const allIslands = [...state.db.islands, createTutorialIsland()];
+    const island = allIslands.find((i) => i.id === state.currentIslandId) ?? state.db.islands[0];
     if (island.encounterId && !state.clearedEncounters.includes(island.encounterId)) {
-      const enc = state.db.encounters.find((e) => e.id === island.encounterId);
+      const enc =
+        island.encounterId === TUTORIAL_ENCOUNTER_ID
+          ? createTutorialSparEncounter()
+          : state.db.encounters.find((e) => e.id === island.encounterId);
       set({
         lockOnEnabled: true,
         lockedTargetId: island.encounterId,
@@ -1707,6 +2014,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       });
       state.pushToast('Lock-On ON: Grand Navy Patrol Cutter', 'navy');
     }
+    state.recordTutorialSignal({ type: 'toggled_lock' });
   },
 
   toggleTargetLock: () => {
@@ -1734,6 +2042,13 @@ export const useGameStore = create<GameStoreState>((set, get) => {
   setShowDamageVisuals: (enabled) => {
     saveDamageVisualsPreference(enabled);
     set({ showDamageVisuals: enabled });
+  },
+
+  updateUiPrefs: (patch) => {
+    const next = sanitizeUiPrefs({ ...get().uiPrefs, ...patch });
+    saveUiPrefs(next);
+    inputController.setSprintMode(next.sprintMode);
+    set({ uiPrefs: next });
   },
 
   setCombatMode: (mode) => {
@@ -2108,7 +2423,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     let xpReward = 60;
     let foundIslandId = state.currentIslandId;
 
-    for (const isl of state.db.islands) {
+    for (const isl of [...state.db.islands, createTutorialIsland()]) {
       const lm = isl.landmarks.find((l) => l.id === landmarkId);
       if (lm) {
         foundName = lm.name;
@@ -2146,6 +2461,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const allIslands = [
       ...state.db.islands,
       ...TINY_INTERMEDIATE_ISLETS,
+      createTutorialIsland(),
       createSaga2PreviewIsland(state.saga2Biome),
     ];
     const island = allIslands.find((i) => i.id === islandId);
@@ -2175,6 +2491,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       'teal',
     );
     state.progressQuestObjective('gather', node.itemId, 1);
+    if (!gathererName) {
+      state.recordTutorialSignal({ type: 'gathered_supply' });
+    }
   },
 
   openChest: (islandId, chestId) => {
@@ -2183,6 +2502,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const allIslands = [
       ...state.db.islands,
       ...TINY_INTERMEDIATE_ISLETS,
+      createTutorialIsland(),
       createSaga2PreviewIsland(state.saga2Biome),
     ];
     const island = allIslands.find((i) => i.id === islandId);
@@ -2204,6 +2524,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     });
     soundFx.playVictory();
     state.pushToast(`Opened ${chest.name}: +${chest.goldReward}G, ${summary.join(', ')}`, 'gold');
+    if (islandId === TUTORIAL_ISLAND_ID) {
+      state.recordTutorialSignal({ type: 'gathered_supply' });
+    }
   },
 
   recruitCrewMember: (crewId) => {
@@ -2763,7 +3086,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
   startCombatEncounter: (encounterId, opts) => {
     const state = get();
-    const encounter: EncounterData | undefined = state.db.encounters.find((e) => e.id === encounterId);
+    const isTutorialSpar = encounterId === TUTORIAL_ENCOUNTER_ID;
+    const encounter: EncounterData | undefined = isTutorialSpar
+      ? createTutorialSparEncounter()
+      : state.db.encounters.find((e) => e.id === encounterId);
     if (!encounter) return;
 
     const isStoryBeatEncounter = Boolean(
@@ -2773,29 +3099,33 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       opts?.entrySource ?? (isStoryBeatEncounter ? 'story' : 'exploration');
     const rivalCrewId = opts?.rivalCrewId ?? null;
 
-    const island = state.db.islands.find((i) => i.id === encounter.islandId) ?? state.db.islands[0];
+    const combatIslands = [...state.db.islands, createTutorialIsland()];
+    const island = combatIslands.find((i) => i.id === encounter.islandId) ?? state.db.islands[0];
     const spawnOffset = island.enemySpawnOffset ?? { x: 0, z: 0 };
     const arenaX = island.travelPosition.x + spawnOffset.x;
     const arenaZ = island.travelPosition.z + spawnOffset.z;
-    const arenaY = Math.max(0.5, getWorldTerrainHeight(state.db.islands, arenaX, arenaZ).height);
+    const arenaY = Math.max(0.5, getWorldTerrainHeight(combatIslands, arenaX, arenaZ).height);
+    const combatEnemiesDb = isTutorialSpar
+      ? [...state.db.enemies, createTutorialSparEnemy()]
+      : state.db.enemies;
 
     // OPEN-WORLD FREE-ROAM FIGHTING MODE (DBZ-style real-time + cooldowns + dice rolls + speed-scaled dodge)
-    if (state.combatMode === 'open-world') {
+    if (state.combatMode === 'open-world' || isTutorialSpar) {
       let launchedBoss = false;
       const ok = transitionToMode('open_world_combat', 'start_encounter', ({ cleanupPatch }) => {
         const activeFighter = getActiveCrewMember(state.db, state.activeCrewId);
         // If engaged from Map/far away or while sailing, position player cleanly facing the skirmish clearing
         const distToArena = Math.hypot(simWorld.playerPos.x - arenaX, simWorld.playerPos.z - arenaZ);
-        if (state.isSailing || distToArena > 22) {
-          const px = arenaX;
-          const pz = arenaZ + 8.5;
-          const py = Math.max(0.5, getWorldTerrainHeight(state.db.islands, px, pz).height);
+        if (state.isSailing || distToArena > 22 || isTutorialSpar) {
+          const px = arenaX - (isTutorialSpar ? 6.5 : 0);
+          const pz = arenaZ + (isTutorialSpar ? 0 : 8.5);
+          const py = Math.max(0.5, getWorldTerrainHeight(combatIslands, px, pz).height);
           simWorld.playerPos.x = px;
           simWorld.playerPos.y = py + 0.1;
           simWorld.playerPos.z = pz;
           simWorld.playerVel = { x: 0, y: 0, z: 0 };
-          simWorld.playerYaw = Math.PI; // face north toward enemies
-          simWorld.cameraYaw = 0; // camera right behind character
+          simWorld.playerYaw = isTutorialSpar ? Math.PI * 0.5 : Math.PI;
+          simWorld.cameraYaw = isTutorialSpar ? -Math.PI * 0.5 : 0;
           simWorld.playerMode = 'walk';
         }
         // Pull recruited companions into skirmish flanking positions near the active fighter
@@ -2805,10 +3135,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           encounter,
           activeFighter,
           squad: state.db.crew.filter((c) => c.recruited),
-          enemiesDb: state.db.enemies,
+          enemiesDb: combatEnemiesDb,
           classKitsDb: state.db.classKits,
           centerPos: { x: arenaX, y: arenaY, z: arenaZ },
-          getGroundHeight: (x, z) => getWorldTerrainHeight(state.db.islands, x, z).height,
+          getGroundHeight: (x, z) => getWorldTerrainHeight(combatIslands, x, z).height,
           entrySource,
           rivalCrewId,
         });
@@ -2835,6 +3165,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         });
       });
       if (!ok) return;
+      if (isTutorialSpar) {
+        get().recordTutorialSignal({ type: 'started_spar' });
+      }
       if (launchedBoss) {
         soundFx.playBossTelegraph();
         state.pushToast(BOSS_ONBOARDING_TOAST, 'gold');
@@ -2943,7 +3276,11 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       return;
     }
     if (res.dashToPos) {
-      const groundH = getWorldTerrainHeight(state.db.islands, res.dashToPos.x, res.dashToPos.z).height;
+      const groundH = getWorldTerrainHeight(
+        [...state.db.islands, createTutorialIsland()],
+        res.dashToPos.x,
+        res.dashToPos.z,
+      ).height;
       simWorld.playerPos.x = res.dashToPos.x;
       simWorld.playerPos.z = res.dashToPos.z;
       simWorld.playerPos.y = Math.max(0.4, groundH);
@@ -2971,6 +3308,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       soundFx.playSlash();
       simWorld.cameraShake = res.heavyKnockback ? 0.44 : 0.28;
     }
+    state.recordTutorialSignal({ type: power ? 'attacked_power' : 'attacked_basic' });
 
     // Check if all enemies are defeated!
     const living = res.fight.enemies.filter((e) => e.hp > 0);
@@ -3336,6 +3674,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     soundFx.playJump();
 
     set({ openWorldFight: res.fight });
+    state.recordTutorialSignal({ type: 'dodged' });
   },
 
   openWorldStepSimulation: (

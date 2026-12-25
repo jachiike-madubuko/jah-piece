@@ -298,6 +298,27 @@ class NauticalAudioEngine {
       setTimeout(() => this.playTone(n, 0.16, 'sawtooth', 0.065, n * 0.96), i * 130);
     });
   }
+
+  /** Subtle <60ms tactile tick when navigating menu/modal focus via keyboard or PS5 D-pad. */
+  public playUiFocus() {
+    this.playTone(540, 0.045, 'triangle', 0.032, 620);
+  }
+
+  /** Crisp confirm chime on button activation. */
+  public playUiConfirm() {
+    this.playTone(620, 0.075, 'triangle', 0.045, 840);
+  }
+
+  /** Soft descending tick on Cancel / Back / Close. */
+  public playUiCancel() {
+    this.playTone(420, 0.075, 'sine', 0.04, 290);
+  }
+
+  /** Low muted buzz when pressing a recharging/locked/out-of-stamina action. */
+  public playUiError() {
+    this.playTone(170, 0.1, 'sawtooth', 0.045, 130);
+  }
 }
 
 export const soundFx = new NauticalAudioEngine();
+

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Anchor,
   CheckCircle2,
@@ -59,6 +59,13 @@ import schemaV4Sql from '../data/schema-v4.sql?raw';
 import { CrewAutonomySection } from './CrewAutonomySection';
 import { CrewAiFeedPanel } from './CrewAiFeedPanel';
 import { HarbourmasterShipyardPanel } from './HarbourmasterShipyardPanel';
+import {
+  InventoryFilterCategory,
+  computeWeaponDelta,
+  filterAndSortInventory,
+} from '../game/uiPreferences';
+import { useMenuFocusNav } from '../hooks/useMenuFocusNav';
+import { soundFx } from '../game/audio';
 
 export function ManagementDrawers() {
   const phase = useGameStore((s) => s.phase);
@@ -145,6 +152,19 @@ export function ManagementDrawers() {
   const [uploadedPacks, setUploadedPacks] = useState<UploadedPackRecord[]>([]);
   const [packUploadBusy, setPackUploadBusy] = useState(false);
   const [packUploadStatus, setPackUploadStatus] = useState<string | null>(null);
+  const [invCategory, setInvCategory] = useState<InventoryFilterCategory>('all');
+  const [showEmptyInv, setShowEmptyInv] = useState(false);
+  const [weaponCompareCrewId, setWeaponCompareCrewId] = useState<string | null>(null);
+  const [confirmDataReset, setConfirmDataReset] = useState(false);
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+
+  const isDrawerOpen = phase === 'playing' && Boolean(activePanel) && activePanel !== 'story';
+  useMenuFocusNav({
+    active: isDrawerOpen,
+    containerRef: drawerRef,
+    orientation: 'grid',
+    onCancel: () => setActivePanel(null),
+  });
 
   useEffect(() => {
     if (activePanel !== 'data') return;
@@ -208,9 +228,11 @@ export function ManagementDrawers() {
   return (
     <div className="fixed inset-0 z-30 bg-[#06101a]/65 flex items-center justify-center p-3 sm:p-5">
       <div
+        ref={drawerRef}
         role="dialog"
+        aria-modal="true"
         aria-label={panelTitles[activePanel]}
-        className="nautical-panel rounded-xl w-full max-w-4xl max-h-[84vh] flex flex-col overflow-hidden"
+        className="nautical-panel rounded-xl w-full max-w-4xl max-h-[86vh] flex flex-col overflow-hidden"
       >
         {/* Modal Header */}
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#d4a24c]/25 bg-[#0e1c2b]">
@@ -427,93 +449,172 @@ export function ManagementDrawers() {
 
                         <p className="text-[11px] text-[#c7d6e3] mt-1.5">{member.bio}</p>
 
-                        {/* One Piece / RPG Stat Block */}
-                        <div className="grid grid-cols-4 gap-1.5 mt-2 font-mono-num text-[10px]">
-                          <div className="bg-[#0e1c2b] rounded px-1.5 py-1">HP {member.stats.hp}/{member.stats.maxHp}</div>
-                          <div className="bg-[#0e1c2b] rounded px-1.5 py-1">STA {member.stats.stamina}</div>
-                          <div className="bg-[#0e1c2b] rounded px-1.5 py-1">STR {member.stats.strength}</div>
-                          <div className="bg-[#0e1c2b] rounded px-1.5 py-1">SPD {member.stats.speed}</div>
-                          <div className="bg-[#0e1c2b] rounded px-1.5 py-1">DEF {member.stats.defense}</div>
-                          <div className="bg-[#0e1c2b] rounded px-1.5 py-1">WIL {member.stats.willpower}</div>
-                          <div className="bg-[#0e1c2b] rounded px-1.5 py-1">PWR {member.stats.powerMastery}</div>
-                          <div className="bg-[#0e1c2b] rounded px-1.5 py-1 text-[#f2cf72]">
+                        {/* One Piece / RPG Stat Block (>= 12px MacBook floor) */}
+                        <div className="grid grid-cols-4 gap-1.5 mt-2 font-mono-num text-xs">
+                          <div className="bg-[#0e1c2b] rounded px-2 py-1">HP {member.stats.hp}/{member.stats.maxHp}</div>
+                          <div className="bg-[#0e1c2b] rounded px-2 py-1">STA {member.stats.stamina}</div>
+                          <div className="bg-[#0e1c2b] rounded px-2 py-1">STR {member.stats.strength}</div>
+                          <div className="bg-[#0e1c2b] rounded px-2 py-1">SPD {member.stats.speed}</div>
+                          <div className="bg-[#0e1c2b] rounded px-2 py-1">DEF {member.stats.defense}</div>
+                          <div className="bg-[#0e1c2b] rounded px-2 py-1">WIL {member.stats.willpower}</div>
+                          <div className="bg-[#0e1c2b] rounded px-2 py-1">PWR {member.stats.powerMastery}</div>
+                          <div className="bg-[#0e1c2b] rounded px-2 py-1 text-[#f2cf72]">
                             ฿{(member.stats.bounty / 1000).toFixed(0)}k
                           </div>
                         </div>
 
-                        <div className="text-[11px] text-[#4fd1c5] mt-2">
+                        <div className="text-xs text-[#64e8dc] mt-2">
                           Ship Passive: <strong>{member.shipBonus.label}</strong>
                         </div>
                         {(() => {
                           const dp = computeDodgeProfile(member.stats.speed);
                           return (
-                            <div className="text-[11px] text-[#f4c96b] mt-1 font-mono-num">
+                            <div className="text-xs text-[#f4c96b] mt-1 font-mono-num">
                               Open-World Dodge: <strong>{dp.maxCharges} Charges</strong> · {dp.cooldownSeconds}s CD (SPD {member.stats.speed})
                             </div>
                           );
                         })()}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#d4a24c]/20">
-                        {member.recruited ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => setActiveCrewMember(member.id)}
-                              className={`px-2.5 py-1 rounded text-xs font-bold cursor-pointer border ${
-                                activeCrewId === member.id
-                                  ? 'bg-[#c84236] text-[#fff6e5] border-[#f4c96b]'
-                                  : 'bg-[#1a344c] hover:bg-[#244869] text-[#f5ebd6] border-[#d4a24c]/40'
-                              }`}
-                            >
-                              {activeCrewId === member.id ? 'Active Fighter' : 'Set Active Fighter'}
-                            </button>
-                            {member.role !== 'captain' && (
+                      <div className="flex flex-col gap-2 pt-2 border-t border-[#d4a24c]/20">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {member.recruited ? (
+                            <>
                               <button
                                 type="button"
-                                onClick={() => openCrewTalk(member.id)}
-                                className="px-2.5 py-1 rounded text-xs font-bold cursor-pointer bg-[#14374a] hover:bg-[#1d4d66] text-[#8be9dd] border border-[#3be3cf]/40"
+                                onClick={() => {
+                                  soundFx.playUiConfirm();
+                                  setActiveCrewMember(member.id);
+                                }}
+                                className={`px-2.5 py-1.5 rounded text-xs font-bold cursor-pointer border ${
+                                  activeCrewId === member.id
+                                    ? 'bg-[#c84236] text-[#fff6e5] border-[#f4c96b]'
+                                    : 'bg-[#1a344c] hover:bg-[#244869] text-[#f5ebd6] border-[#d4a24c]/40'
+                                }`}
                               >
-                                Talk / Orders
+                                {activeCrewId === member.id ? 'Active Fighter' : 'Set Active Fighter'}
                               </button>
-                            )}
-                            <select
-                              aria-label={`Weapon for ${member.name}`}
-                              value={member.weaponId}
-                              onChange={(e) => equipWeapon(member.id, e.target.value)}
-                              className="bg-[#0d1b29] border border-[#d4a24c]/40 rounded px-2 py-1 text-xs text-[#f5ebd6]"
-                            >
-                              {db.weapons.map((w) => (
-                                <option key={w.id} value={w.id}>
-                                  {w.name} ({w.damageDice})
-                                </option>
-                              ))}
-                            </select>
+                              {member.role !== 'captain' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    soundFx.playUiConfirm();
+                                    openCrewTalk(member.id);
+                                  }}
+                                  className="px-2.5 py-1.5 rounded text-xs font-bold cursor-pointer bg-[#14374a] hover:bg-[#1d4d66] text-[#8be9dd] border border-[#3be3cf]/40"
+                                >
+                                  Talk / Orders
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                data-testid={`crew-compare-weapon-${member.id}`}
+                                onClick={() => {
+                                  soundFx.playUiFocus();
+                                  setWeaponCompareCrewId(
+                                    weaponCompareCrewId === member.id ? null : member.id,
+                                  );
+                                }}
+                                className="px-2.5 py-1.5 rounded text-xs font-semibold cursor-pointer bg-[#0d1b29] hover:bg-[#173049] text-[#f5ebd6] border border-[#d4a24c]/45"
+                              >
+                                Gear: {db.weapons.find((w) => w.id === member.weaponId)?.name ?? 'Weapon'}{' '}
+                                {weaponCompareCrewId === member.id ? '▲' : '▼'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!mealAvailable}
+                                onClick={() => {
+                                  if (!mealAvailable) return;
+                                  soundFx.playUiConfirm();
+                                  feedCrewMember(member.id, mealAvailable.id);
+                                }}
+                                className="px-2.5 py-1.5 rounded text-xs font-semibold bg-[#204c42] hover:bg-[#2a6356] disabled:opacity-40 text-[#d6fff5] cursor-pointer"
+                              >
+                                {mealAvailable ? `Feed ${mealAvailable.name}` : 'Cook Meal to Feed'}
+                              </button>
+                            </>
+                          ) : unlockedHome ? (
                             <button
                               type="button"
-                              disabled={!mealAvailable}
-                              onClick={() => mealAvailable && feedCrewMember(member.id, mealAvailable.id)}
-                              className="px-2.5 py-1 rounded text-xs font-semibold bg-[#204c42] hover:bg-[#2a6356] disabled:opacity-40 text-[#d6fff5] cursor-pointer"
+                              onClick={() => {
+                                soundFx.playUiConfirm();
+                                recruitCrewMember(member.id);
+                              }}
+                              className="w-full py-2 rounded text-xs font-bold uppercase tracking-wider bg-[#c84236] hover:bg-[#dc5144] text-[#fff6e5] border border-[#f2cf72] cursor-pointer"
                             >
-                              {mealAvailable ? `Feed ${mealAvailable.name}` : 'Cook Meal to Feed'}
+                              Recruit {member.name} ({member.recruitCostGold > 0 ? `${member.recruitCostGold}G` : 'Free'})
                             </button>
-                          </>
-                        ) : unlockedHome ? (
-                          <button
-                            type="button"
-                            onClick={() => recruitCrewMember(member.id)}
-                            className="w-full py-1.5 rounded text-xs font-bold uppercase tracking-wider bg-[#c84236] hover:bg-[#dc5144] text-[#fff6e5] border border-[#f2cf72] cursor-pointer"
+                          ) : (
+                            <button
+                              type="button"
+                              disabled
+                              className="w-full py-2 rounded text-xs font-semibold bg-[#132232] text-[#a5bccf] border border-[#3a4f63] flex items-center justify-center gap-1.5"
+                            >
+                              <Lock className="w-3.5 h-3.5" /> Sail to {home?.name} to unlock recruit
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Mouse-Free Inline Weapon Comparator with Before/After Stat Deltas */}
+                        {member.recruited && weaponCompareCrewId === member.id && (
+                          <div
+                            data-testid={`weapon-compare-list-${member.id}`}
+                            className="bg-[#0b1724] border border-[#d4a24c]/35 rounded-md p-2 space-y-1.5"
                           >
-                            Recruit {member.name} ({member.recruitCostGold > 0 ? `${member.recruitCostGold}G` : 'Free'})
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled
-                            className="w-full py-1.5 rounded text-xs font-semibold bg-[#132232] text-[#7b92a8] border border-[#3a4f63] flex items-center justify-center gap-1.5"
-                          >
-                            <Lock className="w-3.5 h-3.5" /> Sail to {home?.name} to unlock recruit
-                          </button>
+                            <div className="text-xs font-semibold text-[#e7be5d]">
+                              Compare &amp; Equip Weapon (Before / After Delta)
+                            </div>
+                            {db.weapons.map((w) => {
+                              const currentWeapon = db.weapons.find((cw) => cw.id === member.weaponId);
+                              const isEquipped = w.id === member.weaponId;
+                              const delta = computeWeaponDelta(currentWeapon, w);
+                              return (
+                                <button
+                                  key={w.id}
+                                  type="button"
+                                  data-testid={`equip-weapon-option-${w.id}`}
+                                  onClick={() => {
+                                    soundFx.playUiConfirm();
+                                    equipWeapon(member.id, w.id);
+                                    setWeaponCompareCrewId(null);
+                                  }}
+                                  className={`w-full text-left px-2.5 py-2 rounded border text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                                    isEquipped
+                                      ? 'bg-[#1b3a4b] border-[#4fd1c5] text-[#e6fffa]'
+                                      : 'bg-[#122436] hover:bg-[#1a334c] border-[#2d4863] text-[#f5ebd6]'
+                                  }`}
+                                >
+                                  <div>
+                                    <div className="font-bold">
+                                      {w.name} <span className="font-mono-num text-[#f2cf72]">({w.damageDice})</span>
+                                    </div>
+                                    <div className="text-xs text-[#b4cadb]">
+                                      {isEquipped ? 'Currently Equipped' : delta.summary}
+                                    </div>
+                                  </div>
+                                  <span
+                                    className={`font-mono-num font-bold shrink-0 ${
+                                      isEquipped
+                                        ? 'text-[#64e8dc]'
+                                        : delta.avgDelta > 0
+                                          ? 'text-[#6ee7b7]'
+                                          : delta.avgDelta < 0
+                                            ? 'text-[#ff9185]'
+                                            : 'text-[#c2d6e6]'
+                                    }`}
+                                  >
+                                    {isEquipped
+                                      ? 'EQUIPPED'
+                                      : delta.avgDelta > 0
+                                        ? `+${delta.avgDelta}`
+                                        : delta.avgDelta < 0
+                                          ? `${delta.avgDelta}`
+                                          : '0'}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
                         )}
                       </div>
                     </div>
@@ -527,45 +628,113 @@ export function ManagementDrawers() {
           {activePanel === 'inventory' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <h3 className="font-display font-bold text-sm text-[#f4c96b] mb-2">Sea Chest Inventory</h3>
-                <div className="space-y-2">
-                  {db.items.map((item) => {
-                    const qty = inventory[item.id] ?? 0;
-                    return (
-                      <div key={item.id} className="nautical-card rounded-md p-2.5 flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <h3 className="font-display font-bold text-sm text-[#f4c96b]">Sea Chest Inventory</h3>
+                  <button
+                    type="button"
+                    data-testid="inventory-toggle-empty"
+                    onClick={() => {
+                      soundFx.playUiFocus();
+                      setShowEmptyInv((v) => !v);
+                    }}
+                    className="px-2.5 py-1 rounded text-xs font-semibold bg-[#132638] hover:bg-[#1d3952] text-[#d6e4f0] border border-[#d4a24c]/35 cursor-pointer"
+                  >
+                    {showEmptyInv ? 'Hide Empty (x0)' : 'Show All Items'}
+                  </button>
+                </div>
+
+                {/* Inventory Category Filter Bar */}
+                <div className="flex flex-wrap items-center gap-1 p-1 rounded-md bg-[#0b1724] border border-[#d4a24c]/25 mb-2.5">
+                  {(
+                    [
+                      ['all', 'All'],
+                      ['food', 'Food'],
+                      ['material', 'Materials'],
+                      ['fuse', 'Fuse'],
+                      ['ship-part', 'Ship Parts'],
+                      ['treasure', 'Treasure'],
+                    ] as ReadonlyArray<[InventoryFilterCategory, string]>
+                  ).map(([cat, label]) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      data-testid={`inventory-filter-${cat}`}
+                      onClick={() => {
+                        soundFx.playUiFocus();
+                        setInvCategory(cat);
+                      }}
+                      className={`px-2.5 py-1 rounded text-xs font-semibold cursor-pointer ${
+                        invCategory === cat
+                          ? 'bg-[#c84236] text-[#fff6e5]'
+                          : 'text-[#bdd1e0] hover:text-[#f7eed9] hover:bg-[#162d44]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div data-testid="inventory-sorted-list" className="space-y-2">
+                  {(() => {
+                    const rows = filterAndSortInventory(
+                      db.items,
+                      inventory,
+                      invCategory,
+                      showEmptyInv,
+                    );
+                    if (rows.length === 0) {
+                      return (
+                        <div className="nautical-card rounded-md p-4 text-center text-xs text-[#bdd1e0]">
+                          No owned items in this category yet. Gather resources or click &ldquo;Show All Items&rdquo;.
+                        </div>
+                      );
+                    }
+                    return rows.map(({ item, qty, owned }) => (
+                      <div
+                        key={item.id}
+                        className={`nautical-card rounded-md p-2.5 flex items-center justify-between gap-2 ${
+                          owned ? 'opacity-100' : 'opacity-65'
+                        }`}
+                      >
                         <div>
-                          <div className="font-semibold text-[#f7eed9] text-xs">
-                            {item.name}{' '}
-                            <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-[#142a40] text-[#9ec7d8]">
-                              {item.category}
+                          <div className="font-semibold text-[#f7eed9] text-sm">
+                            {item.name}
+                            <span className="text-xs text-[#a9c7d9] font-normal ml-2 capitalize">
+                              · {item.category}
                             </span>
                           </div>
-                          <div className="text-[11px] text-[#b4c8d8]">{item.description}</div>
+                          <div className="text-xs text-[#c5d7e6] mt-0.5">{item.description}</div>
                         </div>
-                        <div className="font-mono-num text-sm font-bold text-[#f2cf72] shrink-0">x{qty}</div>
+                        <div
+                          className={`font-mono-num text-sm font-bold shrink-0 ${
+                            owned ? 'text-[#f2cf72]' : 'text-[#9bb4c9]'
+                          }`}
+                        >
+                          {owned ? `x${qty}` : 'Empty'}
+                        </div>
                       </div>
-                    );
-                  })}
+                    ));
+                  })()}
                 </div>
               </div>
 
               <div>
-                <h3 className="font-display font-bold text-sm text-[#4fd1c5] mb-2">
+                <h3 className="font-display font-bold text-sm text-[#64e8dc] mb-2">
                   Editable Power Slots (Fruit · Willpower · Tech · Crew Combo)
                 </h3>
                 <div className="space-y-2">
                   {db.powers.map((pwr) => (
-                    <div key={pwr.id} className="nautical-card rounded-md p-2.5">
+                    <div key={pwr.id} className="nautical-card rounded-md p-3">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-xs text-[#f7eed9] flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5 text-[#f2cf72]" /> {pwr.name}
+                        <span className="font-semibold text-sm text-[#f7eed9] flex items-center gap-1.5">
+                          <Sparkles className="w-4 h-4 text-[#f2cf72]" /> {pwr.name}
                         </span>
-                        <span className="text-[10px] uppercase font-mono-num px-1.5 py-0.5 rounded bg-[#1a334a] text-[#4fd1c5]">
+                        <span className="text-xs uppercase font-mono-num text-[#64e8dc]">
                           {pwr.category} · {pwr.actionType}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#b4c8d8] mt-1">{pwr.description}</p>
-                      <div className="text-[10px] font-mono-num text-[#d4a24c] mt-1">
+                      <p className="text-xs text-[#c5d7e6] mt-1">{pwr.description}</p>
+                      <div className="text-xs font-mono-num text-[#f2cf72] mt-1">
                         Dice: {pwr.damageDice} · Range: {pwr.range}m · Cost: {pwr.staminaCost} STA
                       </div>
                     </div>
@@ -1610,13 +1779,43 @@ export function ManagementDrawers() {
                     >
                       Load Quick Save
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => resetNewVoyage()}
-                      className="px-3.5 py-1.5 rounded-md text-xs font-bold uppercase tracking-wider bg-[#472026] hover:bg-[#5e2932] text-[#ffd7d2] cursor-pointer"
-                    >
-                      Reset New Voyage
-                    </button>
+                    {confirmDataReset ? (
+                      <div className="inline-flex items-center gap-1.5 bg-[#2d1317] border border-[#e05246] rounded-md px-2 py-1">
+                        <span className="text-xs text-[#ffd7d2] font-semibold">Wipe voyage?</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundFx.playUiCancel();
+                            setConfirmDataReset(false);
+                          }}
+                          className="px-2.5 py-1 rounded text-xs font-bold bg-[#163047] text-[#f5ebd6] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundFx.playUiConfirm();
+                            setConfirmDataReset(false);
+                            resetNewVoyage();
+                          }}
+                          className="px-2.5 py-1 rounded text-xs font-bold bg-[#c84236] text-[#fff6e5] cursor-pointer"
+                        >
+                          Confirm Reset
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundFx.playUiFocus();
+                          setConfirmDataReset(true);
+                        }}
+                        className="px-3.5 py-1.5 rounded-md text-xs font-bold uppercase tracking-wider bg-[#472026] hover:bg-[#5e2932] text-[#ffd7d2] cursor-pointer"
+                      >
+                        Reset New Voyage
+                      </button>
+                    )}
                   </div>
                 </div>
               )}

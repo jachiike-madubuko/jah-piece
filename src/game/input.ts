@@ -135,6 +135,11 @@ export class InputController {
   private rebindCaptureActive = false;
   private hidBridge = new DualSenseHidBridge();
   private listeners = new Set<InputListener>();
+  private sprintMode: 'hold' | 'toggle' = 'hold';
+  private sprintToggleActive = false;
+  private menuNavPrevButtons: boolean[] = [];
+  private menuNavLastRepeatAt = 0;
+  private menuNavPrevStickDir: 'up' | 'down' | 'left' | 'right' | null = null;
 
   public subscribe(listener: InputListener): () => void {
     this.listeners.add(listener);
@@ -161,6 +166,13 @@ export class InputController {
 
   public getActiveInputDevice(): 'keyboard' | 'gamepad' {
     return this.activeInputDevice;
+  }
+
+  public setSprintMode(mode: 'hold' | 'toggle') {
+    this.sprintMode = mode;
+    if (mode === 'hold') {
+      this.sprintToggleActive = false;
+    }
   }
 
   public getConnectedGamepadName(): string | null {
@@ -407,6 +419,7 @@ export class InputController {
     this.lastGamepadPower1Held = false;
     this.lastGamepadPower2Held = false;
     this.lastGamepadTeamComboHeld = false;
+    this.sprintToggleActive = false;
   }
 
   /**
@@ -630,6 +643,55 @@ export class InputController {
     return crossEdge || optionsEdge;
   }
 
+  /**
+   * Polls PS5 DualSense / Gamepad directional navigation (D-pad 12-15, Left Stick),
+   * Confirm (Cross / 0), and Cancel (Circle / 1) for mouse-free menus & modals.
+   */
+  public pollMenuNav(): 'up' | 'down' | 'left' | 'right' | 'confirm' | 'cancel' | null {
+    if (this.rebindCaptureActive) return null;
+    const ctrl = this.readNormalizedController();
+    if (!ctrl) return null;
+    this.setConnectedGamepadName(ctrl.id);
+    const pressed = ctrl.buttons;
+    const prev = this.menuNavPrevButtons;
+    const edge = (idx: number) => Boolean(pressed[idx]) && !Boolean(prev[idx]);
+
+    let result: 'up' | 'down' | 'left' | 'right' | 'confirm' | 'cancel' | null = null;
+    if (edge(0)) result = 'confirm';
+    else if (edge(1)) result = 'cancel';
+    else if (edge(12)) result = 'up';
+    else if (edge(13)) result = 'down';
+    else if (edge(14)) result = 'left';
+    else if (edge(15)) result = 'right';
+
+    // Left stick navigation with clean deadzone + 220ms repeat cadence
+    if (!result) {
+      const lx = ctrl.axes[0] ?? 0;
+      const ly = ctrl.axes[1] ?? 0;
+      let stickDir: 'up' | 'down' | 'left' | 'right' | null = null;
+      if (Math.abs(ly) > 0.58 && Math.abs(ly) >= Math.abs(lx)) {
+        stickDir = ly < 0 ? 'up' : 'down';
+      } else if (Math.abs(lx) > 0.58) {
+        stickDir = lx < 0 ? 'left' : 'right';
+      }
+
+      const now = performance.now();
+      if (stickDir) {
+        if (stickDir !== this.menuNavPrevStickDir || now - this.menuNavLastRepeatAt > 220) {
+          result = stickDir;
+          this.menuNavLastRepeatAt = now;
+        }
+      }
+      this.menuNavPrevStickDir = stickDir;
+    }
+
+    this.menuNavPrevButtons = [...pressed];
+    if (result || pressed.some(Boolean)) {
+      this.setActiveInputDevice('gamepad');
+    }
+    return result;
+  }
+
   /** Poll combined keyboard + touch + PS5 DualSense (Gamepad API + WebHID) input and consume one-shot edges */
   public sampleAndConsume(dt: number): InputSnapshot {
     let mx = this.virtualMoveX;
@@ -716,10 +778,24 @@ export class InputController {
       swapCrewIndexJustPressed = 3;
     }
 
+    const sprintEdge = this.isKeyboardActionJustPressed('sprint') || Boolean(gpJust?.sprint);
+    if (this.sprintMode === 'toggle') {
+      if (sprintEdge) {
+        this.sprintToggleActive = !this.sprintToggleActive;
+      }
+      if (len < 0.08) {
+        this.sprintToggleActive = false;
+      }
+    }
+    const sprintActive =
+      this.sprintMode === 'toggle'
+        ? this.sprintToggleActive
+        : this.isKeyboardActionHeld('sprint') || Boolean(gpHeld?.sprint);
+
     const snap: InputSnapshot = {
       moveX: mx,
       moveZ: mz,
-      sprint: this.isKeyboardActionHeld('sprint') || Boolean(gpHeld?.sprint),
+      sprint: sprintActive,
       jumpJustPressed: this.isKeyboardActionJustPressed('jump') || Boolean(gpJust?.jump),
       jumpHeld: this.isKeyboardActionHeld('jump') || Boolean(gpHeld?.jump),
       interactJustPressed:

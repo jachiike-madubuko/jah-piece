@@ -11,6 +11,7 @@ import { CampaignDrawer } from './components/CampaignDrawer';
 import { StoryBeatModal } from './components/StoryBeatModal';
 import { PauseModal } from './components/PauseModal';
 import { PvpArenaModal } from './components/PvpArenaModal';
+import { TutorialOverlay } from './components/TutorialOverlay';
 import { useGameStore } from './game/store';
 import { inputController } from './game/input';
 
@@ -45,6 +46,8 @@ export default function App() {
           st.closePvpLobby();
         } else if (st.activeStoryBeatModalId) {
           st.closeStoryBeatModal();
+        } else if (st.tutorial.active && st.tutorial.popupOpen) {
+          st.dismissTutorialPopup();
         } else if (st.activePanel) {
           st.setActivePanel(null);
         } else if (st.phase === 'combat' && st.combat?.pendingAction) {
@@ -125,11 +128,22 @@ export default function App() {
     };
   }, [startGame]);
 
+  const uiPrefs = useGameStore((s) => s.uiPrefs);
+
   // Mirror game phase onto document.body.dataset.state for crisp shell hygiene
   useEffect(() => {
     document.body.dataset.state =
       phase === 'combat' || phase === 'naval' || phase === 'escape' ? 'playing' : phase;
   }, [phase]);
+
+  // Apply persisted MacBook UI scale, HUD opacity, reduced-motion, and sprint hold/toggle preferences
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--hud-scale', String(uiPrefs.uiScale));
+    root.style.setProperty('--hud-opacity', String(uiPrefs.hudOpacity));
+    root.dataset.reducedMotion = uiPrefs.reducedMotion ? 'true' : 'false';
+    inputController.setSprintMode(uiPrefs.sprintMode);
+  }, [uiPrefs]);
 
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-[#0c1a27]">
@@ -146,6 +160,7 @@ export default function App() {
       <ManagementDrawers />
       <CampaignDrawer />
       <StoryBeatModal />
+      <TutorialOverlay />
       <PauseModal />
       <PvpArenaModal />
     </main>

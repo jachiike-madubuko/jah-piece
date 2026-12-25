@@ -32,6 +32,7 @@ import {
   rebindKeyboardAction,
 } from '../game/controlBindings';
 import { GamepadDiagnostics, inputController } from '../game/input';
+import { useMenuFocusNav } from '../hooks/useMenuFocusNav';
 
 interface ControlsRemapperModalProps {
   open: boolean;
@@ -117,6 +118,14 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
   const prevPadButtonsRef = useRef<boolean[]>([]);
   const listeningRef = useRef<ListeningTarget>(null);
   listeningRef.current = listening;
+  const modalRef = useRef<HTMLDivElement | null>(null);
+
+  useMenuFocusNav({
+    active: open && !listening && !importOpen,
+    containerRef: modalRef,
+    orientation: 'grid',
+    onCancel: onClose,
+  });
 
   const settingsRef = useRef<ControlSettings>(settings);
   settingsRef.current = settings;
@@ -442,16 +451,22 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
       data-testid="controls-remapper-modal"
       className="fixed inset-0 z-50 bg-[#050d17]/86 flex items-center justify-center p-3 sm:p-4 pointer-events-auto"
     >
-      <div className="nautical-panel rounded-xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden border border-[#d4a24c]/60 shadow-2xl">
+      <div
+        ref={modalRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Controls"
+        className="nautical-panel rounded-xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden border border-[#d4a24c]/60 shadow-2xl"
+      >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-[#d4a24c]/25 bg-[#0c1a29]/90">
           <div className="flex items-center gap-2.5 min-w-0">
             <Gamepad2 className="w-5 h-5 text-[#4fd1c5] shrink-0" />
             <div className="min-w-0">
               <h2 className="font-display font-extrabold text-base sm:text-lg text-[#f7eed9] tracking-wide truncate">
-                Controls &amp; PS5 Controller
+                Controls
               </h2>
-              <p className="text-[11px] text-[#9eb4c7] truncate">
+              <p className="text-xs text-[#b4cadb] truncate">
                 {activePresetMeta
                   ? `${activePresetMeta.name} — ${activePresetMeta.summary}`
                   : 'Custom Layout — changes save automatically and apply immediately'}

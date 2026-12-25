@@ -10,6 +10,7 @@ import {
   NearbyInteraction,
   PlacedBuildObject,
 } from '../game/store';
+import type { IslandData } from '../data/schema';
 import { CompanionBehavior, simWorld } from '../game/simState';
 import { inputController } from '../game/input';
 import {
@@ -76,6 +77,12 @@ import {
   getSeaGateWorldBarriers,
   isIslandFeastActive,
 } from '../game/variations';
+import {
+  TUTORIAL_ENCOUNTER_ID,
+  TUTORIAL_ISLAND_ID,
+  createTutorialIsland,
+  createTutorialSparEncounter,
+} from '../game/tutorialEngine';
 import {
   BOSS_AERIAL_KIT,
   BOSS_DODGE_CADENCE,
@@ -361,7 +368,12 @@ function PlacedStructuresLayer() {
   const islands = useGameStore((s) => s.db.islands);
   const saga2Biome = useGameStore((s) => s.saga2Biome);
   const allIslands = useMemo(
-    () => [...islands, ...TINY_INTERMEDIATE_ISLETS, createSaga2PreviewIsland(saga2Biome)],
+    () => [
+      ...islands,
+      ...TINY_INTERMEDIATE_ISLETS,
+      createTutorialIsland(),
+      createSaga2PreviewIsland(saga2Biome),
+    ],
     [islands, saga2Biome],
   );
   const refs = useRef<Record<string, THREE.Group | null>>({});
@@ -1483,20 +1495,31 @@ function WorldSimulationController() {
     const beat = getActiveStoryBeat(db, story);
     return beat ? getBeatWorldAnchor(db, beat) : null;
   }, [db, story]);
+  const tutorialIslandMemo = useMemo(() => createTutorialIsland(), []);
   const allIslandsMemo = useMemo(
-    () => [...db.islands, ...TINY_INTERMEDIATE_ISLETS, createSaga2PreviewIsland(saga2Biome)],
-    [db.islands, saga2Biome],
+    () => [
+      ...db.islands,
+      ...TINY_INTERMEDIATE_ISLETS,
+      tutorialIslandMemo,
+      createSaga2PreviewIsland(saga2Biome),
+    ],
+    [db.islands, saga2Biome, tutorialIslandMemo],
   );
   const activeStoryAnchorY = useMemo(() => {
     if (!activeStoryAnchor) return 0.5;
     return Math.max(0.3, getWorldTerrainHeight(allIslandsMemo, activeStoryAnchor.x, activeStoryAnchor.z).height);
   }, [activeStoryAnchor, allIslandsMemo]);
 
+  // Lightweight local accumulators for tutorial signals (avoids 60Hz Zustand churn)
+  const tutMoveAccumRef = useRef(0);
+  const tutCamAccumRef = useRef(0);
+  const tutSailAccumRef = useRef(0);
+
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
     const state = useGameStore.getState();
     const saga2Isl = createSaga2PreviewIsland(state.saga2Biome);
-    const islands = [...state.db.islands, ...TINY_INTERMEDIATE_ISLETS, saga2Isl];
+    const islands = [...state.db.islands, ...TINY_INTERMEDIATE_ISLETS, tutorialIslandMemo, saga2Isl];
     simWorld.autoTriggerCooldown = Math.max(0, simWorld.autoTriggerCooldown - dt);
     simWorld.seaGatePushToastCooldown = Math.max(0, simWorld.seaGatePushToastCooldown - dt);
 
@@ -1548,8 +1571,11 @@ function WorldSimulationController() {
         camera.position.lerp(_camDesired, damp);
       }
       if (simWorld.cameraShake > 0.01) {
-        camera.position.x += (Math.random() - 0.5) * simWorld.cameraShake;
-        camera.position.y += (Math.random() - 0.5) * simWorld.cameraShake;
+        const shakeAmp = simWorld.cameraShake * state.uiPrefs.cameraShakeScale;
+        if (shakeAmp > 0.001) {
+          camera.position.x += (Math.random() - 0.5) * shakeAmp;
+          camera.position.y += (Math.random() - 0.5) * shakeAmp;
+        }
         simWorld.cameraShake *= Math.exp(-10 * dt);
       }
       camera.lookAt(_camTarget);
@@ -1971,6 +1997,18 @@ function WorldSimulationController() {
       simWorld.playerMode = 'sail';
       simWorld.staminaLive = Math.min(simWorld.maxStaminaLive, simWorld.staminaLive + 22 * dt);
 
+      // Track sailing progress for Tutorial Mission 4 without 60Hz Zustand churn
+      if (state.tutorial.active && !state.tutorial.completedObjectives.sail_north) {
+        const sailStep = Math.abs(nextHydro.surgeSpeed) * dt;
+        if (sailStep > 0.01) {
+          tutSailAccumRef.current += sailStep;
+          if (tutSailAccumRef.current >= 4.0) {
+            state.recordTutorialSignal({ type: 'sailed_distance', amount: tutSailAccumRef.current });
+            tutSailAccumRef.current = 0;
+          }
+        }
+      }
+
       // Step Seamless Open-Sea Warships, Projectiles, Barrels, Wanted Hunters & Fleet at ~16Hz
       navalTickAccum.current += dt;
       if (navalTickAccum.current >= 0.06) {
@@ -2260,7 +2298,36 @@ function WorldSimulationController() {
 
         simWorld.playerPos.x = nextX;
         simWorld.playerPos.z = nextZ;
-        simWorld.walkDistance += Math.hypot(wishX, wishZ) * speed * dt;
+        const stepDist = Math.hypot(wishX, wishZ) * speed * dt;
+        simWorld.walkDistance += stepDist;
+
+        // Track Tutorial Mission 1 signals (walk, camera look/turn, jump/sprint) with throttled dispatch
+        if (state.tutorial.active) {
+          if (!state.tutorial.completedObjectives.move_around && stepDist > 0.01) {
+            tutMoveAccumRef.current += stepDist;
+            if (tutMoveAccumRef.current >= 0.4) {
+              state.recordTutorialSignal({ type: 'moved', amount: tutMoveAccumRef.current });
+              tutMoveAccumRef.current = 0;
+            }
+          }
+          if (!state.tutorial.completedObjectives.rotate_camera) {
+            const camDelta =
+              Math.abs(inp.orbitDeltaX) +
+              Math.abs(inp.orbitDeltaY) +
+              Math.abs(inp.cameraRotateX) * dt * 2.2 +
+              Math.abs(inp.moveX) * dt * 1.3;
+            if (camDelta > 0.005) {
+              tutCamAccumRef.current += camDelta;
+              if (tutCamAccumRef.current >= 0.08) {
+                state.recordTutorialSignal({ type: 'camera_rotated', amount: tutCamAccumRef.current });
+                tutCamAccumRef.current = 0;
+              }
+            }
+          }
+          if (!state.tutorial.completedObjectives.jump_or_sprint && (inp.jumpJustPressed || wantsRun)) {
+            state.recordTutorialSignal({ type: 'jumped_or_sprinted' });
+          }
+        }
 
         // Coyote time
         if (simWorld.playerGrounded) {
@@ -3322,8 +3389,11 @@ function WorldSimulationController() {
         }
       }
       if (simWorld.cameraShake > 0.01) {
-        camera.position.x += (Math.random() - 0.5) * simWorld.cameraShake;
-        camera.position.y += (Math.random() - 0.5) * simWorld.cameraShake;
+        const shakeAmp = simWorld.cameraShake * state.uiPrefs.cameraShakeScale;
+        if (shakeAmp > 0.001) {
+          camera.position.x += (Math.random() - 0.5) * shakeAmp;
+          camera.position.y += (Math.random() - 0.5) * shakeAmp;
+        }
         simWorld.cameraShake *= Math.exp(-10 * dt);
       }
       camera.lookAt(_camTarget);
@@ -3469,8 +3539,11 @@ function WorldSimulationController() {
         }
       }
       if (simWorld.cameraShake > 0.01) {
-        camera.position.x += (Math.random() - 0.5) * simWorld.cameraShake;
-        camera.position.y += (Math.random() - 0.5) * simWorld.cameraShake;
+        const shakeAmp = simWorld.cameraShake * state.uiPrefs.cameraShakeScale;
+        if (shakeAmp > 0.001) {
+          camera.position.x += (Math.random() - 0.5) * shakeAmp;
+          camera.position.y += (Math.random() - 0.5) * shakeAmp;
+        }
         simWorld.cameraShake *= Math.exp(-12 * dt);
       }
       camera.lookAt(_camTarget);
@@ -3698,13 +3771,19 @@ function WorldSimulationController() {
         ) {
           const ex = nearestIsland.travelPosition.x + nearestIsland.enemySpawnOffset.x;
           const ez = nearestIsland.travelPosition.z + nearestIsland.enemySpawnOffset.z;
-          const enc = state.db.encounters.find((e) => e.id === nearestIsland.encounterId);
+          const isTutorialSparEnc = nearestIsland.encounterId === TUTORIAL_ENCOUNTER_ID;
+          const enc = isTutorialSparEnc
+            ? createTutorialSparEncounter()
+            : state.db.encounters.find((e) => e.id === nearestIsland.encounterId);
           consider(Math.hypot(simWorld.playerPos.x - ex, simWorld.playerPos.z - ez), 8.5, {
             id: `enc-${nearestIsland.encounterId}`,
             kind: 'encounter',
-            label: `Engage ${enc?.name ?? 'Enemy Garrison'}`,
-            sublabel:
-              state.combatMode === 'open-world'
+            label: isTutorialSparEnc
+              ? 'Spar Quartermaster Dummy'
+              : `Engage ${enc?.name ?? 'Enemy Garrison'}`,
+            sublabel: isTutorialSparEnc
+              ? 'Tutorial Combat Drill · Strike, Power, Lock & Dodge'
+              : state.combatMode === 'open-world'
                 ? 'Start Free-Roam Open-World Fight'
                 : 'Start Turn-Based Tactical Combat',
             targetId: nearestIsland.encounterId,
@@ -3715,14 +3794,14 @@ function WorldSimulationController() {
           });
         }
 
-        // Physical 3D Story Beat Anchor manual [E] re-open prompt
+        // Physical 3D Story Beat Anchor interact prompt
         if (beatAnchor && beatAnchor.islandId === nearestIsland.id) {
           const bd = Math.hypot(simWorld.playerPos.x - beatAnchor.x, simWorld.playerPos.z - beatAnchor.z);
           consider(bd, 10.5, {
             id: `story-${beatAnchor.beatId}`,
             kind: 'story_anchor',
             label: `Story Scene: ${beatAnchor.title}`,
-            sublabel: `${beatAnchor.speakerName} · Press E to trigger`,
+            sublabel: `${beatAnchor.speakerName} · Interact to trigger`,
             targetId: beatAnchor.beatId,
             islandId: nearestIsland.id,
             x: beatAnchor.x,
@@ -3741,7 +3820,7 @@ function WorldSimulationController() {
             id: `poneglyph-${pg.clueId}`,
             kind: 'poneglyph',
             label: pg.deciphered ? `Inspect ${pg.title}` : `Decipher ${pg.title}`,
-            sublabel: pg.deciphered ? 'Already deciphered in Grand Chronicle' : 'Ancient Poneglyph Monolith · Press E',
+            sublabel: pg.deciphered ? 'Already deciphered in Grand Chronicle' : 'Ancient Poneglyph Monolith · Interact to decipher',
             targetId: pg.clueId,
             islandId: nearestIsland.id,
             x: pg.x,
@@ -3759,7 +3838,7 @@ function WorldSimulationController() {
             id: `talk-crew-${ally.id}`,
             kind: 'talk_crew',
             label: `Talk / Order ${ally.name}`,
-            sublabel: aut ? `${aut.currentObjective} · Press E` : 'Captain Parley & Field Orders',
+            sublabel: aut ? `${aut.currentObjective} · Captain Parley` : 'Captain Parley & Field Orders',
             targetId: ally.id,
             islandId: nearestIsland.id,
             x: comp.x,
@@ -3925,6 +4004,197 @@ function WorldSimulationController() {
   );
 }
 
+/** Bespoke composite 3D landmarks on Corsair's Cove (Sparring Ring + Dummy, Supply Lantern Post, North Launch Arch) */
+function TutorialIslandLandmarks({
+  island,
+  sparActive,
+}: {
+  island: IslandData;
+  sparActive: boolean;
+}) {
+  const islandsArr = useMemo(() => [island], [island]);
+  const sparX = island.travelPosition.x + (island.enemySpawnOffset?.x ?? 14);
+  const sparZ = island.travelPosition.z + (island.enemySpawnOffset?.z ?? 4);
+  const sparY = useMemo(
+    () => Math.max(0.4, getWorldTerrainHeight(islandsArr, sparX, sparZ).height),
+    [islandsArr, sparX, sparZ],
+  );
+
+  const supplyX = island.travelPosition.x - 12;
+  const supplyZ = island.travelPosition.z - 6;
+  const supplyY = useMemo(
+    () => Math.max(0.4, getWorldTerrainHeight(islandsArr, supplyX, supplyZ).height),
+    [islandsArr, supplyX, supplyZ],
+  );
+
+  const archX = island.travelPosition.x;
+  const archZ = island.travelPosition.z - 32;
+  const archY = useMemo(
+    () => Math.max(0.35, getWorldTerrainHeight(islandsArr, archX, archZ).height),
+    [islandsArr, archX, archZ],
+  );
+
+  const ringPosts = useMemo(
+    () =>
+      Array.from({ length: 8 }, (_, i) => {
+        const a = (i / 8) * Math.PI * 2;
+        return { x: Math.cos(a) * 5.2, z: Math.sin(a) * 5.2, rotY: -a };
+      }),
+    [],
+  );
+
+  return (
+    <group name="tutorial-island-landmarks">
+      {/* 1. Composite Quartermaster Sparring Ring + Wooden Training Dummy */}
+      <group position={[sparX, sparY, sparZ]}>
+        {/* Grounded Sand & Rope Sparring Circle */}
+        <mesh position={[0, 0.04, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+          <circleGeometry args={[5.2, 24]} />
+          <meshStandardMaterial color="#e8cf96" roughness={0.94} />
+        </mesh>
+        <mesh position={[0, 0.07, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[4.85, 5.25, 28]} />
+          <meshStandardMaterial color="#c84236" roughness={0.78} />
+        </mesh>
+        {/* 8 Timber Corner Ring Posts */}
+        {ringPosts.map((p, idx) => (
+          <group key={idx} position={[p.x, 0, p.z]} rotation={[0, p.rotY, 0]}>
+            <mesh position={[0, 0.72, 0]} castShadow>
+              <cylinderGeometry args={[0.12, 0.15, 1.44, 8]} />
+              <meshStandardMaterial color="#6a4525" roughness={0.86} />
+            </mesh>
+            <mesh position={[0, 1.48, 0]}>
+              <sphereGeometry args={[0.15, 8, 8]} />
+              <meshStandardMaterial color="#d4a24c" roughness={0.42} metalness={0.22} />
+            </mesh>
+          </group>
+        ))}
+
+        {/* Composite 7-Part Wooden Sparring Dummy (hidden when live fight spawns enemy actor) */}
+        {!sparActive && (
+          <group position={[0, 0, 0]}>
+            {/* Stone & Timber Plinth */}
+            <mesh position={[0, 0.18, 0]} castShadow receiveShadow>
+              <cylinderGeometry args={[0.68, 0.82, 0.36, 8]} />
+              <meshStandardMaterial color="#7d776e" roughness={0.92} />
+            </mesh>
+            {/* Central Oak Post */}
+            <mesh position={[0, 1.35, 0]} castShadow>
+              <cylinderGeometry args={[0.14, 0.17, 2.3, 8]} />
+              <meshStandardMaterial color="#5d3b1e" roughness={0.85} />
+            </mesh>
+            {/* Wrapped Straw Torso */}
+            <mesh position={[0, 1.42, 0]} castShadow>
+              <cylinderGeometry args={[0.42, 0.36, 1.05, 10]} />
+              <meshStandardMaterial color="#c9a55b" roughness={0.92} />
+            </mesh>
+            {/* Crimson Training Sash */}
+            <mesh position={[0, 1.24, 0]}>
+              <cylinderGeometry args={[0.44, 0.42, 0.22, 10]} />
+              <meshStandardMaterial color="#c84236" roughness={0.76} />
+            </mesh>
+            {/* Crossed Sparring Arms */}
+            <mesh position={[0, 1.66, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+              <cylinderGeometry args={[0.1, 0.1, 1.85, 8]} />
+              <meshStandardMaterial color="#6b4423" roughness={0.84} />
+            </mesh>
+            {/* Brass Target Medallion */}
+            <mesh position={[-0.43, 1.52, 0]} rotation={[0, 0, Math.PI / 2]}>
+              <cylinderGeometry args={[0.24, 0.24, 0.06, 12]} />
+              <meshStandardMaterial
+                color="#f0be59"
+                emissive="#a66814"
+                emissiveIntensity={0.35}
+                roughness={0.36}
+                metalness={0.22}
+              />
+            </mesh>
+            {/* Carved Wooden Bucket Head & Tricorne Rim */}
+            <mesh position={[0, 2.22, 0]} castShadow>
+              <cylinderGeometry args={[0.26, 0.28, 0.48, 10]} />
+              <meshStandardMaterial color="#875c34" roughness={0.84} />
+            </mesh>
+            <mesh position={[0, 2.48, 0]} castShadow>
+              <coneGeometry args={[0.48, 0.26, 6]} />
+              <meshStandardMaterial color="#23374d" roughness={0.72} />
+            </mesh>
+          </group>
+        )}
+      </group>
+
+      {/* 2. Composite Harbor Supply Lantern Post & Directional Signboards */}
+      <group position={[supplyX + 2.4, supplyY, supplyZ - 1.2]}>
+        <mesh position={[0, 1.75, 0]} castShadow>
+          <cylinderGeometry args={[0.11, 0.15, 3.5, 8]} />
+          <meshStandardMaterial color="#5d3c20" roughness={0.88} />
+        </mesh>
+        <mesh position={[0.55, 3.15, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+          <cylinderGeometry args={[0.07, 0.08, 1.2, 6]} />
+          <meshStandardMaterial color="#5d3c20" roughness={0.86} />
+        </mesh>
+        {/* Glowing Warm Lantern Housing */}
+        <mesh position={[0.98, 2.75, 0]}>
+          <boxGeometry args={[0.32, 0.44, 0.32]} />
+          <meshStandardMaterial
+            color="#ffdf8e"
+            emissive="#f5a623"
+            emissiveIntensity={0.9}
+            roughness={0.28}
+          />
+        </mesh>
+        <mesh position={[0.98, 3.04, 0]}>
+          <coneGeometry args={[0.28, 0.22, 4]} />
+          <meshStandardMaterial color="#2c3a47" roughness={0.45} metalness={0.22} />
+        </mesh>
+        {/* Two Angled Timber Directional Signboards */}
+        <mesh position={[-0.45, 2.35, 0.08]} rotation={[0, 0.35, 0]} castShadow>
+          <boxGeometry args={[1.15, 0.28, 0.08]} />
+          <meshStandardMaterial color="#a6743d" roughness={0.82} />
+        </mesh>
+        <mesh position={[0.45, 1.95, -0.1]} rotation={[0, -0.5, 0]} castShadow>
+          <boxGeometry args={[1.2, 0.28, 0.08]} />
+          <meshStandardMaterial color="#966534" roughness={0.82} />
+        </mesh>
+      </group>
+
+      {/* 3. Composite North Pier Launch Arch framing Windward Cay across the Strait */}
+      <group position={[archX, archY, archZ]}>
+        <mesh position={[-2.6, 2.2, 0]} castShadow>
+          <cylinderGeometry args={[0.18, 0.24, 4.4, 8]} />
+          <meshStandardMaterial color="#5a391d" roughness={0.86} />
+        </mesh>
+        <mesh position={[2.6, 2.2, 0]} castShadow>
+          <cylinderGeometry args={[0.18, 0.24, 4.4, 8]} />
+          <meshStandardMaterial color="#5a391d" roughness={0.86} />
+        </mesh>
+        {/* Top Crossbeam */}
+        <mesh position={[0, 4.25, 0]} castShadow>
+          <boxGeometry args={[6.0, 0.34, 0.34]} />
+          <meshStandardMaterial color="#6e4624" roughness={0.84} />
+        </mesh>
+        {/* Nautical Pennant Banner */}
+        <mesh position={[0, 3.72, 0]}>
+          <boxGeometry args={[4.4, 0.62, 0.08]} />
+          <meshStandardMaterial color="#c84236" roughness={0.72} />
+        </mesh>
+        <mesh position={[0, 3.72, 0.06]}>
+          <boxGeometry args={[3.9, 0.14, 0.04]} />
+          <meshStandardMaterial color="#f0be59" roughness={0.45} metalness={0.2} />
+        </mesh>
+        {/* Dual Pier Lantern Finials */}
+        <mesh position={[-2.6, 4.62, 0]}>
+          <octahedronGeometry args={[0.26, 0]} />
+          <meshStandardMaterial color="#ffe49c" emissive="#f5a623" emissiveIntensity={0.85} roughness={0.25} />
+        </mesh>
+        <mesh position={[2.6, 4.62, 0]}>
+          <octahedronGeometry args={[0.26, 0]} />
+          <meshStandardMaterial color="#ffe49c" emissive="#f5a623" emissiveIntensity={0.85} roughness={0.25} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
 /** Root isolated 3D WebGL Canvas container */
 export const OceanWorld = React.memo(function OceanWorld() {
   const db = useGameStore((s) => s.db);
@@ -3937,6 +4207,7 @@ export const OceanWorld = React.memo(function OceanWorld() {
   const openWorldFight = useGameStore((s) => s.openWorldFight);
   const phase = useGameStore((s) => s.phase);
 
+  const tutorialIsland = useMemo(() => createTutorialIsland(), []);
   const saga2Island = useMemo(() => createSaga2PreviewIsland(saga2Biome), [saga2Biome]);
   const allPoneglyphs = useMemo(() => getPoneglyphWorldPlacements(db, story), [db, story]);
   const seaGateBarriers = useMemo(() => getSeaGateWorldBarriers(db, story), [db, story]);
@@ -3961,6 +4232,23 @@ export const OceanWorld = React.memo(function OceanWorld() {
         <StudioEnvironmentAndPacer />
         <AtmosphereRig />
         <OceanSurface />
+
+        {/* Dedicated Tutorial Training Atoll (Corsair's Cove — South of Windward Cay) */}
+        <IslandChunk
+          key={tutorialIsland.id}
+          island={tutorialIsland}
+          discoveredLandmarks={discoveredLandmarks}
+          openedChests={openedChests}
+          gatheredNodes={gatheredNodes}
+          encounterCleared={Boolean(
+            openWorldFight?.encounterId === TUTORIAL_ENCOUNTER_ID ||
+              clearedEncounters.includes(TUTORIAL_ENCOUNTER_ID),
+          )}
+        />
+        <TutorialIslandLandmarks
+          island={tutorialIsland}
+          sparActive={openWorldFight?.encounterId === TUTORIAL_ENCOUNTER_ID}
+        />
 
         {db.islands.map((island) => (
           <IslandChunk
