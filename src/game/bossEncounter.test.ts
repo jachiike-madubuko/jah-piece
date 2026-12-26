@@ -292,7 +292,7 @@ test('C1-5 3-Phase transitions, Stagger -> Break (1.75x & -4 DEF), and 8 Style U
 
   // All 8 canonical styles have production Ultimate specs
   const allStyles: FightingStyleId[] = [
-    'gale-oathblade',
+    'gomu',
     'twin-tide-bladesman',
     'hearth-striker',
     'keel-bulwark',
@@ -317,7 +317,7 @@ test('C1-5 3-Phase transitions, Stagger -> Break (1.75x & -4 DEF), and 8 Style U
 
   const cut = beginBossUltimateCutscene({
     runtime: rt,
-    styleId: 'gale-oathblade',
+    styleId: 'gomu',
     actorId: 'crew-kaito',
     preUltCamera: {
       lockOnEnabled: true,

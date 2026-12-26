@@ -1,0 +1,325 @@
+/**
+ * Gomu-Gomu (Gumi no Fruit) Physics, Gear System, and Elastic Grapple Engine.
+ * Ported cleanly from the Three.js Luffy traversal handoff as pure TypeScript
+ * so it plugs straight into existing simWorld, openWorldCombat, and R3F OceanWorld.
+ */
+
+export type GearState =
+  | 'BASE'
+  | 'GEAR_2'
+  | 'GEAR_3'
+  | 'GEAR_4_BOUNDMAN'
+  | 'GEAR_5';
+
+export const GEAR_ORDER: readonly GearState[] = [
+  'BASE',
+  'GEAR_2',
+  'GEAR_3',
+  'GEAR_4_BOUNDMAN',
+  'GEAR_5',
+];
+
+export interface GearPhysicsProfile {
+  state: GearState;
+  shortLabel: string;
+  label: string;
+  mass: number;
+  moveSpeedMult: number;
+  zipSpeedMult: number;
+  springK: number;
+  dampingC: number;
+  restitution: number;
+  gravityScale: number;
+  impactRadius: number;
+  damageMult: number;
+  reachMult: number;
+  canAirJump: boolean;
+  rubberizeEnvironment: boolean;
+  staminaCostPerSec: number;
+  bodyScale: [number, number, number];
+  fovOffset: number;
+  cameraDistOffset: number;
+  auraColor: string | null;
+  armColor: string;
+}
+
+export const GEAR_PROFILES: Record<GearState, GearPhysicsProfile> = {
+  BASE: {
+    state: 'BASE',
+    shortLabel: 'BASE',
+    label: 'Gomu Base Form',
+    mass: 1.0,
+    moveSpeedMult: 1.0,
+    zipSpeedMult: 1.0,
+    springK: 4.5,
+    dampingC: 0.25,
+    restitution: 0.1,
+    gravityScale: 1.0,
+    impactRadius: 1.0,
+    damageMult: 1.0,
+    reachMult: 1.0,
+    canAirJump: false,
+    rubberizeEnvironment: false,
+    staminaCostPerSec: 0.0,
+    bodyScale: [1.0, 1.0, 1.0],
+    fovOffset: 0.0,
+    cameraDistOffset: 0.0,
+    auraColor: null,
+    armColor: '#e0ac69',
+  },
+  GEAR_2: {
+    state: 'GEAR_2',
+    shortLabel: 'G2',
+    label: 'GEAR 2: Jet Speed',
+    mass: 0.9,
+    moveSpeedMult: 1.8,
+    zipSpeedMult: 2.2,
+    springK: 7.5,
+    dampingC: 0.15,
+    restitution: 0.2,
+    gravityScale: 1.0,
+    impactRadius: 1.2,
+    damageMult: 1.35,
+    reachMult: 1.2,
+    canAirJump: false,
+    rubberizeEnvironment: false,
+    staminaCostPerSec: 5.0,
+    bodyScale: [1.0, 1.0, 1.0],
+    fovOffset: 12.0,
+    cameraDistOffset: -0.8,
+    auraColor: '#ff7070',
+    armColor: '#f29e8a',
+  },
+  GEAR_3: {
+    state: 'GEAR_3',
+    shortLabel: 'G3',
+    label: 'GEAR 3: Gigant Mass',
+    mass: 3.5,
+    moveSpeedMult: 0.65,
+    zipSpeedMult: 0.8,
+    springK: 3.0,
+    dampingC: 0.4,
+    restitution: 0.05,
+    gravityScale: 1.4,
+    impactRadius: 3.0,
+    damageMult: 1.9,
+    reachMult: 1.45,
+    canAirJump: false,
+    rubberizeEnvironment: false,
+    staminaCostPerSec: 3.0,
+    bodyScale: [1.75, 1.75, 1.75],
+    fovOffset: -8.0,
+    cameraDistOffset: 3.5,
+    auraColor: '#fbbf24',
+    armColor: '#e0ac69',
+  },
+  GEAR_4_BOUNDMAN: {
+    state: 'GEAR_4_BOUNDMAN',
+    shortLabel: 'G4',
+    label: 'GEAR 4: Boundman',
+    mass: 2.0,
+    moveSpeedMult: 1.3,
+    zipSpeedMult: 1.6,
+    springK: 6.0,
+    dampingC: 0.1,
+    restitution: 0.85,
+    gravityScale: 0.8,
+    impactRadius: 2.0,
+    damageMult: 2.25,
+    reachMult: 1.35,
+    canAirJump: true,
+    rubberizeEnvironment: false,
+    staminaCostPerSec: 10.0,
+    bodyScale: [1.5, 1.25, 1.5],
+    fovOffset: 4.0,
+    cameraDistOffset: 1.8,
+    auraColor: '#991b1b',
+    armColor: '#2d1c24',
+  },
+  GEAR_5: {
+    state: 'GEAR_5',
+    shortLabel: 'G5',
+    label: 'GEAR 5: Sun God Nika',
+    mass: 1.0,
+    moveSpeedMult: 2.0,
+    zipSpeedMult: 2.5,
+    springK: 9.0,
+    dampingC: 0.05,
+    restitution: 1.1,
+    gravityScale: 0.45,
+    impactRadius: 3.5,
+    damageMult: 2.6,
+    reachMult: 1.65,
+    canAirJump: true,
+    rubberizeEnvironment: true,
+    staminaCostPerSec: 8.0,
+    bodyScale: [1.1, 1.1, 1.1],
+    fovOffset: 8.0,
+    cameraDistOffset: 1.5,
+    auraColor: '#f8fafc',
+    armColor: '#f1f5f9',
+  },
+};
+
+export const GOMU_STAMINA_RECOVERY_PER_SEC = 12.0;
+export const GOMU_REST_LENGTH = 2.2;
+export const GOMU_MAX_LOCK_DISTANCE = 75.0;
+export const GOMU_SLINGSHOT_SPEED_BOOST = 18.0;
+export const GOMU_SLINGSHOT_UPWARD_BOOST = 8.5;
+
+export function isGomuUser(fighter?: { id?: string; fightingStyle?: string } | null): boolean {
+  if (!fighter) return false;
+  return fighter.id === 'capt-rowan' || fighter.fightingStyle === 'gomu';
+}
+
+export function cycleGearState(current: GearState, resetToBase = false): GearState {
+  if (resetToBase) return 'BASE';
+  const idx = GEAR_ORDER.indexOf(current);
+  return GEAR_ORDER[(idx + 1) % GEAR_ORDER.length];
+}
+
+export function stepGearStamina(params: {
+  gear: GearState;
+  stamina: number;
+  maxStamina: number;
+  dt: number;
+}): { gear: GearState; stamina: number; reverted: boolean } {
+  const { gear, maxStamina, dt } = params;
+  let { stamina } = params;
+  const profile = GEAR_PROFILES[gear];
+
+  if (profile.staminaCostPerSec > 0) {
+    stamina -= profile.staminaCostPerSec * dt;
+    if (stamina <= 0) {
+      return { gear: 'BASE', stamina: 0, reverted: true };
+    }
+    return { gear, stamina, reverted: false };
+  }
+
+  if (stamina < maxStamina) {
+    stamina = Math.min(maxStamina, stamina + GOMU_STAMINA_RECOVERY_PER_SEC * dt);
+  }
+  return { gear, stamina, reverted: false };
+}
+
+export interface Vec3Like {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/**
+ * Hooke's Law critically-damped elastic spring pull toward an anchor point.
+ * Returns updated velocity components without mutating inputs.
+ */
+export function stepElasticSpringPull(params: {
+  playerPos: Vec3Like;
+  playerVel: Vec3Like;
+  anchorPos: Vec3Like;
+  profile: GearPhysicsProfile;
+  dt: number;
+  restLength?: number;
+}): { vx: number; vy: number; vz: number; distance: number } {
+  const { playerPos, playerVel, anchorPos, profile, dt, restLength = GOMU_REST_LENGTH } = params;
+  const dx = anchorPos.x - playerPos.x;
+  const dy = anchorPos.y - playerPos.y;
+  const dz = anchorPos.z - playerPos.z;
+  const dist = Math.hypot(dx, dy, dz);
+
+  if (dist <= restLength || dist < 1e-4) {
+    return { vx: playerVel.x, vy: playerVel.y, vz: playerVel.z, distance: dist };
+  }
+
+  const stretch = Math.min(dist - restLength, GOMU_MAX_LOCK_DISTANCE);
+  const nx = dx / dist;
+  const ny = dy / dist;
+  const nz = dz / dist;
+  const accel = (profile.springK * stretch) / Math.max(0.5, profile.mass) * profile.zipSpeedMult;
+  const damp = Math.max(0, 1.0 - profile.dampingC * dt);
+
+  return {
+    vx: (playerVel.x + nx * accel * dt) * damp,
+    vy: (playerVel.y + ny * accel * dt) * damp,
+    vz: (playerVel.z + nz * accel * dt) * damp,
+    distance: dist,
+  };
+}
+
+/** Compute catapult launch impulse when releasing Space while tethered to an anchor. */
+export function computeApexSlingshotImpulse(params: {
+  playerPos: Vec3Like;
+  anchorPos: Vec3Like;
+  profile: GearPhysicsProfile;
+}): { vx: number; vy: number; vz: number } {
+  const dx = params.anchorPos.x - params.playerPos.x;
+  const dy = params.anchorPos.y - params.playerPos.y;
+  const dz = params.anchorPos.z - params.playerPos.z;
+  const dist = Math.hypot(dx, dy, dz) || 1;
+  const boost = GOMU_SLINGSHOT_SPEED_BOOST * Math.min(1.5, params.profile.zipSpeedMult);
+  return {
+    vx: (dx / dist) * boost,
+    vy: (dy / dist) * boost + GOMU_SLINGSHOT_UPWARD_BOOST,
+    vz: (dz / dist) * boost,
+  };
+}
+
+/** Dynamic FOV, distance, and bank/roll adjustments driven by speed and active Gear. */
+export function computeGomuCameraAdjust(params: {
+  speed: number;
+  gear: GearState;
+  isAnchored: boolean;
+  lateralVelX?: number;
+}): {
+  targetFov: number;
+  distOffset: number;
+  targetRoll: number;
+} {
+  const profile = GEAR_PROFILES[params.gear];
+  const normalizedSpeed = Math.min(params.speed / 40.0, 1.0);
+  const rawFov = 58.0 + normalizedSpeed * 26.0 + profile.fovOffset;
+  const targetFov = Math.max(48.0, Math.min(95.0, rawFov));
+  const roll = params.isAnchored
+    ? Math.max(-0.14, Math.min(0.14, (params.lateralVelX ?? 0) * 0.01))
+    : 0;
+  return {
+    targetFov,
+    distOffset: profile.cameraDistOffset,
+    targetRoll: roll,
+  };
+}
+
+/** Pick best living enemy grapple anchor aligned with camera forward direction. */
+export function selectBestGrappleEnemy<T extends { id: string; x: number; y: number; z: number; hp: number }>(params: {
+  origin: Vec3Like;
+  forwardX: number;
+  forwardZ: number;
+  enemies: readonly T[];
+  lockedTargetId?: string | null;
+  maxDist?: number;
+}): T | null {
+  const maxDist = params.maxDist ?? GOMU_MAX_LOCK_DISTANCE;
+  if (params.lockedTargetId) {
+    const locked = params.enemies.find((e) => e.id === params.lockedTargetId && e.hp > 0);
+    if (locked) {
+      const d = Math.hypot(locked.x - params.origin.x, locked.z - params.origin.z);
+      if (d <= maxDist) return locked;
+    }
+  }
+
+  let best: T | null = null;
+  let bestScore = -Infinity;
+  for (const e of params.enemies) {
+    if (e.hp <= 0) continue;
+    const dx = e.x - params.origin.x;
+    const dz = e.z - params.origin.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > maxDist || dist < 1.5) continue;
+    const align = (dx * params.forwardX + dz * params.forwardZ) / dist;
+    const score = (align + 1.2) / Math.max(dist, 2.0);
+    if (score > bestScore) {
+      bestScore = score;
+      best = e;
+    }
+  }
+  return best;
+}

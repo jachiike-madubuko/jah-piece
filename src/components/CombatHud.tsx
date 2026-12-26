@@ -121,7 +121,7 @@ export function CombatHud() {
   const bossCombatant = bossRt
     ? combat.combatants.find((c) => c.team === 'enemy' && c.isBoss)
     : null;
-  const activeUltStyle = activeStyle ?? 'gale-oathblade';
+  const activeUltStyle = activeStyle ?? 'gomu';
   const activeUltSpec = BOSS_ULTIMATE_STYLES[activeUltStyle];
 
   return (

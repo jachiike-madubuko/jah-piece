@@ -1,10 +1,10 @@
 [
   {
     "id": "capt-rowan",
-    "name": "Captain Rowan Drake",
-    "epithet": "Gale-Breaker",
+    "name": "Capt Jahffy",
+    "epithet": "Future Pirate King",
     "role": "captain",
-    "fightingStyle": "gale-oathblade",
+    "fightingStyle": "gomu",
     "recruited": true,
     "homeIslandId": "windward-cay",
     "recruitCostGold": 0,
@@ -35,7 +35,7 @@
       "accentColor": "#f4c96b",
       "hatStyle": "straw"
     },
-    "bio": "Fearless captain of the Dawnbreaker who ate a Wind-Crest Devil Fruit and vowed to chart every sea.",
+    "bio": "Future Pirate King and captain of the Dawnbreaker who ate the Gumi no Fruit, giving his body rubber elasticity, Gears 2–5, and slingshot combat.",
     "autonomyProfile": {
       "motiveTrait": "glory",
       "personalQuestTitle": "Chart the Forbidden Sea Gate",

@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import {
+  GEAR_PROFILES,
+  computeApexSlingshotImpulse,
+  computeGomuCameraAdjust,
+  cycleGearState,
+  isGomuUser,
+  selectBestGrappleEnemy,
+  stepElasticSpringPull,
+  stepGearStamina,
+} from './gomuCombat';
+
+// 1. Gear cycle wraps cleanly and reset returns BASE
+assert.equal(cycleGearState('BASE'), 'GEAR_2');
+assert.equal(cycleGearState('GEAR_2'), 'GEAR_3');
+assert.equal(cycleGearState('GEAR_3'), 'GEAR_4_BOUNDMAN');
+assert.equal(cycleGearState('GEAR_4_BOUNDMAN'), 'GEAR_5');
+assert.equal(cycleGearState('GEAR_5'), 'BASE');
+assert.equal(cycleGearState('GEAR_4_BOUNDMAN', true), 'BASE');
+
+// 2. Stamina drain and auto-revert to BASE at zero
+const drained = stepGearStamina({ gear: 'GEAR_4_BOUNDMAN', stamina: 100, maxStamina: 100, dt: 1 });
+assert.equal(drained.gear, 'GEAR_4_BOUNDMAN');
+assert.equal(drained.stamina, 90);
+assert.equal(drained.reverted, false);
+
+const exhausted = stepGearStamina({ gear: 'GEAR_4_BOUNDMAN', stamina: 5, maxStamina: 100, dt: 1 });
+assert.equal(exhausted.gear, 'BASE');
+assert.equal(exhausted.stamina, 0);
+assert.equal(exhausted.reverted, true);
+
+const regen = stepGearStamina({ gear: 'BASE', stamina: 50, maxStamina: 100, dt: 1 });
+assert.equal(regen.gear, 'BASE');
+assert.equal(regen.stamina, 62);
+
+// 3. Hooke's Law spring pulls player toward anchor
+const pulled = stepElasticSpringPull({
+  playerPos: { x: 0, y: 1, z: 0 },
+  playerVel: { x: 0, y: 0, z: 0 },
+  anchorPos: { x: 0, y: 6, z: -20 },
+  profile: GEAR_PROFILES.GEAR_2,
+  dt: 0.1,
+});
+assert.ok(pulled.vz < -5, 'Spring should pull strongly toward -Z anchor');
+assert.ok(pulled.vy > 0, 'Spring should lift player toward elevated anchor');
+
+// Inside rest length does not add spring force
+const slack = stepElasticSpringPull({
+  playerPos: { x: 0, y: 1, z: 0 },
+  playerVel: { x: 1, y: 0, z: 0 },
+  anchorPos: { x: 1, y: 1, z: 0 },
+  profile: GEAR_PROFILES.BASE,
+  dt: 0.1,
+});
+assert.equal(slack.vx, 1);
+
+// 4. Apex slingshot launch adds directional + upward boost
+const launch = computeApexSlingshotImpulse({
+  playerPos: { x: 0, y: 2, z: 0 },
+  anchorPos: { x: 0, y: 2, z: -10 },
+  profile: GEAR_PROFILES.BASE,
+});
+assert.ok(launch.vz < -15);
+assert.ok(launch.vy > 7);
+
+// 5. Camera FOV stays clamped and shifts per Gear
+const g2Cam = computeGomuCameraAdjust({ speed: 30, gear: 'GEAR_2', isAnchored: true, lateralVelX: 10 });
+const g3Cam = computeGomuCameraAdjust({ speed: 0, gear: 'GEAR_3', isAnchored: false });
+assert.ok(g2Cam.targetFov > g3Cam.targetFov);
+assert.ok(g2Cam.targetFov <= 95);
+assert.ok(g3Cam.targetFov >= 48);
+assert.ok(g2Cam.targetRoll > 0);
+assert.equal(g3Cam.targetRoll, 0);
+
+// 6. Grapple target selector prefers locked living target, otherwise aligned closest
+const enemies = [
+  { id: 'e1', x: 0, y: 1, z: -12, hp: 20 },
+  { id: 'e2', x: 10, y: 1, z: 10, hp: 20 },
+  { id: 'e3', x: 0, y: 1, z: -5, hp: 0 },
+];
+assert.equal(
+  selectBestGrappleEnemy({ origin: { x: 0, y: 1, z: 0 }, forwardX: 0, forwardZ: -1, enemies })?.id,
+  'e1',
+);
+assert.equal(
+  selectBestGrappleEnemy({
+    origin: { x: 0, y: 1, z: 0 },
+    forwardX: 0,
+    forwardZ: -1,
+    enemies,
+    lockedTargetId: 'e2',
+  })?.id,
+  'e2',
+);
+
+// 7. isGomuUser identifies Capt Jahffy / gomu style
+assert.equal(isGomuUser({ id: 'capt-rowan' }), true);
+assert.equal(isGomuUser({ fightingStyle: 'gomu' }), true);
+assert.equal(isGomuUser({ id: 'kaelen-voss', fightingStyle: 'twin-tide-bladesman' }), false);
+
+console.log('gomuCombat.test.ts PASSED');

@@ -1,15 +1,15 @@
 [
   {
-    "id": "gale-oathblade",
-    "name": "Gale-Oathblade",
+    "id": "gomu",
+    "name": "Gumi no Fruit (Gomu)",
     "defaultShipRole": "captain",
-    "tagline": "Frontline commander who channels wind-sheared cutlass arcs and rallies crew volleys.",
-    "preferredWeaponReach": "sword",
+    "tagline": "Elastic rubber brawler who stretches Pistol, Gatling, Bazooka, and Rocket strikes across Gears 2–5.",
+    "preferredWeaponReach": "hand",
     "engagementBand": "melee",
     "comboRole": "amplifier",
     "resource": {
       "id": "command",
-      "label": "Command Meter",
+      "label": "Rubber Tension",
       "kind": "meter",
       "max": 100,
       "start": 25,
@@ -18,7 +18,7 @@
     "basicPowerId": "pwr-cutlass-gale-cut",
     "signaturePowerIds": ["pwr-gale-palm", "pwr-order-iron-horizon"],
     "burstPowerId": "pwr-twin-tide-volley",
-    "passiveSummary": "Builds Command on wind strikes and amplifies synchronized crew bursts.",
+    "passiveSummary": "Builds Rubber Tension on stretch strikes, unlocks Gears 2–5 ([G]), and slingshots with Gomu Gomu no Rocket ([V]).",
     "accentColor": "#f4c96b"
   },
   {

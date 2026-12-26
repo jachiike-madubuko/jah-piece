@@ -1,58 +1,58 @@
 [
   {
     "id": "pwr-cutlass-gale-cut",
-    "name": "Cutlass Gale-Cut",
-    "category": "weapon-technique",
+    "name": "Gomu Gomu no Pistol",
+    "category": "fruit",
     "actionType": "action",
-    "range": 2.8,
+    "range": 5.5,
     "staminaCost": 0,
     "damageDice": "1d8+2",
     "scalingStat": "strength",
-    "requiredFightingStyle": "gale-oathblade",
+    "requiredFightingStyle": "gomu",
     "kitSlot": "basic",
     "openWorld": {
       "hitShape": "melee-arc",
-      "strikeShape": "wide",
-      "cooldownSeconds": 0.72,
+      "strikeShape": "narrow",
+      "cooldownSeconds": 0.65,
       "resourceGain": 12
     },
     "turnBased": {
       "cooldownTurns": 0,
       "resourceGain": 15
     },
-    "description": "Sweeping wind-sheared cutlass arc that builds Command Meter on impact."
+    "description": "Snap a rubber arm forward in a long-range elastic punch that builds Rubber Tension."
   },
   {
     "id": "pwr-gale-palm",
-    "name": "Gale Palm Burst",
+    "name": "Gomu Gomu no Gatling",
     "category": "fruit",
     "actionType": "action",
-    "range": 6,
+    "range": 6.5,
     "aoeRadius": 3.4,
     "staminaCost": 8,
     "damageDice": "2d6+3",
     "scalingStat": "powerMastery",
     "statusEffect": "primed",
     "requiredRole": "captain",
-    "requiredFightingStyle": "gale-oathblade",
+    "requiredFightingStyle": "gomu",
     "kitSlot": "sigA",
     "comboTag": "primer",
     "openWorld": {
       "hitShape": "cone",
       "strikeShape": "wide",
       "coneArcDeg": 100,
-      "cooldownSeconds": 3.4,
+      "cooldownSeconds": 3.2,
       "resourceGain": 18
     },
     "turnBased": {
       "cooldownTurns": 2,
       "resourceGain": 20
     },
-    "description": "Unleash a compressed wind cone that knocks foes off balance and leaves them Primed."
+    "description": "Unleash a blinding barrage of elastic rubber fists that leaves foes Primed."
   },
   {
     "id": "pwr-order-iron-horizon",
-    "name": "Order: Iron Horizon",
+    "name": "Gomu Gomu no Balloon",
     "category": "willpower",
     "actionType": "bonus",
     "range": 10,
@@ -62,7 +62,7 @@
     "scalingStat": "willpower",
     "healAmount": 6,
     "statusEffect": "bolstered",
-    "requiredFightingStyle": "gale-oathblade",
+    "requiredFightingStyle": "gomu",
     "kitSlot": "sigB",
     "comboTag": "amplifier",
     "openWorld": {
@@ -75,19 +75,19 @@
       "cooldownTurns": 3,
       "resourceCost": 20
     },
-    "description": "Command the crew to hold formation, Bolstering allies and restoring grit."
+    "description": "Inflate like rubber to rebound blows, Bolster allies, and restore grit."
   },
   {
     "id": "pwr-twin-tide-volley",
-    "name": "Twin Tide Volley",
+    "name": "Gomu Gomu no Bazooka",
     "category": "crew-combo",
     "actionType": "action",
-    "range": 7.0,
-    "aoeRadius": 3.5,
+    "range": 7.5,
+    "aoeRadius": 3.8,
     "staminaCost": 14,
     "damageDice": "3d8+4",
     "scalingStat": "powerMastery",
-    "requiredFightingStyle": "gale-oathblade",
+    "requiredFightingStyle": "gomu",
     "kitSlot": "burst",
     "comboTag": "amplifier",
     "detonatesStatuses": ["primed", "marked"],
@@ -95,8 +95,8 @@
       "hitShape": "cone",
       "strikeShape": "wide",
       "coneArcDeg": 115,
-      "dashDistance": 2.4,
-      "cooldownSeconds": 10.0,
+      "dashDistance": 2.8,
+      "cooldownSeconds": 9.5,
       "resourceCost": 50
     },
     "turnBased": {
@@ -104,7 +104,7 @@
       "resourceCost": 50,
       "scalesWithAllies": true
     },
-    "description": "Synchronized captain-led barrage that detonates Primed or Marked foes and scales with standing allies."
+    "description": "Stretch both arms back and snap forward with a twin-palm rubber shockwave that detonates Primed or Marked foes."
   },
   {
     "id": "pwr-twin-sabre-string",

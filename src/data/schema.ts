@@ -48,7 +48,7 @@ export type CrewRole =
   | 'helmsman';
 
 export type FightingStyleId =
-  | 'gale-oathblade'
+  | 'gomu'
   | 'twin-tide-bladesman'
   | 'weather-mage'
   | 'hearth-striker'
@@ -58,7 +58,7 @@ export type FightingStyleId =
   | 'shanty-weaver';
 
 export const ROLE_TO_DEFAULT_STYLE: Record<Exclude<CrewRole, 'helmsman'>, FightingStyleId> = {
-  captain: 'gale-oathblade',
+  captain: 'gomu',
   swordsman: 'twin-tide-bladesman',
   navigator: 'weather-mage',
   cook: 'hearth-striker',
@@ -74,7 +74,7 @@ const warnedFallbackRoles = new Set<string>();
 export function resolveFightingStyle(
   member: { role?: CrewRole | string; fightingStyle?: FightingStyleId | string } | null | undefined,
 ): FightingStyleId {
-  if (!member) return 'gale-oathblade';
+  if (!member) return 'gomu';
   if (member.fightingStyle && VALID_FIGHTING_STYLE_SET.has(member.fightingStyle)) {
     return member.fightingStyle as FightingStyleId;
   }
@@ -87,11 +87,11 @@ export function resolveFightingStyle(
     warnedFallbackRoles.add(rawRole);
     if (typeof console !== 'undefined' && typeof console.warn === 'function') {
       console.warn(
-        `[fightingStyle] Crew role "${rawRole}" has no coupled fightingStyle; defaulting to "gale-oathblade".`,
+        `[fightingStyle] Crew role "${rawRole}" has no coupled fightingStyle; defaulting to "gomu".`,
       );
     }
   }
-  return 'gale-oathblade';
+  return 'gomu';
 }
 
 export type ComboTag = 'primer' | 'detonator' | 'enabler' | 'amplifier';

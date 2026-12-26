@@ -81,6 +81,11 @@ export interface InputSnapshot {
   pointerNdcX: number;
   pointerNdcY: number;
   pointerOverCanvas: boolean;
+  // Gomu-Gomu Devil Fruit Controls (KeyG Gear Cycle, Shift+G Base, KeyV / Right-Click Rocket Grapple)
+  gearCycleJustPressed: boolean;
+  gearResetJustPressed: boolean;
+  gomuGrappleHeld: boolean;
+  gomuGrappleJustPressed: boolean;
   // Black Flag Seamless Open-Sea Naval Controls
   sailUpJustPressed: boolean;
   sailDownJustPressed: boolean;
@@ -891,6 +896,12 @@ export class InputController {
       pointerNdcX: this.pointerNdcX,
       pointerNdcY: this.pointerNdcY,
       pointerOverCanvas: this.pointerOverCanvas,
+      gearCycleJustPressed:
+        this.justPressed.has('KeyG') && !(this.held.has('ShiftLeft') || this.held.has('ShiftRight')),
+      gearResetJustPressed:
+        this.justPressed.has('KeyG') && (this.held.has('ShiftLeft') || this.held.has('ShiftRight')),
+      gomuGrappleHeld: this.held.has('KeyV') || this.rightMouseHeld,
+      gomuGrappleJustPressed: this.justPressed.has('KeyV'),
       sailUpJustPressed: this.isKeyboardActionJustPressed('sailUp') || Boolean(gpJust?.sailUp),
       sailDownJustPressed:
         this.isKeyboardActionJustPressed('sailDown') || Boolean(gpJust?.sailDown),

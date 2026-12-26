@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { GEAR_PROFILES, isGomuUser } from './gomuCombat';
 import {
   BuildableBlueprint,
   BountyTierData,
@@ -3304,7 +3305,41 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     }
 
     soundFx.playDiceRoll();
-    if (res.hitLanded) {
+    if (isGomuUser(actor)) {
+      const profile = GEAR_PROFILES[simWorld.gomuGear];
+      const locked = state.lockOnEnabled
+        ? res.fight.enemies.find((e) => e.id === state.lockedTargetId && e.hp > 0)
+        : res.fight.enemies.find((e) => e.hp > 0);
+      const reach = (power?.range ?? 5.5) * profile.reachMult;
+      const endX = locked
+        ? locked.x
+        : simWorld.playerPos.x + Math.sin(simWorld.playerYaw) * reach;
+      const endY = locked ? locked.y + 1.2 : simWorld.playerPos.y + 1.2;
+      const endZ = locked
+        ? locked.z
+        : simWorld.playerPos.z + Math.cos(simWorld.playerYaw) * reach;
+      simWorld.gomuArmEndPos = { x: endX, y: endY, z: endZ };
+      simWorld.gomuArmVisualTimer = power?.id === 'pwr-gale-palm' ? 0.36 : 0.24;
+      simWorld.gomuArmMode =
+        power?.id === 'pwr-gale-palm'
+          ? 'gatling'
+          : power?.id === 'pwr-twin-tide-volley'
+            ? 'bazooka'
+            : 'pistol';
+      if (res.hitLanded && profile.damageMult > 1.0 && locked) {
+        const bonusDmg = Math.max(1, Math.round(4 * (profile.damageMult - 1)));
+        res.fight = {
+          ...res.fight,
+          enemies: res.fight.enemies.map((e) =>
+            e.id === locked.id ? { ...e, hp: Math.max(0, e.hp - bonusDmg) } : e,
+          ),
+        };
+      }
+      if (res.hitLanded) {
+        soundFx.playSlash();
+        simWorld.cameraShake = Math.min(0.85, (res.heavyKnockback ? 0.44 : 0.28) * profile.impactRadius * 0.65);
+      }
+    } else if (res.hitLanded) {
       soundFx.playSlash();
       simWorld.cameraShake = res.heavyKnockback ? 0.44 : 0.28;
     }

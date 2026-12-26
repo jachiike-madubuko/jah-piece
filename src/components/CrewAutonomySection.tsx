@@ -516,7 +516,7 @@ export function CrewAutonomySection() {
                   }`}
                 >
                   <div className="text-[10px] font-bold uppercase tracking-wider text-[#f4c96b]">
-                    {entry.speaker === 'captain' ? 'Captain Rowan' : talkMember.name}
+                    {entry.speaker === 'captain' ? 'Capt Jahffy' : talkMember.name}
                   </div>
                   <div className="mt-0.5">{entry.text}</div>
                   {entry.note && (

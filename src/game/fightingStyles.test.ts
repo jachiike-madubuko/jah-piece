@@ -75,9 +75,9 @@ test('Schema & fallback: 8 coupled crew kits, unique signatures, helmsman/unknow
     assert.equal(resolveFightingStyle(withoutStyle), member.fightingStyle);
   }
 
-  // Helmsman / unknown role falls back safely to gale-oathblade
-  assert.equal(resolveFightingStyle({ role: 'helmsman' }), 'gale-oathblade');
-  assert.equal(resolveFightingStyle({ role: 'unknown-role' }), 'gale-oathblade');
+  // Helmsman / unknown role falls back safely to gomu
+  assert.equal(resolveFightingStyle({ role: 'helmsman' }), 'gomu');
+  assert.equal(resolveFightingStyle({ role: 'unknown-role' }), 'gomu');
 
   // Legacy powers remain loadable
   assert.ok(db.powers.some((p) => p.id === 'pwr-iron-will'));

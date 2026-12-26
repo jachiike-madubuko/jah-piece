@@ -2568,7 +2568,7 @@ export function executeCombatBossUltimate(params: {
     return state;
   }
 
-  const styleId: FightingStyleId = actor.fightingStyle ?? 'gale-oathblade';
+  const styleId: FightingStyleId = actor.fightingStyle ?? 'gomu';
   const ultSpec = BOSS_ULTIMATE_STYLES[styleId];
   const rolled = rollDiceExpression(ultSpec.damageDice, rng);
   const statVal =

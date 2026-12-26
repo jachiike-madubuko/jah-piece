@@ -30,6 +30,7 @@ import {
   BossCharacterMesh,
   BossTelegraphMesh,
   CombatHitFeedbackLayer,
+  GomuArmMesh,
   PirateCharacterMesh,
   RivalShipMesh,
   SeaGateBarrierMesh,
@@ -67,6 +68,16 @@ import {
   getBuffSpeedMultiplier,
 } from '../game/arenaMechanics';
 import { getActiveStoryBeat } from '../game/storyEngine';
+import {
+  GEAR_PROFILES,
+  computeApexSlingshotImpulse,
+  computeGomuCameraAdjust,
+  cycleGearState,
+  isGomuUser,
+  selectBestGrappleEnemy,
+  stepElasticSpringPull,
+  stepGearStamina,
+} from '../game/gomuCombat';
 import {
   BOSS_ARCHETYPES,
   COMBAT_FEEL_PRESETS,
@@ -2119,6 +2130,93 @@ function WorldSimulationController() {
       simWorld.bossMidAirHoverTimer = Math.max(0, simWorld.bossMidAirHoverTimer - dt);
       simWorld.bossSlowMoTimer = Math.max(0, simWorld.bossSlowMoTimer - dt);
 
+      // Gomu-Gomu (Gumi no Fruit) Gear cycling, stamina drain & Rocket grapple
+      const activeActorForGomu = getActiveCrewMember(state.db, state.activeCrewId);
+      const gomuEnabled = !state.isSailing && !state.activePanel && isGomuUser(activeActorForGomu);
+      simWorld.gomuArmVisualTimer = Math.max(0, simWorld.gomuArmVisualTimer - dt);
+      simWorld.gomuSpringBackDist = THREE.MathUtils.lerp(simWorld.gomuSpringBackDist, 0, Math.min(1, dt * 3.5));
+
+      if (gomuEnabled) {
+        if (inp.gearCycleJustPressed || inp.gearResetJustPressed) {
+          const nextGear = cycleGearState(simWorld.gomuGear, inp.gearResetJustPressed);
+          simWorld.gomuGear = nextGear;
+          state.pushToast(GEAR_PROFILES[nextGear].label, nextGear === 'GEAR_5' ? 'teal' : 'gold');
+        }
+        const gearStep = stepGearStamina({
+          gear: simWorld.gomuGear,
+          stamina: simWorld.staminaLive,
+          maxStamina: simWorld.maxStaminaLive,
+          dt,
+        });
+        simWorld.staminaLive = gearStep.stamina;
+        if (gearStep.reverted) {
+          simWorld.gomuGear = 'BASE';
+          state.pushToast('Exhausted! Reverted to Base Form', 'crimson');
+        }
+
+        const gomuProfile = GEAR_PROFILES[simWorld.gomuGear];
+        if (inp.gomuGrappleHeld && !inBossCutscene) {
+          if (!simWorld.gomuGrappleActive) {
+            const enemies = state.openWorldFight?.enemies ?? [];
+            const fwdX = Math.sin(simWorld.playerYaw);
+            const fwdZ = Math.cos(simWorld.playerYaw);
+            const targetEnemy = selectBestGrappleEnemy({
+              origin: simWorld.playerPos,
+              forwardX: fwdX,
+              forwardZ: fwdZ,
+              enemies,
+              lockedTargetId: state.lockOnEnabled ? state.lockedTargetId : null,
+            });
+            simWorld.gomuGrappleAnchor = targetEnemy
+              ? { x: targetEnemy.x, y: targetEnemy.y + 1.4, z: targetEnemy.z }
+              : {
+                  x: simWorld.playerPos.x + fwdX * 22,
+                  y: simWorld.playerPos.y + 6.5,
+                  z: simWorld.playerPos.z + fwdZ * 22,
+                };
+            simWorld.gomuGrappleActive = true;
+            simWorld.gomuArmMode = 'rocket';
+          }
+          if (simWorld.gomuGrappleAnchor) {
+            simWorld.gomuArmEndPos = simWorld.gomuGrappleAnchor;
+            const pulled = stepElasticSpringPull({
+              playerPos: simWorld.playerPos,
+              playerVel: simWorld.playerVel,
+              anchorPos: simWorld.gomuGrappleAnchor,
+              profile: gomuProfile,
+              dt,
+            });
+            simWorld.playerVel.x = pulled.vx;
+            simWorld.playerVel.y = pulled.vy;
+            simWorld.playerVel.z = pulled.vz;
+            simWorld.playerPos.x += pulled.vx * dt;
+            simWorld.playerPos.y = Math.max(0.4, simWorld.playerPos.y + pulled.vy * dt);
+            simWorld.playerPos.z += pulled.vz * dt;
+            simWorld.playerGrounded = false;
+            if (inp.jumpJustPressed) {
+              const launch = computeApexSlingshotImpulse({
+                playerPos: simWorld.playerPos,
+                anchorPos: simWorld.gomuGrappleAnchor,
+                profile: gomuProfile,
+              });
+              simWorld.playerVel.x += launch.vx;
+              simWorld.playerVel.y = launch.vy;
+              simWorld.playerVel.z += launch.vz;
+              simWorld.gomuSpringBackDist = 4.2;
+              simWorld.gomuGrappleActive = false;
+              simWorld.gomuGrappleAnchor = null;
+              soundFx.playJump();
+            }
+          }
+        } else if (simWorld.gomuGrappleActive) {
+          simWorld.gomuGrappleActive = false;
+          simWorld.gomuGrappleAnchor = null;
+        }
+      } else if (simWorld.gomuGrappleActive) {
+        simWorld.gomuGrappleActive = false;
+        simWorld.gomuGrappleAnchor = null;
+      }
+
       // Open-World Free-Roam Team Combat Hotkeys (J Strike, K Power 1, L Power 2, I Burst, U/Ctrl Dodge, Q/E Lock Cycle; R handled in App.tsx)
       if (state.openWorldFight && !state.activePanel && !inBossCutscene) {
         if (state.lockOnEnabled) {
@@ -2238,8 +2336,11 @@ function WorldSimulationController() {
             : wantsRun
               ? 11.4
               : 7.0;
+        const gomuSpeedMult = isGomuUser(getActiveCrewMember(state.db, state.activeCrewId))
+          ? GEAR_PROFILES[simWorld.gomuGear].moveSpeedMult
+          : 1.0;
         const speed =
-          baseSpeed * feelSpeedMult * playerBuffSpeedMult * bossRecoverySpeedMult * bossHitStunMult;
+          baseSpeed * feelSpeedMult * playerBuffSpeedMult * bossRecoverySpeedMult * bossHitStunMult * gomuSpeedMult;
 
         // Smooth damped knockback slide velocity on player (keeps player safely on walkable island terrain)
         const kbDecay = Math.exp(-KNOCKBACK_DAMPING_RATE * dt);
@@ -2407,10 +2508,13 @@ function WorldSimulationController() {
             simWorld.staminaLive = Math.max(0, simWorld.staminaLive - 10 * dt);
           } else {
             if (simWorld.playerMode === 'glide') simWorld.playerMode = 'jump';
+            const gomuGravScale = isGomuUser(getActiveCrewMember(state.db, state.activeCrewId))
+              ? GEAR_PROFILES[simWorld.gomuGear].gravityScale
+              : 1.0;
             const gravScale =
-              activeBossRuntime && simWorld.bossMidAirHoverTimer > 0
+              (activeBossRuntime && simWorld.bossMidAirHoverTimer > 0
                 ? BOSS_AERIAL_KIT.airDashHoverGravityMult
-                : 1.0;
+                : 1.0) * gomuGravScale;
             simWorld.playerVel.y -= 24 * gravScale * dt;
           }
         }
@@ -2419,10 +2523,20 @@ function WorldSimulationController() {
 
         if (simWorld.playerPos.y <= floorY + 0.04 && floorY > waterHere - 0.3) {
           simWorld.playerPos.y = floorY;
-          simWorld.playerVel.y = 0;
-          simWorld.playerGrounded = true;
-          simWorld.bossJumpsUsed = 0;
-          simWorld.bossAirDashesUsed = 0;
+          const gomuRest = isGomuUser(getActiveCrewMember(state.db, state.activeCrewId))
+            ? GEAR_PROFILES[simWorld.gomuGear].restitution
+            : 0;
+          if (gomuRest >= 0.5 && simWorld.playerVel.y < -3.5) {
+            simWorld.playerVel.y = Math.min(18, Math.abs(simWorld.playerVel.y) * gomuRest);
+            simWorld.playerGrounded = false;
+            simWorld.cameraShake = Math.max(simWorld.cameraShake, 0.22);
+            soundFx.playJump();
+          } else {
+            simWorld.playerVel.y = 0;
+            simWorld.playerGrounded = true;
+            simWorld.bossJumpsUsed = 0;
+            simWorld.bossAirDashesUsed = 0;
+          }
           if (simWorld.bossFlipActive) {
             simWorld.bossFlipActive = false;
             simWorld.bossDodgeRecoveryTimer = Math.max(
@@ -3541,7 +3655,19 @@ function WorldSimulationController() {
       }
       if (camera instanceof THREE.PerspectiveCamera) {
         const flipFovBoost = simWorld.bossFlipPeakTimer > 0 ? BOSS_AERIAL_KIT.flipFovPunchDeg : 0;
-        const targetFov = isSpyglass ? 22 : isMortar ? 62 : 54 + flipFovBoost;
+        const gomuCam = !state.isSailing && isGomuUser(getActiveCrewMember(state.db, state.activeCrewId))
+          ? computeGomuCameraAdjust({
+              speed: Math.hypot(simWorld.playerVel.x, simWorld.playerVel.y, simWorld.playerVel.z),
+              gear: simWorld.gomuGear,
+              isAnchored: simWorld.gomuGrappleActive,
+              lateralVelX: simWorld.playerVel.x,
+            })
+          : null;
+        const targetFov = isSpyglass
+          ? 22
+          : isMortar
+            ? 62
+            : (gomuCam ? gomuCam.targetFov : 54) + flipFovBoost;
         if (Math.abs(camera.fov - targetFov) > 0.25) {
           camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-8 * dt));
           camera.updateProjectionMatrix();
@@ -3903,10 +4029,36 @@ function WorldSimulationController() {
           }
           woundRatio={1 - activeFighter.stats.hp / Math.max(1, activeFighter.stats.maxHp)}
           showDamageVisuals={showDamageVisuals}
-          buffAuraColor={openWorldFight?.fighterBuffs?.[activeFighter.id]?.[0]?.color}
-          scale={1.08}
+          buffAuraColor={
+            (isGomuUser(activeFighter) ? GEAR_PROFILES[simWorld.gomuGear].auraColor : null) ??
+            openWorldFight?.fighterBuffs?.[activeFighter.id]?.[0]?.color
+          }
+          scale={
+            1.08 *
+            (isGomuUser(activeFighter) ? GEAR_PROFILES[simWorld.gomuGear].bodyScale[0] : 1.0)
+          }
         />
       </group>
+
+      {/* Gomu-Gomu Elastic Rubber Arm (Pistol / Gatling / Bazooka / Rocket Grapple) */}
+      {!isSailing &&
+        phase !== 'combat' &&
+        phase !== 'naval' &&
+        isGomuUser(activeFighter) &&
+        (simWorld.gomuGrappleActive || simWorld.gomuArmVisualTimer > 0) &&
+        simWorld.gomuArmEndPos && (
+          <GomuArmMesh
+            start={{
+              x: simWorld.playerPos.x,
+              y: simWorld.playerPos.y + 1.25,
+              z: simWorld.playerPos.z,
+            }}
+            end={simWorld.gomuArmEndPos}
+            color={GEAR_PROFILES[simWorld.gomuGear].armColor}
+            fistScale={GEAR_PROFILES[simWorld.gomuGear].bodyScale[0]}
+            mode={simWorld.gomuArmMode ?? 'pistol'}
+          />
+        )}
 
       {/* Live 3D Recruited Crew Companions (Roam, Auto-Gather, Sail on Deck, Fight Live) */}
       {phase !== 'combat' &&

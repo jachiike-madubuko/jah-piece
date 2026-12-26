@@ -157,7 +157,7 @@ export function resolveCombatDamageType(params: {
   // 3. Elemental Tempest / Storm / Gale / Tide
   if (
     style === 'weather-mage' ||
-    style === 'gale-oathblade' ||
+    style === 'gomu' ||
     /storm|gale|tempest|wind|thunder|lightning|squall|cyclone|tide|wave|surge/.test(combinedName)
   ) {
     return DAMAGE_TYPE_PALETTES.storm;

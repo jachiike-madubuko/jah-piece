@@ -2812,5 +2812,67 @@ export function ArenaPowerUpMesh({
   );
 }
 
+/**
+ * Elastic Gomu-Gomu rubber arm mesh using CatmullRomCurve3 + TubeGeometry.
+ * Renders stretched arm + oversized fist for Pistol, Gatling, Bazooka, and Rocket grapple.
+ */
+export function GomuArmMesh({
+  start,
+  end,
+  color = '#e0ac69',
+  fistScale = 1.0,
+  mode = 'pistol',
+}: {
+  start: { x: number; y: number; z: number };
+  end: { x: number; y: number; z: number };
+  color?: string;
+  fistScale?: number;
+  mode?: 'pistol' | 'gatling' | 'bazooka' | 'rocket';
+}) {
+  const geo = useMemo(() => {
+    const s = new THREE.Vector3(start.x, start.y, start.z);
+    const e = new THREE.Vector3(end.x, end.y, end.z);
+    const mid = new THREE.Vector3().addVectors(s, e).multiplyScalar(0.5);
+    if (mode === 'rocket') {
+      mid.y -= 0.45;
+    } else if (mode === 'gatling') {
+      mid.y += Math.sin(performance.now() * 0.04) * 0.3;
+    }
+    const curve = new THREE.CatmullRomCurve3([s, mid, e]);
+    const radius = Math.max(0.11, 0.14 * Math.min(2.0, fistScale));
+    return new THREE.TubeGeometry(curve, 14, radius, 8, false);
+  }, [start.x, start.y, start.z, end.x, end.y, end.z, fistScale, mode]);
+
+  useEffect(() => {
+    return () => {
+      geo.dispose();
+    };
+  }, [geo]);
+
+  const fistRadius = (mode === 'bazooka' ? 0.55 : mode === 'gatling' ? 0.36 : 0.42) * fistScale;
+
+  return (
+    <group>
+      <mesh geometry={geo} castShadow>
+        <meshStandardMaterial
+          color={color}
+          roughness={mode === 'rocket' ? 0.35 : 0.42}
+          emissive={color === '#f1f5f9' ? '#e2e8f0' : '#000000'}
+          emissiveIntensity={color === '#f1f5f9' ? 0.35 : 0}
+        />
+      </mesh>
+      <mesh position={[end.x, end.y, end.z]} castShadow>
+        <sphereGeometry args={[fistRadius, 12, 10]} />
+        <meshStandardMaterial
+          color={color}
+          roughness={0.38}
+          metalness={color === '#2d1c24' ? 0.45 : 0.08}
+        />
+      </mesh>
+    </group>
+  );
+}
+
+
 
 

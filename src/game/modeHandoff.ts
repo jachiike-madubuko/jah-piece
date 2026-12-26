@@ -435,7 +435,7 @@ export function convertTurnBasedToOpenWorldFight(params: {
 
   for (const pc of partyCombatants) {
     const member = params.party.find((m) => m.id === pc.sourceId);
-    const styleId = pc.fightingStyle ?? (member ? resolveFightingStyle(member) : 'gale-oathblade');
+    const styleId = pc.fightingStyle ?? (member ? resolveFightingStyle(member) : 'gomu');
     const kit = getClassKitByStyle(styleId, params.classKitsDb);
 
     updatedPartyVitals[pc.sourceId] = {

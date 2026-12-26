@@ -7,6 +7,7 @@ import {
   HydrodynamicsBody,
   createInitialHydrodynamicsBody,
 } from './openSeaNavalEngine';
+import type { GearState } from './gomuCombat';
 
 export type MovementMode = 'walk' | 'run' | 'jump' | 'climb' | 'glide' | 'swim' | 'sail';
 
@@ -102,6 +103,15 @@ export interface SimWorldState {
   bossLeashStrideTimer: number;
   bossOutsideHardRingTimer: number;
 
+  // Gomu-Gomu (Gumi no Fruit) Gear & Elastic Grapple transient state
+  gomuGear: GearState;
+  gomuGrappleActive: boolean;
+  gomuGrappleAnchor: { x: number; y: number; z: number } | null;
+  gomuArmVisualTimer: number;
+  gomuArmEndPos: { x: number; y: number; z: number } | null;
+  gomuArmMode: 'pistol' | 'gatling' | 'bazooka' | 'rocket' | null;
+  gomuSpringBackDist: number;
+
   // Live 3D roaming & combat crew companions (keyed by CrewMemberData.id)
   companions: Record<string, CompanionSimState>;
 }
@@ -177,6 +187,14 @@ export function createInitialSimState(): SimWorldState {
     bossLeashStrideTimer: 0,
     bossOutsideHardRingTimer: 0,
 
+    gomuGear: 'BASE',
+    gomuGrappleActive: false,
+    gomuGrappleAnchor: null,
+    gomuArmVisualTimer: 0,
+    gomuArmEndPos: null,
+    gomuArmMode: null,
+    gomuSpringBackDist: 0,
+
     companions: {},
   };
 }
@@ -207,5 +225,11 @@ export function resetTransientCombatSim(sim: SimWorldState = simWorld): void {
   sim.bossSlowMoTimer = 0;
   sim.bossLeashStrideTimer = 0;
   sim.bossOutsideHardRingTimer = 0;
+  sim.gomuGrappleActive = false;
+  sim.gomuGrappleAnchor = null;
+  sim.gomuArmVisualTimer = 0;
+  sim.gomuArmEndPos = null;
+  sim.gomuArmMode = null;
+  sim.gomuSpringBackDist = 0;
 }
 

@@ -343,20 +343,20 @@ export const DEFAULT_BOSS_CADENCE: BossCadenceSpec = {
 // ============================================================================
 
 export const BOSS_ULTIMATE_STYLES: Record<FightingStyleId, BossUltimateStyleSpec> = {
-  'gale-oathblade': {
-    styleId: 'gale-oathblade',
-    name: 'Horizon Severance',
-    tagline: 'Tempest-edged skyward cleave that rallies the whole crew',
+  'gomu': {
+    styleId: 'gomu',
+    name: 'Gomu Gomu no Bajrang Gun',
+    tagline: 'Colossal Haki-coated rubber fist that shakes the sea and rallies the crew',
     damageDice: '4d8+8',
     scalingStat: 'strength',
     durationSeconds: 3.4,
     impactFraction: 0.55,
-    staggerGain: 12,
+    staggerGain: 16,
     allyStatus: ['bolstered'],
     allyStatusRadius: 8,
     allyStatusDurationSeconds: 4.0,
     allyStatusDurationTurns: 1,
-    accentColor: '#3be3cf',
+    accentColor: '#ff7070',
   },
   'twin-tide-bladesman': {
     styleId: 'twin-tide-bladesman',
@@ -1461,7 +1461,7 @@ export function tickBossUltimateCutscene(
     return { runtime, impactNow: false, finishedNow: false, progress: 0 };
   }
   const duration = Math.max(0.5, runtime.ultimateCutsceneDuration ?? 3.4);
-  const styleId = runtime.ultimateCutsceneStyleId ?? 'gale-oathblade';
+  const styleId = runtime.ultimateCutsceneStyleId ?? 'gomu';
   const impactFrac = BOSS_ULTIMATE_STYLES[styleId].impactFraction;
   const remaining = Math.max(0, (runtime.ultimateCutsceneRemaining ?? duration) - dt);
   const progress = Math.max(0, Math.min(1, 1 - remaining / duration));
