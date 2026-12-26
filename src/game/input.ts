@@ -69,6 +69,7 @@ export interface InputSnapshot {
   aimToggleJustPressed: boolean; // R / PS5 R3: toggle Free Aim / Target Lock
   gamepadAimToggleJustPressed: boolean; // Controller-only edge so App.tsx KeyR doesn't double-toggle
   pauseJustPressed: boolean; // Controller Options edge
+  menuMapJustPressed: boolean; // Controller Touchpad (17) or Create (8) edge -> World Map / Slate
   targetCyclePrevJustPressed: boolean; // Q / PS5 Target Prev
   targetCycleNextJustPressed: boolean; // E / PS5 Target Next
   swapCrewIndexJustPressed: number | null; // 1-4 / PS5 D-Pad: Instant Crew Swap
@@ -90,6 +91,22 @@ export interface InputSnapshot {
   cycleNavalWeaponJustPressed: boolean;
   spyglassToggleJustPressed: boolean;
 }
+
+export type MenuNavEvent =
+  | 'up'
+  | 'down'
+  | 'left'
+  | 'right'
+  | 'confirm'
+  | 'cancel'
+  | 'prevPage'
+  | 'nextPage'
+  | 'prevSubTab'
+  | 'nextSubTab'
+  | 'square'
+  | 'triangle'
+  | 'options'
+  | 'touchpad';
 
 type InputListener = () => void;
 
@@ -140,6 +157,8 @@ export class InputController {
   private menuNavPrevButtons: boolean[] = [];
   private menuNavLastRepeatAt = 0;
   private menuNavPrevStickDir: 'up' | 'down' | 'left' | 'right' | null = null;
+  private menuNavPrevRightStickDir: 'prevSubTab' | 'nextSubTab' | null = null;
+  private menuNavRightRepeatAt = 0;
 
   public subscribe(listener: InputListener): () => void {
     this.listeners.add(listener);
@@ -643,11 +662,24 @@ export class InputController {
     return crossEdge || optionsEdge;
   }
 
+  /** Snapshots current gamepad buttons when a menu opens so held trigger/options buttons do not immediately re-fire. */
+  public syncMenuNavBaseline() {
+    const ctrl = this.readNormalizedController();
+    this.menuNavPrevButtons = ctrl ? [...ctrl.buttons] : [];
+    this.menuNavPrevStickDir = null;
+    this.menuNavPrevRightStickDir = null;
+  }
+
   /**
-   * Polls PS5 DualSense / Gamepad directional navigation (D-pad 12-15, Left Stick),
-   * Confirm (Cross / 0), and Cancel (Circle / 1) for mouse-free menus & modals.
+   * Polls full PS5 DualSense / Gamepad menu navigation:
+   * - D-pad (12-15) & Left Stick -> up/down/left/right
+   * - Cross (0) -> confirm, Circle (1) -> cancel
+   * - Square (2) -> square action, Triangle (3) -> triangle action (Sort/Filter)
+   * - L1 (4) / R1 (5) -> prevPage / nextPage (top Zelda section switch)
+   * - L2 (6) / R2 (7) or Right Stick X -> prevSubTab / nextSubTab (category icon switch)
+   * - Options (9) -> options (close/resume), Touchpad (17) / Create (8) -> touchpad (Map)
    */
-  public pollMenuNav(): 'up' | 'down' | 'left' | 'right' | 'confirm' | 'cancel' | null {
+  public pollMenuNav(): MenuNavEvent | null {
     if (this.rebindCaptureActive) return null;
     const ctrl = this.readNormalizedController();
     if (!ctrl) return null;
@@ -656,33 +688,58 @@ export class InputController {
     const prev = this.menuNavPrevButtons;
     const edge = (idx: number) => Boolean(pressed[idx]) && !Boolean(prev[idx]);
 
-    let result: 'up' | 'down' | 'left' | 'right' | 'confirm' | 'cancel' | null = null;
+    let result: MenuNavEvent | null = null;
     if (edge(0)) result = 'confirm';
     else if (edge(1)) result = 'cancel';
+    else if (edge(2)) result = 'square';
+    else if (edge(3)) result = 'triangle';
+    else if (edge(4)) result = 'prevPage';
+    else if (edge(5)) result = 'nextPage';
+    else if (edge(6)) result = 'prevSubTab';
+    else if (edge(7)) result = 'nextSubTab';
+    else if (edge(9)) result = 'options';
+    else if (edge(17) || edge(8)) result = 'touchpad';
     else if (edge(12)) result = 'up';
     else if (edge(13)) result = 'down';
     else if (edge(14)) result = 'left';
     else if (edge(15)) result = 'right';
 
-    // Left stick navigation with clean deadzone + 220ms repeat cadence
+    const now = performance.now();
+
+    // Left stick navigation with clean deadzone + 200ms repeat cadence
     if (!result) {
       const lx = ctrl.axes[0] ?? 0;
       const ly = ctrl.axes[1] ?? 0;
       let stickDir: 'up' | 'down' | 'left' | 'right' | null = null;
-      if (Math.abs(ly) > 0.58 && Math.abs(ly) >= Math.abs(lx)) {
+      if (Math.abs(ly) > 0.56 && Math.abs(ly) >= Math.abs(lx)) {
         stickDir = ly < 0 ? 'up' : 'down';
-      } else if (Math.abs(lx) > 0.58) {
+      } else if (Math.abs(lx) > 0.56) {
         stickDir = lx < 0 ? 'left' : 'right';
       }
 
-      const now = performance.now();
       if (stickDir) {
-        if (stickDir !== this.menuNavPrevStickDir || now - this.menuNavLastRepeatAt > 220) {
+        if (stickDir !== this.menuNavPrevStickDir || now - this.menuNavLastRepeatAt > 200) {
           result = stickDir;
           this.menuNavLastRepeatAt = now;
         }
       }
       this.menuNavPrevStickDir = stickDir;
+    }
+
+    // Right stick horizontal switches inventory/log categories (matching BOTW < (R) > control!)
+    if (!result) {
+      const rx = ctrl.axes[2] ?? 0;
+      let rDir: 'prevSubTab' | 'nextSubTab' | null = null;
+      if (rx < -0.62) rDir = 'prevSubTab';
+      else if (rx > 0.62) rDir = 'nextSubTab';
+
+      if (rDir) {
+        if (rDir !== this.menuNavPrevRightStickDir || now - this.menuNavRightRepeatAt > 280) {
+          result = rDir;
+          this.menuNavRightRepeatAt = now;
+        }
+      }
+      this.menuNavPrevRightStickDir = rDir;
     }
 
     this.menuNavPrevButtons = [...pressed];
@@ -731,12 +788,16 @@ export class InputController {
         this.orbitDeltaY += ax3 * 1.35 * sens * ySign * dt;
 
         const pressed = ctrl.buttons;
+        const touchpadJustPressed =
+          (Boolean(pressed[17]) && !Boolean(this.prevGamepadButtons[17])) ||
+          (Boolean(pressed[8]) && !Boolean(this.prevGamepadButtons[8]));
         gpEval = evaluateGamepadFrame({
           pressed,
           prevPressed: this.prevGamepadButtons,
           settings: this.controlSettings,
         });
         this.prevGamepadButtons = [...pressed];
+        (gpEval as unknown as { menuMapJustPressed?: boolean }).menuMapJustPressed = touchpadJustPressed;
 
         this.lastGamepadPower1Held = gpEval.held.power1;
         this.lastGamepadPower2Held = gpEval.held.power2;
@@ -814,6 +875,9 @@ export class InputController {
         this.isKeyboardActionJustPressed('aimToggle') || Boolean(gpJust?.aimToggle),
       gamepadAimToggleJustPressed: Boolean(gpJust?.aimToggle),
       pauseJustPressed: Boolean(gpJust?.pause),
+      menuMapJustPressed: Boolean(
+        (gpEval as unknown as { menuMapJustPressed?: boolean } | null)?.menuMapJustPressed,
+      ),
       targetCyclePrevJustPressed:
         this.isKeyboardActionJustPressed('targetPrev') || Boolean(gpJust?.targetPrev),
       targetCycleNextJustPressed:

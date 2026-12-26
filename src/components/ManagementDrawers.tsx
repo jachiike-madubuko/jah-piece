@@ -67,9 +67,14 @@ import {
 import { useMenuFocusNav } from '../hooks/useMenuFocusNav';
 import { soundFx } from '../game/audio';
 
-export function ManagementDrawers() {
+export function ManagementDrawers({
+  embeddedPanel,
+}: {
+  embeddedPanel?: Exclude<ActivePanel, null | 'story'>;
+} = {}) {
   const phase = useGameStore((s) => s.phase);
-  const activePanel = useGameStore((s) => s.activePanel);
+  const storeActivePanel = useGameStore((s) => s.activePanel);
+  const activePanel = embeddedPanel ?? storeActivePanel;
   const setActivePanel = useGameStore((s) => s.setActivePanel);
 
   const db = useGameStore((s) => s.db);
@@ -158,7 +163,7 @@ export function ManagementDrawers() {
   const [confirmDataReset, setConfirmDataReset] = useState(false);
   const drawerRef = useRef<HTMLDivElement | null>(null);
 
-  const isDrawerOpen = phase === 'playing' && Boolean(activePanel) && activePanel !== 'story';
+  const isDrawerOpen = !embeddedPanel && phase === 'playing' && Boolean(activePanel) && activePanel !== 'story';
   useMenuFocusNav({
     active: isDrawerOpen,
     containerRef: drawerRef,
@@ -184,7 +189,8 @@ export function ManagementDrawers() {
     };
   }, [activePanel, cloudSaveSlots]);
 
-  if (phase !== 'playing' || !activePanel || activePanel === 'story') return null;
+  if (!embeddedPanel && (phase !== 'playing' || !activePanel || activePanel === 'story')) return null;
+  if (!activePanel || activePanel === 'story') return null;
 
   const bonuses = computeCrewShipBonuses(db);
   const bountyTier = getCurrentBountyTier(db, bounty);
@@ -225,65 +231,14 @@ export function ManagementDrawers() {
       ? activityLog
       : activityLog.filter((item) => item.category === logCategoryFilter);
 
-  return (
-    <div className="fixed inset-0 z-30 bg-[#06101a]/65 flex items-center justify-center p-3 sm:p-5">
-      <div
-        ref={drawerRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={panelTitles[activePanel]}
-        className="nautical-panel rounded-xl w-full max-w-4xl max-h-[86vh] flex flex-col overflow-hidden"
-      >
-        {/* Modal Header */}
-        <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#d4a24c]/25 bg-[#0e1c2b]">
-          <div>
-            <h2 className="font-display font-bold text-base sm:text-lg text-[#f7eed9] tracking-wide">
-              {panelTitles[activePanel]}
-            </h2>
-            <p className="text-[11px] text-[#9ec7d8]">
-              Gold: <span className="font-mono-num text-[#f2cf72] font-semibold">{gold}G</span> · Bounty:{' '}
-              <span className="font-mono-num text-[#f28479] font-semibold">฿{bounty.toLocaleString()}</span> ({bountyTier.title})
-            </p>
-          </div>
-          <button
-            type="button"
-            aria-label="Close panel"
-            onClick={() => setActivePanel(null)}
-            className="w-8 h-8 rounded-md bg-[#182e45] hover:bg-[#244363] text-[#f5ebd6] flex items-center justify-center cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Unified Quick-Switch Management Tab Strip (keeps the 3D HUD dock uncluttered) */}
-        <div
-          data-testid="drawer-tab-strip"
-          className="px-3 py-1.5 bg-[#0a1623] border-b border-[#d4a24c]/25 flex items-center gap-1 overflow-x-auto nautical-scroll shrink-0"
-        >
-          {drawerTabs.map((tab) => {
-            const isCurrent = activePanel === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                data-testid={`drawer-tab-${tab.id}`}
-                onClick={() => {
-                  if (!isCurrent) setActivePanel(tab.id);
-                }}
-                className={`px-2.5 py-1 rounded text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  isCurrent
-                    ? 'bg-[#c84236] text-[#fff6e5]'
-                    : 'text-[#b4c8d8] hover:text-[#f7eed9] hover:bg-[#15293e]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Scrollable Content */}
-        <div className="p-4 overflow-y-auto nautical-scroll space-y-4 text-xs sm:text-sm">
+  const bodyContent = (
+    <div
+      className={
+        embeddedPanel
+          ? 'space-y-4 text-xs sm:text-sm'
+          : 'p-4 overflow-y-auto nautical-scroll space-y-4 text-xs sm:text-sm'
+      }
+    >
           {/* ===================== CENTRALIZED LOGBOOK & LIVE CREW AI FEED ===================== */}
           {activePanel === 'log' && (
             <div className="space-y-4" data-testid="centralized-logbook-panel">
@@ -2391,6 +2346,68 @@ export function ManagementDrawers() {
             </div>
           )}
         </div>
+  );
+
+  if (embeddedPanel) {
+    return bodyContent;
+  }
+
+  return (
+    <div className="fixed inset-0 z-30 bg-[#06101a]/65 flex items-center justify-center p-3 sm:p-5">
+      <div
+        ref={drawerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={panelTitles[activePanel]}
+        className="nautical-panel rounded-xl w-full max-w-4xl max-h-[86vh] flex flex-col overflow-hidden"
+      >
+        <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#d4a24c]/25 bg-[#0e1c2b]">
+          <div>
+            <h2 className="font-display font-bold text-base sm:text-lg text-[#f7eed9] tracking-wide">
+              {panelTitles[activePanel]}
+            </h2>
+            <p className="text-[11px] text-[#9ec7d8]">
+              Gold: <span className="font-mono-num text-[#f2cf72] font-semibold">{gold}G</span> · Bounty:{' '}
+              <span className="font-mono-num text-[#f28479] font-semibold">฿{bounty.toLocaleString()}</span> ({bountyTier.title})
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Close panel"
+            onClick={() => setActivePanel(null)}
+            className="w-8 h-8 rounded-md bg-[#182e45] hover:bg-[#244363] text-[#f5ebd6] flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div
+          data-testid="drawer-tab-strip"
+          className="px-3 py-1.5 bg-[#0a1623] border-b border-[#d4a24c]/25 flex items-center gap-1 overflow-x-auto nautical-scroll shrink-0"
+        >
+          {drawerTabs.map((tab) => {
+            const isCurrent = activePanel === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                data-testid={`drawer-tab-${tab.id}`}
+                onClick={() => {
+                  if (!isCurrent) setActivePanel(tab.id);
+                }}
+                className={`px-2.5 py-1 rounded text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  isCurrent
+                    ? 'bg-[#c84236] text-[#fff6e5]'
+                    : 'text-[#b4c8d8] hover:text-[#f7eed9] hover:bg-[#15293e]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {bodyContent}
       </div>
     </div>
   );

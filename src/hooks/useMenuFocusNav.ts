@@ -9,6 +9,26 @@ export interface UseMenuFocusNavOptions {
   containerRef: RefObject<HTMLElement | null>;
   /** Called on Cancel/Back (Escape or PS5 Circle). */
   onCancel?: () => void;
+  /** Called on PS5 L1 / Keyboard Q or '[' (previous top section). */
+  onPrevPage?: () => void;
+  /** Called on PS5 R1 / Keyboard E or ']' (next top section). */
+  onNextPage?: () => void;
+  /** Called on PS5 L2 / Right Stick Left (previous category sub-tab). */
+  onPrevSubTab?: () => void;
+  /** Called on PS5 R2 / Right Stick Right (next category sub-tab). */
+  onNextSubTab?: () => void;
+  /** Called on PS5 Square / Keyboard F (secondary contextual action). */
+  onSquare?: () => void;
+  /** Called on PS5 Triangle / Keyboard R (sort / toggle filter). */
+  onTriangle?: () => void;
+  /** Called on PS5 Options (toggle/close menu). */
+  onOptions?: () => void;
+  /** Called on PS5 Touchpad / Create (jump to World Map or toggle). */
+  onTouchpad?: () => void;
+  /** Optional directional override (return true if handled internally, e.g. 2D item grid). */
+  onDirection?: (dir: 'up' | 'down' | 'left' | 'right') => boolean;
+  /** Optional confirm override (return true if handled internally). */
+  onConfirm?: () => boolean;
   /** Layout flow: vertical list, horizontal row, or 2D grid (uses bounding-box spatial nav). */
   orientation?: 'vertical' | 'horizontal' | 'grid';
   /** Automatically move focus into the container when `active` becomes true. Defaults to true. */
@@ -73,21 +93,55 @@ function findSpatialNeighbor(
 }
 
 /**
- * Shared mouse-free Keyboard + PS5 DualSense directional focus manager.
- * Guarantees default focus on open, visual-layout-matched directional nav,
- * consistent Confirm (Enter/Cross) & Cancel (Esc/Circle), and zero focus traps.
+ * Shared mouse-free Keyboard + PS5 DualSense directional focus & menu-chord manager.
+ * Supports D-Pad/Left-Stick/Arrows, Cross/Enter, Circle/Esc, L1/R1 pages, L2/R2/R-Stick sub-tabs,
+ * Square/Triangle contextual actions, Options close, and Touchpad map jumps.
  */
 export function useMenuFocusNav({
   active,
   containerRef,
   onCancel,
+  onPrevPage,
+  onNextPage,
+  onPrevSubTab,
+  onNextSubTab,
+  onSquare,
+  onTriangle,
+  onOptions,
+  onTouchpad,
+  onDirection,
+  onConfirm,
   orientation = 'grid',
   autoFocus = true,
   trapFocus = true,
 }: UseMenuFocusNavOptions) {
   const prevFocusedRef = useRef<HTMLElement | null>(null);
-  const onCancelRef = useRef(onCancel);
-  onCancelRef.current = onCancel;
+  const cbRef = useRef({
+    onCancel,
+    onPrevPage,
+    onNextPage,
+    onPrevSubTab,
+    onNextSubTab,
+    onSquare,
+    onTriangle,
+    onOptions,
+    onTouchpad,
+    onDirection,
+    onConfirm,
+  });
+  cbRef.current = {
+    onCancel,
+    onPrevPage,
+    onNextPage,
+    onPrevSubTab,
+    onNextSubTab,
+    onSquare,
+    onTriangle,
+    onOptions,
+    onTouchpad,
+    onDirection,
+    onConfirm,
+  };
 
   useEffect(() => {
     if (!active) return;
@@ -95,6 +149,7 @@ export function useMenuFocusNav({
     const container = containerRef.current;
     if (!container) return;
 
+    inputController.syncMenuNavBaseline();
     prevFocusedRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
@@ -111,6 +166,11 @@ export function useMenuFocusNav({
     const initTimer = autoFocus ? window.requestAnimationFrame(focusInitial) : 0;
 
     const moveFocus = (dir: 'up' | 'down' | 'left' | 'right') => {
+      if (cbRef.current.onDirection?.(dir)) {
+        soundFx.playUiFocus();
+        return;
+      }
+
       const items = getFocusableElements(container);
       if (items.length === 0) return;
       const activeEl = document.activeElement as HTMLElement | null;
@@ -143,6 +203,10 @@ export function useMenuFocusNav({
     };
 
     const triggerFocused = () => {
+      if (cbRef.current.onConfirm?.()) {
+        soundFx.playUiConfirm();
+        return;
+      }
       const items = getFocusableElements(container);
       const activeEl = document.activeElement as HTMLElement | null;
       const target = activeEl && container.contains(activeEl) ? activeEl : items[0];
@@ -156,17 +220,44 @@ export function useMenuFocusNav({
       if (!active) return;
       const target = e.target as HTMLElement | null;
       const isTextInput =
-        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') && (target as HTMLInputElement).type !== 'button';
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') &&
+        (target as HTMLInputElement).type !== 'button';
 
-      if (e.code === 'Escape' && onCancelRef.current) {
+      if (e.code === 'Escape' && cbRef.current.onCancel) {
         e.preventDefault();
         e.stopPropagation();
         soundFx.playUiCancel();
-        onCancelRef.current();
+        cbRef.current.onCancel();
         return;
       }
 
       if (isTextInput) return;
+
+      if ((e.code === 'KeyQ' || e.code === 'BracketLeft') && cbRef.current.onPrevPage) {
+        e.preventDefault();
+        soundFx.playUiFocus();
+        cbRef.current.onPrevPage();
+        return;
+      }
+      if ((e.code === 'KeyE' || e.code === 'BracketRight') && cbRef.current.onNextPage) {
+        e.preventDefault();
+        soundFx.playUiFocus();
+        cbRef.current.onNextPage();
+        return;
+      }
+      if (e.code === 'KeyR' && cbRef.current.onTriangle) {
+        e.preventDefault();
+        soundFx.playUiFocus();
+        cbRef.current.onTriangle();
+        return;
+      }
+      if (e.code === 'KeyF' && cbRef.current.onSquare) {
+        e.preventDefault();
+        soundFx.playUiConfirm();
+        cbRef.current.onSquare();
+        return;
+      }
 
       if (e.code === 'Tab' && trapFocus) {
         const items = getFocusableElements(container);
@@ -198,7 +289,7 @@ export function useMenuFocusNav({
 
     window.addEventListener('keydown', onKeyDown, true);
 
-    // PS5 DualSense / Gamepad D-pad + Left Stick + Cross/Circle polling loop
+    // Full PS5 DualSense / Gamepad Menu polling loop
     let rafId = 0;
     const pollGamepad = () => {
       const nav = inputController.pollMenuNav();
@@ -207,9 +298,33 @@ export function useMenuFocusNav({
           moveFocus(nav);
         } else if (nav === 'confirm') {
           triggerFocused();
-        } else if (nav === 'cancel' && onCancelRef.current) {
+        } else if (nav === 'cancel' && cbRef.current.onCancel) {
           soundFx.playUiCancel();
-          onCancelRef.current();
+          cbRef.current.onCancel();
+        } else if (nav === 'prevPage' && cbRef.current.onPrevPage) {
+          soundFx.playUiFocus();
+          cbRef.current.onPrevPage();
+        } else if (nav === 'nextPage' && cbRef.current.onNextPage) {
+          soundFx.playUiFocus();
+          cbRef.current.onNextPage();
+        } else if (nav === 'prevSubTab' && cbRef.current.onPrevSubTab) {
+          soundFx.playUiFocus();
+          cbRef.current.onPrevSubTab();
+        } else if (nav === 'nextSubTab' && cbRef.current.onNextSubTab) {
+          soundFx.playUiFocus();
+          cbRef.current.onNextSubTab();
+        } else if (nav === 'square' && cbRef.current.onSquare) {
+          soundFx.playUiConfirm();
+          cbRef.current.onSquare();
+        } else if (nav === 'triangle' && cbRef.current.onTriangle) {
+          soundFx.playUiFocus();
+          cbRef.current.onTriangle();
+        } else if (nav === 'options' && cbRef.current.onOptions) {
+          soundFx.playUiCancel();
+          cbRef.current.onOptions();
+        } else if (nav === 'touchpad' && cbRef.current.onTouchpad) {
+          soundFx.playUiFocus();
+          cbRef.current.onTouchpad();
         }
       }
       rafId = window.requestAnimationFrame(pollGamepad);
@@ -220,7 +335,6 @@ export function useMenuFocusNav({
       if (initTimer) window.cancelAnimationFrame(initTimer);
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('keydown', onKeyDown, true);
-      // Restore focus cleanly if previous element is still connected and not inside a hidden tree
       if (prevFocusedRef.current && document.body.contains(prevFocusedRef.current)) {
         prevFocusedRef.current.focus({ preventScroll: true });
       }

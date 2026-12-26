@@ -1669,12 +1669,21 @@ function WorldSimulationController() {
     simWorld.cameraPitch = THREE.MathUtils.clamp(simWorld.cameraPitch + inp.orbitDeltaY, 0.16, 1.05);
     simWorld.cameraZoom = THREE.MathUtils.clamp(simWorld.cameraZoom + inp.zoomDelta, 7, 26);
 
-    // PS5 DualSense Options button pauses cleanly
+    // PS5 DualSense Options button toggles unified Zelda Slate Menu; Touchpad/Create opens World Map
     if (inp.pauseJustPressed) {
       if (state.activePanel) {
         state.setActivePanel(null);
       } else {
         state.pauseGame();
+      }
+      return;
+    }
+
+    if (inp.menuMapJustPressed) {
+      if (state.activePanel === 'map') {
+        state.setActivePanel(null);
+      } else {
+        state.setActivePanel('map');
       }
       return;
     }

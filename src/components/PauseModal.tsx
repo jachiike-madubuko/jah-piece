@@ -55,20 +55,20 @@ export function PauseModal() {
   const confirmRef = useRef<HTMLDivElement | null>(null);
 
   useMenuFocusNav({
-    active: phase === 'paused' && !controlsOpen && !confirmResetOpen,
+    active: phase === 'paused' && pvpActive && !controlsOpen && !confirmResetOpen,
     containerRef: modalRef,
     orientation: 'grid',
     onCancel: () => resumeGame(),
   });
 
   useMenuFocusNav({
-    active: phase === 'paused' && confirmResetOpen,
+    active: phase === 'paused' && pvpActive && confirmResetOpen,
     containerRef: confirmRef,
     orientation: 'horizontal',
     onCancel: () => setConfirmResetOpen(false),
   });
 
-  if (phase !== 'paused') return null;
+  if (phase !== 'paused' || !pvpActive) return null;
 
   const accessibilityControls = (
     <div

@@ -36,6 +36,14 @@ import { computeDynamicHudVisibility, getStealthReadout } from '../game/uiPrefer
 import { soundFx } from '../game/audio';
 import { ControlsRemapperModal } from './ControlsRemapperModal';
 import { TutorialMissionTrackerCard } from './TutorialOverlay';
+import {
+  ControllerKeyGlyph,
+  ZeldaContextPrompt,
+  ZeldaEnvTelemetryStack,
+  ZeldaHeartsRow,
+  ZeldaStaminaWheel,
+} from './ZeldaWidgets';
+import { shouldShowStaminaWheel } from '../game/zeldaMenu';
 import { resolveFightingStyle } from '../data/schema';
 import {
   BOSS_ENCOUNTER_SPECS,
@@ -130,8 +138,9 @@ function MiniMapWidget({ onOpenWorldMap }: { onOpenWorldMap: () => void }) {
         onOpenWorldMap();
       }}
       tabIndex={-1}
+      data-testid="zelda-minimap-btn"
       aria-label="Open Suncrest Sea World Map"
-      className="pointer-events-auto relative w-[86px] h-[86px] sm:w-[112px] sm:h-[112px] rounded-full nautical-panel overflow-hidden cursor-pointer hover:border-[#f0c869] transition-colors shrink-0"
+      className="pointer-events-auto relative w-[104px] h-[104px] sm:w-[122px] sm:h-[122px] rounded-full bg-[#091624]/88 border-2 border-[#e7be5d]/55 shadow-[0_8px_24px_rgba(0,0,0,0.65)] overflow-hidden cursor-pointer hover:border-[#f4c96b] transition-colors shrink-0"
     >
       <svg viewBox="0 0 112 112" className="w-full h-full">
         {/* Ocean radar rings */}
@@ -409,41 +418,16 @@ export function GameHud() {
     return () => window.clearTimeout(t);
   }, [hpPct]);
 
-  if (phase !== 'playing') return null;
+  if (phase !== 'playing' || activePanel) return null;
 
-  const dockTabs: Array<{
-    id: Exclude<ActivePanel, null>;
-    label: string;
-    icon: React.ReactNode;
-    groupPanels?: Array<Exclude<ActivePanel, null>>;
-    badge?: number;
-  }> = [
-    { id: 'story', label: 'Campaign', icon: <BookOpen className="w-3.5 h-3.5" /> },
-    {
-      id: 'crew',
-      label: `Crew (${recruitedCount})`,
-      icon: <Users className="w-3.5 h-3.5" />,
-      badge: unreadCrewAiCount,
-    },
-    {
-      id: 'craft',
-      label: 'Ship & Gear',
-      icon: <Hammer className="w-3.5 h-3.5" />,
-      groupPanels: ['craft', 'inventory', 'cook', 'build'],
-    },
-    {
-      id: 'map',
-      label: 'World',
-      icon: <MapIcon className="w-3.5 h-3.5" />,
-      groupPanels: ['map', 'quests', 'islands'],
-    },
-    {
-      id: 'log',
-      label: activityLogCount > 0 ? `Log (${activityLogCount})` : 'Log',
-      icon: <ScrollText className="w-3.5 h-3.5" />,
-      badge: unreadCrewAiCount,
-    },
-  ];
+  const isGamepad = activeInputDevice === 'gamepad';
+  const showStaminaWheel = shouldShowStaminaWheel({
+    stamina: hudStamina,
+    maxStamina: hudMaxStamina,
+    inCombat: Boolean(openWorldFight || pvpActive),
+    isSailing,
+    hudMode,
+  });
 
   const controlColor =
     currentIsland.factionControl === 'pirate-held'
@@ -469,7 +453,6 @@ export function GameHud() {
     factionControl: currentIsland.factionControl,
     stealthAlertLevel,
   });
-  const stealthReadout = getStealthReadout(stealthAlertLevel, islandStealthCover);
   const cornerScaleStyle =
     uiPrefs.uiScale !== 1
       ? ({ transform: `scale(${uiPrefs.uiScale})` } as React.CSSProperties)
@@ -480,199 +463,124 @@ export function GameHud() {
       className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-3 sm:p-4"
       style={{ opacity: uiPrefs.hudOpacity }}
     >
-      {/* TOP PERIMETER CLUSTERS */}
+      {/* TOP PERIMETER CLUSTERS — Minimalist Breath of the Wild Field Layout */}
       <div className="flex items-start justify-between gap-2">
-        {/* TOP-LEFT: Active Fighter Vitality Card + Live Squad Strip [1]-[4] + Tutorial/Campaign Stack */}
+        {/* TOP-LEFT: #1 Floating Hearts Row + #2 Compact D-Pad Loadout/Squad + Slim Objective */}
         <div
-          className="flex flex-col gap-2 origin-top-left"
+          className="flex flex-col items-start gap-1.5 origin-top-left"
           style={cornerScaleStyle}
         >
-          <div
-            data-testid="hud-vitality-card"
-            className="pointer-events-auto nautical-panel rounded-lg px-3 py-2.5 min-w-[260px] max-w-[348px] w-fit"
-          >
-            <div className="flex items-start justify-between gap-3 mb-1.5">
-              <div className="min-w-0">
-                <div
-                  data-testid="hud-fighter-name"
-                  className="font-display font-bold text-sm text-[#f7eed9] tracking-wide leading-tight whitespace-nowrap"
-                >
-                  {activeFighter.name}
-                </div>
-                <div className="text-xs text-[#e3b963] font-medium mt-0.5 whitespace-nowrap">
-                  {pvpActive
-                    ? `STR ${activeFighter.stats.strength} · SPD ${activeFighter.stats.speed} · DEF ${activeFighter.stats.defense}`
-                    : `Lv.${activeFighter.level} · SPD ${activeFighter.stats.speed} · ${bountyTier.title}`}
-                </div>
-              </div>
-              <div className="text-right shrink-0 pl-1">
-                <div className="text-xs uppercase tracking-wider text-[#b4cadb] font-semibold">
-                  {pvpActive ? 'TEAM A' : 'BOUNTY'}
-                </div>
-                <div className="font-mono-num text-sm font-bold text-[#f4c96b] whitespace-nowrap">
-                  {pvpActive ? pvpConfig.format.toUpperCase() : `฿ ${bounty.toLocaleString()}`}
-                </div>
-              </div>
+          {/* #1 Floating Vitality Hearts + High-Contrast Scrim Identity Strip */}
+          <div data-testid="hud-vitality-card" className="pointer-events-auto flex flex-col items-start gap-1">
+            <div className="inline-flex items-center px-2 py-1 rounded bg-[#07111c]/72 border border-white/12 shadow">
+              <ZeldaHeartsRow
+                hp={activeFighter.stats.hp}
+                maxHp={activeFighter.stats.maxHp}
+                size={18}
+                showNumeric={uiPrefs.hudDensity !== 'minimal' || Boolean(openWorldFight)}
+              />
             </div>
-
-            <div className="mb-2">
-              <ClassStyleIdentityRow role={activeFighter.role} kit={attackSlots.kit} compact />
-            </div>
-
-            {/* Dynamic Disclosure for HP & Stamina bars */}
-            {hudVis.showVitalsBars && (
-              <div
-                className={`transition-opacity duration-200 ${
-                  hudVis.vitalsCalmFade ? 'opacity-75 hover:opacity-100' : 'opacity-100'
-                }`}
-              >
-                {/* HP Bar with delayed trailing ghost bar */}
-                <div className="mb-1.5">
-                  <div className="flex justify-between text-xs font-mono-num text-[#efe5cf] mb-0.5">
-                    <span className="uppercase tracking-wider text-[#ff9b91] font-semibold">HP</span>
-                    <span>
-                      {activeFighter.stats.hp} / {activeFighter.stats.maxHp}
-                    </span>
-                  </div>
-                  <div className="relative h-2.5 rounded-sm bg-[#09131e] overflow-hidden border border-[#d4a24c]/35">
-                    <div
-                      className="absolute inset-y-0 left-0 bg-[#f2b66d] transition-all duration-300"
-                      style={{ width: `${ghostHp}%` }}
-                    />
-                    <div
-                      className="absolute inset-y-0 left-0 bg-[#c84236]"
-                      style={{ width: `${hpPct}%` }}
-                    />
-                  </div>
-                </div>
-
-                {/* Stamina Bar */}
-                <div className="mb-2">
-                  <div className="flex justify-between text-xs font-mono-num text-[#d8e8ea] mb-0.5">
-                    <span className="uppercase tracking-wider text-[#64e8dc] font-semibold">STA</span>
-                    <span>
-                      {hudStamina} / {hudMaxStamina}
-                    </span>
-                  </div>
-                  <div className="h-2 rounded-sm bg-[#09131e] overflow-hidden border border-[#2aa89c]/40">
-                    <div
-                      className="h-full bg-[#2aa89c] transition-all duration-100"
-                      style={{ width: `${stamPct}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Compact stats footer: Gold, Hull (only when sailing or damaged), Mode */}
-            <div className="flex items-center justify-between gap-2 text-xs pt-1.5 border-t border-[#d4a24c]/20 font-mono-num">
-              {pvpActive ? (
+            <div className="inline-flex items-center gap-2 px-2 py-0.5 rounded bg-[#07111c]/76 text-xs font-medium text-[#f7eed9] shadow">
+              <span data-testid="hud-fighter-name" className="font-display font-bold tracking-wide whitespace-nowrap">
+                {activeFighter.name}
+              </span>
+              {!pvpActive && (
                 <>
-                  <span className="text-[#64e8dc] font-semibold">PvP Sandbox</span>
-                  <span className="text-[#f2cf72]">
-                    {COMBAT_FEEL_PRESETS[combatFeelPreset].label}
+                  <span aria-hidden="true" className="text-[#d4a24c]">·</span>
+                  <span className="font-mono-num font-bold text-[#f4c96b] whitespace-nowrap">
+                    {gold.toLocaleString()}G
                   </span>
                 </>
-              ) : (
+              )}
+              {hudVis.showHullStat && !pvpActive && (
                 <>
-                  <span className="text-[#f2cf72] font-semibold">{gold}G</span>
-                  {hudVis.showHullStat && (
-                    <span className="text-[#b8d8e8]">
-                      Hull {ship.hull}/{ship.maxHull}
-                    </span>
-                  )}
-                  <span className="uppercase text-xs px-2 py-0.5 rounded bg-[#1b334a] text-[#f5ebd6] font-sans font-semibold">
-                    {isSailing ? `${hudSpeedKnots} kt` : hudMode}
+                  <span aria-hidden="true" className="text-[#d4a24c]">·</span>
+                  <span className="font-mono-num text-[#9ef7ea] whitespace-nowrap">
+                    Hull {ship.hull}/{ship.maxHull}
+                  </span>
+                </>
+              )}
+              {isSailing && (
+                <>
+                  <span aria-hidden="true" className="text-[#d4a24c]">·</span>
+                  <span className="font-mono-num text-[#bae6fd] whitespace-nowrap">
+                    {hudSpeedKnots} kt
                   </span>
                 </>
               )}
             </div>
           </div>
 
-          {/* Live Recruited Squad Strip [1]-[4] for instant click or hotkey swap */}
-          {recruitedSquad.length > 1 && (
-            <div
-              data-testid="live-squad-strip"
-              className="pointer-events-auto nautical-panel rounded-lg p-1.5 min-w-[260px] max-w-[330px] w-full grid grid-cols-2 sm:flex sm:flex-col gap-1"
+          {/* #2 Compact BOTW Loadout Cluster (Weapon + Crew D-Pad Quick Swap) */}
+          <div
+            data-testid="zelda-loadout-cluster"
+            className="pointer-events-auto flex items-center gap-1.5 mt-0.5"
+          >
+            {/* Active Weapon Icon Badge */}
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setActivePanel('inventory');
+              }}
+              title={`Equipped: ${attackSlots.jWeapon.name} (${attackSlots.jWeapon.damageDice}) — Open Inventory`}
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-[#08131e]/72 hover:bg-[#102438]/90 border border-white/20 hover:border-[#f4c96b] text-xs text-[#f7eed9] cursor-pointer"
             >
-              {recruitedSquad.slice(0, 4).map((member, idx) => {
-                const isSelected = member.id === activeFighter.id;
-                const isKo = member.stats.hp <= 0;
-                const compState = companionStatuses[member.id] ?? (isSailing ? 'deck' : 'roam');
-                const statusLabel = isSelected
-                  ? 'ACTIVE'
-                  : isKo
-                    ? 'KO'
-                    : compState === 'split_mission'
-                      ? 'SPLIT'
-                      : compState === 'returning'
-                        ? 'RETURN'
-                        : compState === 'gather'
-                          ? 'GATHER'
-                          : compState === 'combat'
-                            ? 'FIGHT'
-                            : compState === 'deck'
-                              ? 'DECK'
-                              : 'ROAM';
-                const statusTone = isSelected
-                  ? 'text-[#f4c96b]'
-                  : isKo
-                    ? 'text-[#f2786d]'
-                    : compState === 'split_mission'
-                      ? 'text-[#f59e0b]'
-                      : compState === 'returning'
-                        ? 'text-[#38bdf8]'
-                        : compState === 'gather'
-                          ? 'text-[#f2cf72]'
-                          : compState === 'combat'
-                            ? 'text-[#3be3cf]'
-                            : 'text-[#9ec7d8]';
-                const mHpPct = Math.max(0, Math.min(100, Math.round((member.stats.hp / member.stats.maxHp) * 100)));
+              <Swords className="w-3.5 h-3.5 text-[#f4c96b] shrink-0" />
+              <span className="font-semibold max-w-[118px] truncate">{attackSlots.jWeapon.name}</span>
+            </button>
 
-                return (
-                  <button
-                    key={member.id}
-                    type="button"
-                    tabIndex={-1}
-                    data-testid={`squad-slot-${idx + 1}`}
-                    disabled={isKo}
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      setActiveCrewMember(member.id);
-                    }}
-                    title={`Press [${idx + 1}] or click to control ${member.name} (SPD ${member.stats.speed})`}
-                    className={`rounded px-1.5 py-1 text-left transition-colors border cursor-pointer ${
-                      isSelected
-                        ? 'bg-[#2a1d1c] border-[#f4c96b]'
-                        : isKo
-                          ? 'bg-[#131c26] border-[#3d4d5e]/40 opacity-55 cursor-not-allowed'
-                          : 'bg-[#102336] border-[#d4a24c]/25 hover:border-[#3be3cf]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1 text-[10px]">
-                      <span className="font-semibold text-[#f7eed9] truncate">
-                        <span className="font-mono-num text-[#d4a24c] mr-1">
-                          [{promptBadge((`crewSlot${idx + 1}`) as ControlActionId)}]
+            {/* Compact D-Pad Crew Switcher Strip (only when >1 recruited) */}
+            {recruitedSquad.length > 1 && (
+              <div
+                data-testid="live-squad-strip"
+                className="inline-flex items-center gap-1 bg-[#08131e]/72 border border-white/20 rounded px-1.5 py-0.5"
+              >
+                {recruitedSquad.slice(0, 4).map((member, idx) => {
+                  const isSelected = member.id === activeFighter.id;
+                  const isKo = member.stats.hp <= 0;
+                  const mHpPct = Math.max(0, Math.min(100, Math.round((member.stats.hp / member.stats.maxHp) * 100)));
+                  return (
+                    <button
+                      key={member.id}
+                      type="button"
+                      tabIndex={-1}
+                      data-testid={`squad-slot-${idx + 1}`}
+                      disabled={isKo}
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        setActiveCrewMember(member.id);
+                      }}
+                      title={`${member.name} [${promptBadge((`crewSlot${idx + 1}`) as ControlActionId)}]`}
+                      className={`px-1.5 py-0.5 rounded text-left transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-[#c84236]/90 text-[#fff9eb]'
+                          : isKo
+                            ? 'opacity-45 cursor-not-allowed text-[#9eb4c7]'
+                            : 'hover:bg-white/10 text-[#d8e6f0]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1 text-[11px] font-semibold leading-none whitespace-nowrap">
+                        <span className="font-mono-num text-[#f4c96b]">
+                          {promptBadge((`crewSlot${idx + 1}`) as ControlActionId)}
                         </span>
-                        {member.name.split(' ')[0]}
-                      </span>
-                      <span className={`font-mono-num text-[9px] font-bold ${statusTone}`}>
-                        {statusLabel}
-                      </span>
-                    </div>
-                    <div className="h-1 rounded-xs bg-[#09131e] overflow-hidden mt-0.5">
-                      <div
-                        className={`h-full ${isSelected ? 'bg-[#e05246]' : 'bg-[#2aa89c]'}`}
-                        style={{ width: `${mHpPct}%` }}
-                      />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+                        <span>{member.name.split(' ')[0].slice(0, 5)}</span>
+                      </div>
+                      <div className="h-[2px] rounded-xs bg-black/50 overflow-hidden mt-0.5">
+                        <div
+                          className={`h-full ${isSelected ? 'bg-[#fde047]' : 'bg-[#4fd1c5]'}`}
+                          style={{ width: `${mHpPct}%` }}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
-          {/* Live 3D Story Compass Waypoint (Physical travel auto-triggers at anchor; click opens Chronicle) */}
+          {/* Slim 1-Line Campaign Waypoint Whisper (when not in tutorial or fight) */}
           {!pvpActive && !tutorial.active && activeStoryBeat && storyWaypoint && !openWorldFight && !activePanel && (
             <button
               type="button"
@@ -682,27 +590,16 @@ export function GameHud() {
                 e.currentTarget.blur();
                 setActivePanel('story');
               }}
-              className="hidden sm:block pointer-events-auto nautical-panel rounded-lg px-3 py-2 min-w-[260px] max-w-[330px] w-full text-left hover:border-[#f4c96b] cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-2 pointer-events-auto rounded-md px-2.5 py-1 bg-[#08131e]/72 hover:bg-[#102438]/90 border border-[#e7be5d]/35 text-xs text-[#f5ebd6] cursor-pointer max-w-[310px]"
             >
-              <div className="flex items-center justify-between gap-2 text-xs font-mono-num uppercase tracking-wider text-[#e3b963]">
-                <span className="truncate">
-                  {activeStoryArc ? `Arc 0${activeStoryArc.order}` : 'Campaign'} ·{' '}
-                  {ODA_PHASE_LABELS[activeStoryBeat.phaseKind]}
-                </span>
-                <span className="text-[#64e8dc] font-bold shrink-0">
-                  {storyWaypoint.distanceMeters}m {storyWaypoint.cardinal}
-                </span>
-              </div>
-              <div className="font-display font-bold text-sm text-[#f7eed9] truncate mt-0.5">
-                {activeStoryBeat.title}
-              </div>
-              <div className="text-xs text-[#b8d4e6] truncate mt-0.5">
-                Head to {storyWaypoint.islandName} beacon to trigger
-              </div>
+              <span className="font-mono-num text-[#64e8dc] font-bold shrink-0">
+                {storyWaypoint.distanceMeters}m {storyWaypoint.cardinal}
+              </span>
+              <span className="truncate font-semibold">{activeStoryBeat.title}</span>
             </button>
           )}
 
-          {/* Flex-stacked Tutorial Mission Tracker (never collides with Live Squad Strip) */}
+          {/* Condensed Tutorial Mission Ribbon */}
           <TutorialMissionTrackerCard />
         </div>
 
@@ -832,183 +729,145 @@ export function GameHud() {
             </div>
           </div>
         ) : (
-        <div className="flex items-start gap-2.5 origin-top-right" style={cornerScaleStyle}>
-          <div className="hidden sm:flex flex-col items-end gap-1.5">
-            <div
-              data-testid="hud-island-badge"
-              className="nautical-panel rounded-lg px-3.5 py-2 text-right pointer-events-auto"
-            >
-              <div className="flex items-baseline justify-end gap-1.5">
-                <span className="font-display font-bold text-sm text-[#f7eed9] tracking-wide">
-                  {currentIsland.name}
-                </span>
-                <span aria-hidden="true" className="text-[#9bb4c9] text-xs">·</span>
-                <span className="text-xs text-[#d3e3f0] max-w-[220px] truncate">
-                  {currentZoneName}
-                </span>
-              </div>
-              <div className="flex items-center justify-end gap-1.5 text-xs font-mono-num mt-0.5">
-                <span style={{ color: SEASON_PALETTES[currentSeason].accent }}>
-                  {SEASON_PALETTES[currentSeason].label.split(' ')[0]}
-                </span>
-                <span aria-hidden="true" className="text-[#9bb4c9]">·</span>
-                <span className={`uppercase font-semibold ${controlColor}`}>
-                  {currentIsland.factionControl}
-                </span>
-                {hudVis.showStealthReadout && (
-                  <>
-                    <span aria-hidden="true" className="text-[#9bb4c9]">·</span>
-                    <span
-                      data-testid="hud-stealth-status"
-                      className={`inline-flex items-center gap-1 font-semibold ${stealthReadout.textClass}`}
-                    >
-                      {stealthReadout.iconKind === 'spotted' ? (
-                        <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                      ) : stealthReadout.iconKind === 'cautious' ? (
-                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                      ) : (
-                        <EyeOff className="w-3.5 h-3.5 shrink-0" />
-                      )}
-                      <span>{stealthReadout.formatted}</span>
-                    </span>
-                  </>
-                )}
-                <span aria-hidden="true" className="text-[#9bb4c9]">·</span>
-                <span className="text-[#c3d7e6]">
-                  {formatTimeOfDay(timeOfDay)} {weather !== 'clear' ? `· ${weather}` : ''}
-                </span>
-              </div>
-              {(lockedTargetLabel || (!isSailing && escapePreview.shouldTrigger)) && (
-                <div className="text-xs font-mono-num font-semibold text-[#ff9389] mt-0.5">
-                  {lockedTargetLabel ? `Locked: ${lockedTargetLabel}` : 'Departure Risk: Navy Escape'}
-                </div>
-              )}
-            </div>
-
-            {/* Utility Controls: Combat Mode & Lock-On surface dynamically in combat or Full HUD mode */}
-            <div className="flex items-center gap-1.5 pointer-events-auto">
-              {hudVis.showCombatModeUtilityButtons && (
-                <>
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    data-testid="combat-mode-toggle"
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      soundFx.playUiConfirm();
-                      toggleCombatMode();
-                    }}
-                    title="Switch between Open-World Free-Roam & Turn-Based Combat"
-                    className={`h-8 px-2.5 rounded-md nautical-panel flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider cursor-pointer ${
-                      combatMode === 'open-world'
-                        ? 'text-[#f4c96b] border-[#d4a24c]'
-                        : 'text-[#64e8dc] border-[#2aa89c]'
-                    }`}
-                  >
-                    <Swords className="w-3.5 h-3.5" />
-                    <span>{combatMode === 'open-world' ? 'Open-World' : 'Turn-Based'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    data-testid="lock-on-toggle"
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      soundFx.playUiConfirm();
-                      toggleTargetLock();
-                    }}
-                    aria-label="Toggle Lock-On Mode"
-                    title={`Lock-On Mode [${promptBadge('aimToggle')}]`}
-                    className={`h-8 px-2.5 rounded-md nautical-panel flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider cursor-pointer ${
-                      lockOnEnabled
-                        ? 'bg-[#c84236] text-[#fff6e5] border-[#f4c96b]'
-                        : 'text-[#e8dcc2] hover:border-[#f0c869]'
-                    }`}
-                  >
-                    <Crosshair className="w-3.5 h-3.5" />
-                    <span>Lock-On: {lockOnEnabled ? 'ON' : 'OFF'}</span>
-                  </button>
-                </>
-              )}
-
+        /* TOP-RIGHT: Whisper-Minimal Quick Controls ONLY (Minimap + Telemetry live Bottom-Right like BOTW) */
+        <div
+          className="flex items-center gap-1.5 origin-top-right pointer-events-auto"
+          style={cornerScaleStyle}
+        >
+          {hudVis.showCombatModeUtilityButtons && (
+            <>
               <button
                 type="button"
                 tabIndex={-1}
+                data-testid="combat-mode-toggle"
                 onClick={(e) => {
                   e.currentTarget.blur();
-                  toggleMuted();
-                }}
-                aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
-                title="Mute / Unmute"
-                className="w-8 h-8 rounded-md nautical-panel flex items-center justify-center text-[#e8dcc2] hover:border-[#f0c869] cursor-pointer"
-              >
-                {muted ? <VolumeX className="w-4 h-4 text-[#f2786d]" /> : <Volume2 className="w-4 h-4" />}
-              </button>
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  pauseGame();
-                }}
-                aria-label="Pause Game"
-                title="Pause [Esc]"
-                className="w-8 h-8 rounded-md nautical-panel flex items-center justify-center text-[#e8dcc2] hover:border-[#f0c869] cursor-pointer"
-              >
-                <Pause className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          {/* Mobile compact controls + minimap */}
-          <div className="flex flex-col items-end gap-1.5">
-            <div className="flex sm:hidden items-center gap-1 pointer-events-auto">
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={(e) => {
-                  e.currentTarget.blur();
+                  soundFx.playUiConfirm();
                   toggleCombatMode();
                 }}
-                aria-label="Toggle Combat Mode"
-                className="h-8 px-2 rounded-md nautical-panel text-[10px] font-bold uppercase text-[#f4c96b]"
+                title="Switch Combat Mode"
+                className="h-8 px-2.5 rounded-md bg-[#08131e]/78 hover:bg-[#102438]/92 border border-white/20 text-xs font-semibold text-[#f4c96b] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
-                {combatMode === 'open-world' ? 'OW' : 'TB'}
+                <Swords className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{combatMode === 'open-world' ? 'Action' : 'Turn'}</span>
               </button>
+
               <button
                 type="button"
                 tabIndex={-1}
+                data-testid="lock-on-toggle"
                 onClick={(e) => {
                   e.currentTarget.blur();
+                  soundFx.playUiConfirm();
                   toggleTargetLock();
                 }}
-                aria-label="Toggle Lock-On"
-                className={`h-8 px-2 rounded-md nautical-panel flex items-center gap-1 text-[10px] font-bold ${
-                  lockOnEnabled ? 'bg-[#c84236] text-[#fff6e5] border-[#f4c96b]' : 'text-[#e8dcc2]'
+                aria-label="Toggle Lock-On Mode"
+                title={`Lock-On [${promptBadge('aimToggle')}]`}
+                className={`h-8 px-2.5 rounded-md border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                  lockOnEnabled
+                    ? 'bg-[#c84236]/90 text-[#fff6e5] border-[#f4c96b]'
+                    : 'bg-[#08131e]/78 text-[#e8dcc2] border-white/20 hover:border-[#f4c96b]'
                 }`}
               >
                 <Crosshair className="w-3.5 h-3.5" />
-                <span>{lockOnEnabled ? 'ON' : 'OFF'}</span>
+                <span className="hidden sm:inline">{lockOnEnabled ? 'Locked' : 'Lock'}</span>
               </button>
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  pauseGame();
-                }}
-                aria-label="Pause Game"
-                className="w-8 h-8 rounded-md nautical-panel flex items-center justify-center text-[#e8dcc2]"
-              >
-                <Pause className="w-4 h-4" />
-              </button>
-            </div>
-            <MiniMapWidget onOpenWorldMap={() => setActivePanel('map')} />
-          </div>
+            </>
+          )}
+
+          {/* Contextual Board / Dock / Escape quick chip */}
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="board-or-dock-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              soundFx.playUiConfirm();
+              if (isSailing) dockAtNearestIsland();
+              else boardOrDisembarkShip();
+            }}
+            className={`h-8 px-2.5 rounded-md border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              !isSailing && escapePreview.shouldTrigger
+                ? 'bg-[#6b2121]/90 hover:bg-[#822828] text-[#fff2e6] border-[#f4c96b]'
+                : 'bg-[#08131e]/78 hover:bg-[#12263a]/92 text-[#e8dcc2] border-white/20 hover:border-[#4fd1c5]'
+            }`}
+          >
+            {isSailing ? (
+              <Anchor className="w-3.5 h-3.5 text-[#f4c96b]" />
+            ) : (
+              <Ship className="w-3.5 h-3.5 text-[#4fd1c5]" />
+            )}
+            <span className="hidden sm:inline">
+              {isSailing ? 'Dock' : escapePreview.shouldTrigger ? 'Escape' : 'Ship'}
+            </span>
+          </button>
+
+          {/* Unified Zelda Slate Menu Trigger (Options / Esc / I) */}
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="zelda-open-menu-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              soundFx.playUiConfirm();
+              setActivePanel('inventory');
+            }}
+            aria-label="Open Inventory & Slate Menu"
+            title="Open Slate Menu (Options / I / Esc)"
+            className="h-8 px-2.5 rounded-md bg-[#08131e]/82 hover:bg-[#13293e]/95 border border-[#e7be5d]/45 text-xs font-semibold text-[#f7eed9] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+          >
+            <ControllerKeyGlyph label={isGamepad ? 'OPT' : 'I'} isGamepad={isGamepad} />
+            <span>Menu</span>
+            {unreadCrewAiCount > 0 && (
+              <span className="font-mono-num text-[11px] font-bold text-[#f4c96b]">
+                +{unreadCrewAiCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              toggleMuted();
+            }}
+            aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
+            title="Mute / Unmute"
+            className="w-8 h-8 rounded-md bg-[#08131e]/78 hover:bg-[#13293e]/95 border border-white/20 flex items-center justify-center text-[#e8dcc2] cursor-pointer"
+          >
+            {muted ? <VolumeX className="w-4 h-4 text-[#f2786d]" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            tabIndex={-1}
+            data-testid="hud-pause-btn"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              pauseGame();
+            }}
+            aria-label="Pause / System Menu"
+            title="System / Pause [Esc]"
+            className="w-8 h-8 rounded-md bg-[#08131e]/78 hover:bg-[#13293e]/95 border border-white/20 flex items-center justify-center text-[#e8dcc2] cursor-pointer"
+          >
+            <Pause className="w-4 h-4" />
+          </button>
         </div>
         )}
       </div>
+
+      {/* #3 RADIAL STAMINA WHEEL (Exact BOTW Center-Right-of-Character Placement — Auto-Hides when Full!) */}
+      {!activePanel && !activeBossRuntime?.ultimateCutsceneActive && (
+        <div className="fixed left-[58%] top-[44%] z-20 pointer-events-none">
+          <ZeldaStaminaWheel
+            stamina={hudStamina}
+            maxStamina={hudMaxStamina}
+            size={44}
+            visible={showStaminaWheel}
+          />
+        </div>
+      )}
 
       {/* OPEN-WORLD FREE-ROAM COMBAT ENEMY STRIP & DICE ROLL FEED */}
       {openWorldFight && !activePanel && (
@@ -1836,27 +1695,15 @@ export function GameHud() {
           </div>
         )}
 
-        {/* Contextual Nearby Interaction Prompt */}
+        {/* Contextual Nearby Interaction Prompt (BOTW Image 2 Floating Face-Button Style) */}
         {nearbyPrompt && !activePanel && !openWorldFight && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              triggerNearbyInteraction();
-            }}
-            className="pointer-events-auto nautical-panel rounded-lg px-4 py-2 flex items-center gap-3 hover:border-[#f4c96b] cursor-pointer transition-colors"
-          >
-            <span
-              data-testid="hud-interact-badge"
-              className="px-2 py-0.5 rounded bg-[#d4a24c] text-[#0c1a27] font-mono-num font-bold text-xs"
-            >
-              {promptBadge('ultimateInteract')}
-            </span>
-            <div className="text-left">
-              <div className="text-xs sm:text-sm font-bold text-[#f7eed9]">{nearbyPrompt.label}</div>
-              <div className="text-[11px] text-[#b4c8d8]">{nearbyPrompt.sublabel}</div>
-            </div>
-          </button>
+          <ZeldaContextPrompt
+            badge={promptBadge('ultimateInteract')}
+            label={nearbyPrompt.label}
+            sublabel={nearbyPrompt.sublabel}
+            isGamepad={isGamepad}
+            onClick={() => triggerNearbyInteraction()}
+          />
         )}
 
         {/* Mobile Touch Controls (shown on narrow screens when no modal is open) */}
@@ -2096,225 +1943,59 @@ export function GameHud() {
           </div>
         )}
 
-        {/* Folded Secondary Tools Tray (Escape Drill, Lab, Save/JSON, Debug) — Campaign Only */}
-        {!pvpActive && moreToolsOpen && !dockCollapsed && !activePanel && (
-          <div
-            data-testid="hud-more-tools-tray"
-            className="pointer-events-auto nautical-panel rounded-lg px-2 py-1.5 flex flex-wrap items-center justify-center gap-1.5 max-w-[96vw]"
-          >
-            {(isSailing || !escapePreview.shouldTrigger) && (
-              <button
-                type="button"
-                tabIndex={-1}
-                data-testid="launch-escape-btn"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  setMoreToolsOpen(false);
-                  startIslandEscape({
-                    islandId: currentIsland.id,
-                    reason: escapePreview.reason ?? 'manual-drill',
-                    headline: escapePreview.shouldTrigger
-                      ? escapePreview.headline
-                      : `Navy Buster Call Drill on ${currentIsland.name}! Break out to the pier before time runs out!`,
-                  });
-                }}
-                className="px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer bg-[#2a1d26] hover:bg-[#3d2836] text-[#ffd4ce] border border-[#e05246]/55 whitespace-nowrap"
-              >
-                <Dices className="w-3.5 h-3.5 text-[#f4c96b]" />
-                <span>Escape Drill</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="hud-controls-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                setMoreToolsOpen(false);
-                setControlsOpen(true);
-              }}
-              className="px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer bg-[#15344b] hover:bg-[#1e4969] text-[#e6fffb] border border-[#4fd1c5]/55 whitespace-nowrap"
-            >
-              <Gamepad2 className="w-3.5 h-3.5 text-[#4fd1c5]" />
-              <span>Controls / PS5</span>
-            </button>
-
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="lab-toggle-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                toggleVariationsBar();
-              }}
-              className={`px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer border whitespace-nowrap ${
-                variationsBarOpen
-                  ? 'bg-[#2a4966] text-[#fff6e5] border-[#4fd1c5]'
-                  : 'bg-[#13283d] text-[#f4c96b] border-[#d4a24c]/40 hover:bg-[#1b3854]'
-              }`}
-            >
-              <FlaskConical className="w-3.5 h-3.5" />
-              <span>Lab</span>
-            </button>
-
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                setMoreToolsOpen(false);
-                setActivePanel('data');
-              }}
-              className="px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer text-[#e5d8bc] hover:bg-[#1a3147] whitespace-nowrap"
-            >
-              <Database className="w-3.5 h-3.5 text-[#9ec7d8]" />
-              <span>Save / JSON</span>
-            </button>
-
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                setMoreToolsOpen(false);
-                setActivePanel('debug');
-              }}
-              className="px-2.5 py-1 rounded text-xs font-semibold flex items-center gap-1.5 cursor-pointer text-[#e5d8bc] hover:bg-[#1a3147] whitespace-nowrap"
-            >
-              <Bug className="w-3.5 h-3.5 text-[#9ec7d8]" />
-              <span>Debug</span>
-            </button>
+        {/* Bottom-Left Subtle Control Hint Bar (High-contrast scrim over bright sand) */}
+        {!pvpActive && !openWorldFight && !activePanel && (
+          <div className="hidden sm:flex fixed left-4 bottom-4 z-20 pointer-events-none items-center gap-2 px-2.5 py-1.5 rounded-md bg-[#07111c]/80 border border-white/15 text-xs font-medium text-[#f5ebd6] shadow">
+            <ControllerKeyGlyph label={isGamepad ? 'OPT' : 'I'} isGamepad={isGamepad} />
+            <span>Inventory</span>
+            <span aria-hidden="true" className="text-white/35">·</span>
+            <ControllerKeyGlyph label={isGamepad ? 'PAD' : 'M'} isGamepad={isGamepad} />
+            <span>Map</span>
+            <span aria-hidden="true" className="text-white/35">·</span>
+            <ControllerKeyGlyph label={isGamepad ? '○' : 'Shift'} isGamepad={isGamepad} />
+            <span>Sprint</span>
           </div>
         )}
 
-        {/* Unified Streamlined Collapsible Bottom Control Dock — Campaign Only */}
-        {!pvpActive && (
-        <div className="flex flex-col items-center max-w-[96vw] pointer-events-auto">
-          <button
-            type="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              toggleDockCollapsed();
-            }}
-            aria-label={dockCollapsed ? 'Show Controls Dock' : 'Hide Controls Dock'}
-            className="px-3 py-0.5 rounded-t-md nautical-panel border-b-0 text-[10px] uppercase tracking-widest text-[#d4a24c] hover:text-[#f7eed9] flex items-center gap-1 cursor-pointer"
+        {/* BOTTOM-RIGHT: Exact BOTW Image 3 Environmental Stack (Time, Weather, Season Dial, Stealth Wave) + Circular Minimap */}
+        {!pvpActive && !activePanel && hudVis.showMinimap && (
+          <div
+            data-testid="zelda-bottom-right-cluster"
+            className="fixed right-3 sm:right-4 bottom-3 sm:bottom-4 z-20 flex flex-col items-end gap-1.5 origin-bottom-right pointer-events-none"
+            style={cornerScaleStyle}
           >
-            {dockCollapsed ? (
-              <>
-                <ChevronUp className="w-3 h-3" /> Show Menu
-              </>
-            ) : (
-              <>
-                <ChevronDown className="w-3 h-3" /> Hide Menu
-              </>
-            )}
-          </button>
-
-          {!dockCollapsed && (
+            {/* High-Contrast Zone Nameplate directly above minimap */}
             <div
-              data-testid="hud-bottom-dock"
-              className="nautical-panel rounded-lg px-2 py-1.5 flex items-center gap-1 overflow-x-auto max-w-[96vw] nautical-scroll"
+              data-testid="hud-island-badge"
+              className="text-right px-2.5 py-1 rounded-md bg-[#07111c]/80 border border-white/15 shadow"
             >
-              {/* Primary Sea Action: Board / Dock / Escape Island */}
-              <button
-                type="button"
-                tabIndex={-1}
-                data-testid="board-or-dock-btn"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  if (isSailing) dockAtNearestIsland();
-                  else boardOrDisembarkShip();
-                }}
-                className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer border transition-colors whitespace-nowrap ${
-                  !isSailing && escapePreview.shouldTrigger
-                    ? 'bg-[#6b2121] hover:bg-[#822828] text-[#fff2e6] border-[#f4c96b]'
-                    : 'bg-[#1e435e] hover:bg-[#265475] text-[#f5ebd6] border-[#4fd1c5]/45'
-                }`}
-              >
-                {isSailing ? <Anchor className="w-3.5 h-3.5 text-[#f4c96b]" /> : <Ship className="w-3.5 h-3.5 text-[#4fd1c5]" />}
-                <span>
-                  {isSailing
-                    ? 'Dock Ship'
-                    : escapePreview.shouldTrigger
-                      ? 'Escape Island'
-                      : 'Board Ship'}
+              <div className="flex items-baseline justify-end gap-1.5 text-xs">
+                <span className="font-display font-bold text-[#fff9eb] tracking-wide">
+                  {currentIsland.name}
                 </span>
-              </button>
-
-              {/* Quick Seamless Open-Sea Squadron Launcher */}
-              <button
-                type="button"
-                tabIndex={-1}
-                data-testid="launch-naval-btn"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  spawnNearbyOpenSeaSquadron({
-                    kind: currentIsland.dangerLevel >= 3 ? 'convoy' : 'patrol',
-                  });
-                }}
-                className="px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer bg-[#14304b] hover:bg-[#1e466b] text-[#d6f0ff] border border-[#38bdf8]/55 transition-colors whitespace-nowrap"
-              >
-                <Ship className="w-3.5 h-3.5 text-[#38bdf8]" />
-                <span>Open-Sea Fleet</span>
-              </button>
-
-              <div className="w-px h-5 bg-[#d4a24c]/30 mx-0.5 shrink-0" />
-
-              {/* Core Consolidated Drawer Buttons */}
-              {dockTabs.map((tab) => {
-                const isActive =
-                  activePanel === tab.id || Boolean(activePanel && tab.groupPanels?.includes(activePanel));
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    tabIndex={-1}
-                    data-testid={`dock-tab-${tab.id}`}
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      setActivePanel(tab.id);
-                    }}
-                    className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap ${
-                      isActive
-                        ? 'bg-[#c84236] text-[#fff6e5] border border-[#f2cf72]'
-                        : 'text-[#e5d8bc] hover:bg-[#1a3147] border border-transparent'
-                    }`}
-                  >
-                    {tab.icon}
-                    <span>{tab.label}</span>
-                    {tab.badge && tab.badge > 0 ? (
-                      <span className="font-mono-num text-[10px] font-bold text-[#f4c96b]">
-                        +{tab.badge}
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
-
-              {/* Foldable Secondary Tools Toggle */}
-              <button
-                type="button"
-                tabIndex={-1}
-                data-testid="hud-more-tools-btn"
-                aria-expanded={moreToolsOpen}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  setMoreToolsOpen((v) => !v);
-                }}
-                className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer transition-colors whitespace-nowrap ${
-                  moreToolsOpen || activePanel === 'data' || activePanel === 'debug'
-                    ? 'bg-[#213a54] text-[#f4c96b]'
-                    : 'text-[#b4c8d8] hover:bg-[#1a3147]'
-                }`}
-              >
-                <MoreHorizontal className="w-3.5 h-3.5" />
-                <span>More</span>
-              </button>
+                <span className={`uppercase font-mono-num text-[11px] font-bold ${controlColor}`}>
+                  {currentIsland.factionControl}
+                </span>
+              </div>
+              {(lockedTargetLabel || currentZoneName) && (
+                <div className="text-[11px] text-[#dce8f2] max-w-[200px] truncate">
+                  {lockedTargetLabel ? `Locked: ${lockedTargetLabel}` : currentZoneName}
+                </div>
+              )}
             </div>
-          )}
-        </div>
+
+            <div className="flex items-end gap-2">
+              <ZeldaEnvTelemetryStack
+                timeLabel={formatTimeOfDay(timeOfDay)}
+                weather={weather}
+                season={currentSeason}
+                stealthAlertLevel={stealthAlertLevel}
+                stealthCoverPct={islandStealthCover}
+                showStealth={hudVis.showStealthReadout}
+              />
+              <MiniMapWidget onOpenWorldMap={() => setActivePanel('map')} />
+            </div>
+          </div>
         )}
       </div>
       {/* BOSS ULTIMATE CUTSCENE LETTERBOX OVERLAY */}

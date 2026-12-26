@@ -6,8 +6,7 @@ import { OpenSeaNavalHud } from './components/OpenSeaNavalHud';
 import { CombatHud } from './components/CombatHud';
 import { NavalBattleHud } from './components/NavalBattleHud';
 import { EscapeHud } from './components/EscapeHud';
-import { ManagementDrawers } from './components/ManagementDrawers';
-import { CampaignDrawer } from './components/CampaignDrawer';
+import { ZeldaSlateMenu } from './components/ZeldaSlateMenu';
 import { StoryBeatModal } from './components/StoryBeatModal';
 import { PauseModal } from './components/PauseModal';
 import { PvpArenaModal } from './components/PvpArenaModal';
@@ -64,6 +63,14 @@ export default function App() {
         }
       } else if (e.code === 'KeyM' && st.phase === 'playing' && !st.pvpActive && !st.pvpLobbyOpen) {
         st.setActivePanel('map');
+      } else if (
+        e.code === 'KeyI' &&
+        st.phase === 'playing' &&
+        !st.openWorldFight &&
+        !st.pvpActive &&
+        !st.pvpLobbyOpen
+      ) {
+        st.setActivePanel('inventory');
       } else if (e.code === 'KeyB' && st.phase === 'playing' && !st.pvpActive && !st.pvpLobbyOpen) {
         st.setActivePanel('build');
       } else if (
@@ -98,22 +105,14 @@ export default function App() {
       }
     };
 
-    // Lightweight Gamepad Options poller when OceanWorld playing loop is not active (paused/combat/naval/escape)
+    // Lightweight Gamepad Options poller when OceanWorld playing loop is not active (combat/naval/escape)
+    // (When phase === 'paused', ZeldaSlateMenu's useMenuFocusNav owns Options/Circle directly.)
     let rafId = 0;
     const pollGamepadMenu = () => {
       const st = useGameStore.getState();
-      if (
-        st.phase === 'paused' ||
-        st.phase === 'combat' ||
-        st.phase === 'naval' ||
-        st.phase === 'escape'
-      ) {
+      if (st.phase === 'combat' || st.phase === 'naval' || st.phase === 'escape') {
         if (inputController.pollGamepadPauseEdge()) {
-          if (st.phase === 'paused') {
-            st.resumeGame();
-          } else {
-            st.pauseGame();
-          }
+          st.pauseGame();
         }
       }
       rafId = window.requestAnimationFrame(pollGamepadMenu);
@@ -157,8 +156,7 @@ export default function App() {
       <NavalBattleHud />
       <CombatHud />
       <EscapeHud />
-      <ManagementDrawers />
-      <CampaignDrawer />
+      <ZeldaSlateMenu />
       <StoryBeatModal />
       <TutorialOverlay />
       <PauseModal />

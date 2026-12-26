@@ -60,52 +60,52 @@ export function TutorialMissionTrackerCard() {
     <aside
       data-testid="tutorial-tracker"
       aria-label="Tutorial Mission Progress"
-      className="pointer-events-auto min-w-[260px] max-w-[330px] w-full"
+      className="pointer-events-auto max-w-[270px] w-fit"
     >
-      <div className="nautical-panel rounded-lg px-3.5 py-2.5 border border-[#e7be5d]/80 shadow-[0_10px_28px_rgba(0,0,0,0.58)]">
-        <div className="pb-2 border-b border-[#d4a24c]/25">
-          <div className="text-xs font-semibold uppercase tracking-[0.1em] text-[#f2cf72] flex items-center gap-1.5">
-            <Compass className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{mission.kicker}</span>
+      <div className="rounded-md px-2.5 py-2 bg-[#08131e]/78 border border-[#e7be5d]/45 shadow-[0_6px_18px_rgba(0,0,0,0.5)]">
+        <div className="flex items-center justify-between gap-2 pb-1 border-b border-white/12">
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#f2cf72] flex items-center gap-1 leading-none">
+              <Compass className="w-3 h-3 shrink-0" />
+              <span className="truncate">{mission.title}</span>
+            </div>
           </div>
-          <div className="font-display font-bold text-sm text-[#f7eed9] tracking-wide mt-0.5 leading-snug">
-            {mission.title}
-          </div>
-
-          <div className="flex items-center gap-1.5 mt-2">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               tabIndex={-1}
               data-testid="tutorial-help-btn"
+              title="Controls & Mission Guide"
               onClick={(e) => {
                 e.currentTarget.blur();
                 soundFx.playUiConfirm();
                 reopenTutorialPopup();
               }}
-              className="flex-1 justify-center px-2.5 py-1.5 rounded text-xs font-semibold bg-[#16344f] hover:bg-[#1f476b] text-[#d5f4f1] border border-[#4fd1c5]/55 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-[#13293d]/90 hover:bg-[#1f4260] text-[#d5f4f1] border border-[#4fd1c5]/45 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
             >
-              <Gamepad2 className="w-3.5 h-3.5 text-[#4fd1c5]" />
+              <Gamepad2 className="w-3 h-3 text-[#4fd1c5]" />
               <span>Controls</span>
             </button>
             <button
               type="button"
               tabIndex={-1}
               data-testid="tutorial-tracker-skip-btn"
+              title="Skip Tutorial Island"
               onClick={(e) => {
                 e.currentTarget.blur();
                 soundFx.playUiCancel();
                 skipTutorial();
               }}
-              className="flex-1 justify-center px-2.5 py-1.5 rounded text-xs font-semibold bg-[#132638] hover:bg-[#1d3952] text-[#ece0c7] border border-[#d4a24c]/45 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              className="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-[#132232]/90 hover:bg-[#1d344a] text-[#e8dcc2] border border-white/20 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
             >
-              <SkipForward className="w-3.5 h-3.5 text-[#e7be5d]" />
-              <span>Skip Tutorial</span>
+              <SkipForward className="w-3 h-3 text-[#e7be5d]" />
+              <span>Skip</span>
             </button>
           </div>
         </div>
 
-        {/* Live Objective Checklist */}
-        <ul className="mt-2 space-y-1.5">
+        {/* Condensed Live Objective Checklist */}
+        <ul className="mt-1.5 space-y-1">
           {mission.objectives.map((obj) => {
             const done = tutorial.completedObjectives[obj.id];
             return (
@@ -113,14 +113,14 @@ export function TutorialMissionTrackerCard() {
                 key={obj.id}
                 data-testid={`tutorial-obj-${obj.id}`}
                 data-completed={done ? 'true' : 'false'}
-                className={`flex items-center gap-2 text-xs leading-snug ${
-                  done ? 'text-[#7ef0e4] line-through opacity-85' : 'text-[#f2e8d3]'
+                className={`flex items-center gap-1.5 text-xs leading-snug ${
+                  done ? 'text-[#7ef0e4] line-through opacity-80' : 'text-[#f5ebd6]'
                 }`}
               >
                 {done ? (
-                  <CheckCircle2 className="w-4 h-4 text-[#4fd1c5] shrink-0" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#4fd1c5] shrink-0" />
                 ) : (
-                  <Circle className="w-4 h-4 text-[#d4a24c] shrink-0" />
+                  <Circle className="w-3.5 h-3.5 text-[#e7be5d] shrink-0" />
                 )}
                 <span>{obj.label}</span>
               </li>
@@ -129,45 +129,47 @@ export function TutorialMissionTrackerCard() {
         </ul>
 
         {/* Contextual Quick Action Row for Sparring (Mission 3) or Departure (Mission 4) */}
-        <div className="mt-2.5 pt-2 border-t border-[#d4a24c]/20 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-[#b4cadb] font-mono-num">
-            {completedCount}/{totalCount} Done · +{mission.rewardGold}G
-          </span>
+        {(mission.id === 'combat_sparring' && !openWorldFight) || mission.id === 'board_and_sail' ? (
+          <div className="mt-1.5 pt-1.5 border-t border-white/12 flex items-center justify-between gap-2 text-xs">
+            <span className="text-[#b8d4e6] font-mono-num">
+              {completedCount}/{totalCount}
+            </span>
 
-          {mission.id === 'combat_sparring' && !openWorldFight && (
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="tutorial-launch-spar-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                soundFx.playUiConfirm();
-                launchTutorialSpar();
-              }}
-              className="px-2.5 py-1.5 rounded font-bold uppercase tracking-wider text-xs bg-[#c84236] hover:bg-[#dc4e41] text-[#fff6e5] border border-[#f4c96b] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Swords className="w-3.5 h-3.5" />
-              <span>Start Sparring</span>
-            </button>
-          )}
+            {mission.id === 'combat_sparring' && !openWorldFight && (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="tutorial-launch-spar-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  soundFx.playUiConfirm();
+                  launchTutorialSpar();
+                }}
+                className="px-2 py-1 rounded font-bold uppercase tracking-wider text-xs bg-[#c84236] hover:bg-[#dc4e41] text-[#fff6e5] border border-[#f4c96b] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <Swords className="w-3.5 h-3.5" />
+                <span>Spar</span>
+              </button>
+            )}
 
-          {mission.id === 'board_and_sail' && (
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="tutorial-sail-windward-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                soundFx.playUiConfirm();
-                sailTutorialToWindward();
-              }}
-              className="px-2.5 py-1.5 rounded font-bold uppercase tracking-wider text-xs bg-[#1f6a64] hover:bg-[#27827b] text-[#e6fffa] border border-[#4fd1c5] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Anchor className="w-3.5 h-3.5" />
-              <span>{isSailing ? 'Dock at Windward Cay' : 'Sail to Windward Cay'}</span>
-            </button>
-          )}
-        </div>
+            {mission.id === 'board_and_sail' && (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="tutorial-sail-windward-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  soundFx.playUiConfirm();
+                  sailTutorialToWindward();
+                }}
+                className="px-2 py-1 rounded font-bold uppercase tracking-wider text-xs bg-[#1f6a64] hover:bg-[#27827b] text-[#e6fffa] border border-[#4fd1c5] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <Anchor className="w-3.5 h-3.5" />
+                <span>{isSailing ? 'Dock Windward' : 'Sail Windward'}</span>
+              </button>
+            )}
+          </div>
+        ) : null}
       </div>
     </aside>
   );

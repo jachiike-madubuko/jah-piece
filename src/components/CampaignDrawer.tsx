@@ -28,7 +28,7 @@ import { getBeatWorldAnchor, getCardinalDirection } from '../game/variations';
 
 type CampaignTab = 'arcs' | 'bonds' | 'world' | 'poneglyphs';
 
-export function CampaignDrawer() {
+export function CampaignDrawer({ embeddedTab }: { embeddedTab?: CampaignTab } = {}) {
   const phase = useGameStore((s) => s.phase);
   const activePanel = useGameStore((s) => s.activePanel);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
@@ -44,9 +44,11 @@ export function CampaignDrawer() {
   const recruitCrewMember = useGameStore((s) => s.recruitCrewMember);
   const fastTravelToIsland = useGameStore((s) => s.fastTravelToIsland);
 
-  const [tab, setTab] = useState<CampaignTab>('arcs');
+  const [localTab, setTab] = useState<CampaignTab>('arcs');
+  const tab = embeddedTab ?? localTab;
 
-  if (phase !== 'playing' || activePanel !== 'story' || !db.story) return null;
+  if (!db.story) return null;
+  if (!embeddedTab && (phase !== 'playing' || activePanel !== 'story')) return null;
 
   const storyDef = db.story;
   const saga = storyDef.sagas.find((s) => s.id === story.activeSagaId) ?? storyDef.sagas[0];
@@ -76,60 +78,8 @@ export function CampaignDrawer() {
     { id: 'poneglyphs', label: 'Poneglyphs & Routes', icon: <KeyRound className="w-3.5 h-3.5" /> },
   ];
 
-  return (
-    <div className="fixed inset-0 z-30 bg-[#06101a]/70 flex items-center justify-center p-3 sm:p-5">
-      <div
-        role="dialog"
-        aria-label="Campaign Chronicle"
-        data-testid="campaign-drawer"
-        className="nautical-panel rounded-xl w-full max-w-4xl max-h-[84vh] flex flex-col overflow-hidden"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#d4a24c]/35 bg-[#0e1c2b]">
-          <div className="min-w-0">
-            <h2 className="font-display font-bold text-base sm:text-lg text-[#f7eed9] tracking-wide truncate">
-              {saga.title}
-            </h2>
-            <p className="text-[11px] text-[#9ec7d8] truncate">
-              Theme: {saga.theme} · Destination:{' '}
-              {db.islands.find((i) => i.id === saga.destinationIslandId)?.name ?? saga.destinationIslandId}
-            </p>
-          </div>
-          <button
-            type="button"
-            aria-label="Close Campaign Chronicle"
-            onClick={() => setActivePanel(null)}
-            className="w-8 h-8 rounded-md bg-[#182e45] hover:bg-[#244363] text-[#f5ebd6] flex items-center justify-center shrink-0 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Sub-navigation Tabs */}
-        <div className="flex items-center gap-1.5 px-4 py-2 bg-[#0b1623] border-b border-[#d4a24c]/20 overflow-x-auto nautical-scroll">
-          {tabs.map((t) => {
-            const active = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                data-testid={`campaign-tab-${t.id}`}
-                onClick={() => setTab(t.id)}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
-                  active
-                    ? 'bg-[#c84236] text-[#fff6e5] border-[#f4c96b]'
-                    : 'bg-[#122437] text-[#d8cbb0] border-transparent hover:bg-[#1a334c]'
-                }`}
-              >
-                {t.icon}
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Content Body */}
-        <div className="p-4 overflow-y-auto nautical-scroll space-y-4 text-xs sm:text-sm">
+  const contentBody = (
+        <div className={embeddedTab ? 'space-y-4 text-xs sm:text-sm' : 'p-4 overflow-y-auto nautical-scroll space-y-4 text-xs sm:text-sm'}>
           {/* =================== TAB 1: ARCS & ODA PHASES =================== */}
           {tab === 'arcs' && (
             <>
@@ -737,6 +687,76 @@ export function CampaignDrawer() {
             </div>
           )}
         </div>
+  );
+
+  if (embeddedTab) {
+    return (
+      <div data-testid="campaign-drawer" className="space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b border-white/15">
+          <h3 className="font-display font-bold text-base text-[#fff9eb] tracking-wide">
+            {saga.title}
+          </h3>
+          <span className="text-xs text-[#9ec7d8]">
+            Theme: {saga.theme} · Destination:{' '}
+            {db.islands.find((i) => i.id === saga.destinationIslandId)?.name ?? saga.destinationIslandId}
+          </span>
+        </div>
+        {contentBody}
+      </div>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 z-30 bg-[#06101a]/70 flex items-center justify-center p-3 sm:p-5">
+      <div
+        role="dialog"
+        aria-label="Campaign Chronicle"
+        data-testid="campaign-drawer"
+        className="nautical-panel rounded-xl w-full max-w-4xl max-h-[84vh] flex flex-col overflow-hidden"
+      >
+        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#d4a24c]/35 bg-[#0e1c2b]">
+          <div className="min-w-0">
+            <h2 className="font-display font-bold text-base sm:text-lg text-[#f7eed9] tracking-wide truncate">
+              {saga.title}
+            </h2>
+            <p className="text-[11px] text-[#9ec7d8] truncate">
+              Theme: {saga.theme} · Destination:{' '}
+              {db.islands.find((i) => i.id === saga.destinationIslandId)?.name ?? saga.destinationIslandId}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Close Campaign Chronicle"
+            onClick={() => setActivePanel(null)}
+            className="w-8 h-8 rounded-md bg-[#182e45] hover:bg-[#244363] text-[#f5ebd6] flex items-center justify-center shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5 px-4 py-2 bg-[#0b1623] border-b border-[#d4a24c]/20 overflow-x-auto nautical-scroll">
+          {tabs.map((t) => {
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                data-testid={`campaign-tab-${t.id}`}
+                onClick={() => setTab(t.id)}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
+                  active
+                    ? 'bg-[#c84236] text-[#fff6e5] border-[#f4c96b]'
+                    : 'bg-[#122437] text-[#d8cbb0] border-transparent hover:bg-[#1a334c]'
+                }`}
+              >
+                {t.icon}
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {contentBody}
       </div>
     </div>
   );
