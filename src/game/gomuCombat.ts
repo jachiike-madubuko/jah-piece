@@ -323,3 +323,69 @@ export function selectBestGrappleEnemy<T extends { id: string; x: number; y: num
   }
   return best;
 }
+
+export interface WorldGrappleAnchor extends Vec3Like {
+  kind: 'tree' | 'building' | 'landmark';
+}
+
+/** Pick best real tree/building/landmark anchor for rubber-arm web slinging. */
+export function selectBestWorldAnchor(params: {
+  origin: Vec3Like;
+  forwardX: number;
+  forwardZ: number;
+  anchors: readonly WorldGrappleAnchor[];
+  minDist?: number;
+  maxDist?: number;
+}): WorldGrappleAnchor | null {
+  const minDist = params.minDist ?? 4.0;
+  const maxDist = params.maxDist ?? 48.0;
+  let best: WorldGrappleAnchor | null = null;
+  let bestScore = -Infinity;
+
+  for (const a of params.anchors) {
+    const dx = a.x - params.origin.x;
+    const dz = a.z - params.origin.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < minDist || dist > maxDist) continue;
+    const align = (dx * params.forwardX + dz * params.forwardZ) / dist;
+    if (align < -0.15) continue;
+    const kindBonus = a.kind === 'landmark' ? 0.35 : a.kind === 'building' ? 0.25 : 0.1;
+    const score = (align * 1.8 + kindBonus) / Math.max(dist * 0.12, 1.0);
+    if (score > bestScore) {
+      bestScore = score;
+      best = a;
+    }
+  }
+  return best;
+}
+
+export interface GomuComboStepSpec {
+  step: number;
+  label: string;
+  damageMult: number;
+  reachMult: number;
+  armMode: 'pistol' | 'gatling' | 'bazooka';
+  heavyKnockback: boolean;
+}
+
+export const GOMU_BASIC_COMBO: readonly GomuComboStepSpec[] = [
+  { step: 0, label: 'Pistol', damageMult: 1.0, reachMult: 1.0, armMode: 'pistol', heavyKnockback: false },
+  { step: 1, label: 'Cross-Pistol', damageMult: 1.15, reachMult: 1.1, armMode: 'pistol', heavyKnockback: false },
+  { step: 2, label: 'Whip Kick', damageMult: 1.3, reachMult: 1.22, armMode: 'gatling', heavyKnockback: false },
+  { step: 3, label: 'Jet Bazooka Finisher', damageMult: 1.65, reachMult: 1.35, armMode: 'bazooka', heavyKnockback: true },
+];
+
+export const GOMU_COMBO_WINDOW_SEC = 1.45;
+export const GOMU_GATLING_TOTAL_HITS = 5;
+export const GOMU_GATLING_TICK_SEC = 0.085;
+
+export function advanceGomuComboStep(
+  prevStep: number,
+  timeSinceLastHit: number,
+): { step: number; spec: GomuComboStepSpec } {
+  const nextStep =
+    timeSinceLastHit <= GOMU_COMBO_WINDOW_SEC
+      ? (prevStep + 1) % GOMU_BASIC_COMBO.length
+      : 0;
+  return { step: nextStep, spec: GOMU_BASIC_COMBO[nextStep] };
+}

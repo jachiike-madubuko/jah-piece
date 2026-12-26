@@ -70,11 +70,13 @@ import {
 import { getActiveStoryBeat } from '../game/storyEngine';
 import {
   GEAR_PROFILES,
+  GOMU_GATLING_TICK_SEC,
   computeApexSlingshotImpulse,
   computeGomuCameraAdjust,
   cycleGearState,
   isGomuUser,
   selectBestGrappleEnemy,
+  selectBestWorldAnchor,
   stepElasticSpringPull,
   stepGearStamina,
 } from '../game/gomuCombat';
@@ -1862,8 +1864,11 @@ function WorldSimulationController() {
       );
       const shipYawDelta = normalizeAngle(nextHydro.yaw - prevShipYaw);
 
-      // Naval Combat & Utility Controls (W/S sail gears & K weapon cycling handled directly via OpenSeaNavalHud keydown)
+      // Naval Combat & Utility Controls (PS5 D-Pad Up/Down speed, Triangle cycle, plus keyboard parity)
       if (!state.activePanel) {
+        if (inp.sailUpJustPressed) state.stepOpenSeaSailGear(1);
+        if (inp.sailDownJustPressed) state.stepOpenSeaSailGear(-1);
+        if (inp.cycleNavalWeaponJustPressed) state.cycleOpenSeaWeaponOption();
         if (inp.mortarToggleJustPressed) state.toggleOpenSeaMortarAim();
         if (inp.spyglassToggleJustPressed) state.toggleOpenSeaSpyglass();
         state.setOpenSeaAiming(inp.navalAimHeld);
@@ -2155,6 +2160,45 @@ function WorldSimulationController() {
         }
 
         const gomuProfile = GEAR_PROFILES[simWorld.gomuGear];
+        // Process queued Gomu Gomu no Gatling multi-hit flurry ticks
+        if (simWorld.gomuGatlingHitsLeft > 0 && state.openWorldFight) {
+          simWorld.gomuGatlingTickTimer -= dt;
+          if (simWorld.gomuGatlingTickTimer <= 0) {
+            simWorld.gomuGatlingHitsLeft -= 1;
+            simWorld.gomuGatlingTickTimer = GOMU_GATLING_TICK_SEC;
+            const tgt =
+              state.openWorldFight.enemies.find(
+                (e) => e.id === simWorld.gomuGatlingTargetId && e.hp > 0,
+              ) ?? state.openWorldFight.enemies.find((e) => e.hp > 0);
+            if (tgt) {
+              const flurryDmg = Math.max(2, Math.round(3 * gomuProfile.damageMult));
+              const jitterX = (Math.random() - 0.5) * 0.9;
+              const jitterY = (Math.random() - 0.5) * 0.7;
+              simWorld.gomuArmEndPos = { x: tgt.x + jitterX, y: tgt.y + 1.2 + jitterY, z: tgt.z };
+              simWorld.gomuArmVisualTimer = 0.16;
+              simWorld.gomuArmMode = 'gatling';
+              simWorld.cameraShake = Math.max(simWorld.cameraShake, 0.16);
+              soundFx.playSlash();
+              useGameStore.setState((s) =>
+                s.openWorldFight
+                  ? {
+                      openWorldFight: {
+                        ...s.openWorldFight,
+                        enemies: s.openWorldFight.enemies.map((e) =>
+                          e.id === tgt.id
+                            ? { ...e, hp: Math.max(0, e.hp - flurryDmg), hitFlashTimer: 0.12 }
+                            : e,
+                        ),
+                      },
+                    }
+                  : s,
+              );
+            } else {
+              simWorld.gomuGatlingHitsLeft = 0;
+            }
+          }
+        }
+
         if (inp.gomuGrappleHeld && !inBossCutscene) {
           if (!simWorld.gomuGrappleActive) {
             const enemies = state.openWorldFight?.enemies ?? [];
@@ -2167,13 +2211,24 @@ function WorldSimulationController() {
               enemies,
               lockedTargetId: state.lockOnEnabled ? state.lockedTargetId : null,
             });
+            const allWorldAnchors = Object.values(simWorld.grappleAnchorsByIsland).flat();
+            const worldAnchor = !targetEnemy
+              ? selectBestWorldAnchor({
+                  origin: simWorld.playerPos,
+                  forwardX: fwdX,
+                  forwardZ: fwdZ,
+                  anchors: allWorldAnchors,
+                })
+              : null;
             simWorld.gomuGrappleAnchor = targetEnemy
               ? { x: targetEnemy.x, y: targetEnemy.y + 1.4, z: targetEnemy.z }
-              : {
-                  x: simWorld.playerPos.x + fwdX * 22,
-                  y: simWorld.playerPos.y + 6.5,
-                  z: simWorld.playerPos.z + fwdZ * 22,
-                };
+              : worldAnchor
+                ? { x: worldAnchor.x, y: worldAnchor.y, z: worldAnchor.z }
+                : {
+                    x: simWorld.playerPos.x + fwdX * 22,
+                    y: simWorld.playerPos.y + 6.5,
+                    z: simWorld.playerPos.z + fwdZ * 22,
+                  };
             simWorld.gomuGrappleActive = true;
             simWorld.gomuArmMode = 'rocket';
           }

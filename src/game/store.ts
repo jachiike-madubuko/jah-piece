@@ -1,5 +1,11 @@
 import { create } from 'zustand';
-import { GEAR_PROFILES, isGomuUser } from './gomuCombat';
+import {
+  GEAR_PROFILES,
+  GOMU_GATLING_TICK_SEC,
+  GOMU_GATLING_TOTAL_HITS,
+  advanceGomuComboStep,
+  isGomuUser,
+} from './gomuCombat';
 import {
   BuildableBlueprint,
   BountyTierData,
@@ -3310,7 +3316,40 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const locked = state.lockOnEnabled
         ? res.fight.enemies.find((e) => e.id === state.lockedTargetId && e.hp > 0)
         : res.fight.enemies.find((e) => e.hp > 0);
-      const reach = (power?.range ?? 5.5) * profile.reachMult;
+      const isBasic = !power || power.id === 'pwr-cutlass-gale-cut';
+      const isGatling = power?.id === 'pwr-gale-palm';
+      const isBazooka = power?.id === 'pwr-twin-tide-volley';
+
+      let comboDamageMult = 1.0;
+      let comboReachMult = 1.0;
+      let comboHeavy = Boolean(res.heavyKnockback);
+      let armMode: 'pistol' | 'gatling' | 'bazooka' = isGatling
+        ? 'gatling'
+        : isBazooka
+          ? 'bazooka'
+          : 'pistol';
+
+      if (isBasic) {
+        const elapsed = simWorld.elapsedTime - simWorld.gomuComboLastHitTime;
+        const { step, spec } = advanceGomuComboStep(simWorld.gomuComboStep, elapsed);
+        simWorld.gomuComboStep = step;
+        simWorld.gomuComboLastHitTime = simWorld.elapsedTime;
+        comboDamageMult = spec.damageMult;
+        comboReachMult = spec.reachMult;
+        comboHeavy = comboHeavy || spec.heavyKnockback;
+        armMode = spec.armMode;
+        if (step >= 2) {
+          state.pushToast(`${spec.label}! (Combo x${step + 1})`, step === 3 ? 'gold' : 'teal');
+        }
+      } else if (isGatling) {
+        // Multi-hit flurry: queue remaining rapid rubber-fist hits in OceanWorld useFrame
+        simWorld.gomuGatlingHitsLeft = GOMU_GATLING_TOTAL_HITS - 1;
+        simWorld.gomuGatlingTickTimer = GOMU_GATLING_TICK_SEC;
+        simWorld.gomuGatlingTargetId = locked?.id ?? null;
+        state.pushToast(`Gomu Gomu no Gatling! (${GOMU_GATLING_TOTAL_HITS}x Hits)`, 'gold');
+      }
+
+      const reach = (power?.range ?? 5.5) * profile.reachMult * comboReachMult;
       const endX = locked
         ? locked.x
         : simWorld.playerPos.x + Math.sin(simWorld.playerYaw) * reach;
@@ -3319,15 +3358,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         ? locked.z
         : simWorld.playerPos.z + Math.cos(simWorld.playerYaw) * reach;
       simWorld.gomuArmEndPos = { x: endX, y: endY, z: endZ };
-      simWorld.gomuArmVisualTimer = power?.id === 'pwr-gale-palm' ? 0.36 : 0.24;
-      simWorld.gomuArmMode =
-        power?.id === 'pwr-gale-palm'
-          ? 'gatling'
-          : power?.id === 'pwr-twin-tide-volley'
-            ? 'bazooka'
-            : 'pistol';
-      if (res.hitLanded && profile.damageMult > 1.0 && locked) {
-        const bonusDmg = Math.max(1, Math.round(4 * (profile.damageMult - 1)));
+      simWorld.gomuArmVisualTimer = isGatling ? 0.52 : armMode === 'bazooka' ? 0.34 : 0.24;
+      simWorld.gomuArmMode = armMode;
+
+      const totalMult = profile.damageMult * comboDamageMult;
+      if (res.hitLanded && totalMult > 1.0 && locked) {
+        const bonusDmg = Math.max(1, Math.round(4 * (totalMult - 1)));
         res.fight = {
           ...res.fight,
           enemies: res.fight.enemies.map((e) =>
@@ -3337,7 +3373,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
       if (res.hitLanded) {
         soundFx.playSlash();
-        simWorld.cameraShake = Math.min(0.85, (res.heavyKnockback ? 0.44 : 0.28) * profile.impactRadius * 0.65);
+        simWorld.cameraShake = Math.min(0.85, (comboHeavy ? 0.48 : 0.28) * profile.impactRadius * 0.65);
       }
     } else if (res.hitLanded) {
       soundFx.playSlash();

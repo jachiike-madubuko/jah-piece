@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { simWorld } from '../game/simState';
 import * as THREE from 'three';
 import { CrewMemberData, IslandData } from '../data/schema';
 import {
@@ -394,6 +395,26 @@ export const IslandChunk = React.memo(function IslandChunk({
   }, [riverRibbons]);
 
   const propsData = useMemo(() => generateIslandPropPlacements(island), [island]);
+
+  // Register real world-space tree, building, and landmark anchors for Gomu-Gomu web slinging
+  useLayoutEffect(() => {
+    const ox = island.travelPosition.x;
+    const oz = island.travelPosition.z;
+    const list: Array<{ x: number; y: number; z: number; kind: 'tree' | 'building' | 'landmark' }> = [];
+    propsData.trees.forEach((t) => {
+      list.push({ x: ox + t.x, y: t.y + 3.4 * t.scale, z: oz + t.z, kind: 'tree' });
+    });
+    island.buildings.forEach((b) => {
+      list.push({ x: ox + b.offsetX, y: groundY(b.offsetX, b.offsetZ) + 4.2, z: oz + b.offsetZ, kind: 'building' });
+    });
+    island.landmarks.forEach((lm) => {
+      list.push({ x: ox + lm.offsetX, y: groundY(lm.offsetX, lm.offsetZ) + 7.5, z: oz + lm.offsetZ, kind: 'landmark' });
+    });
+    simWorld.grappleAnchorsByIsland[island.id] = list;
+    return () => {
+      delete simWorld.grappleAnchorsByIsland[island.id];
+    };
+  }, [island, propsData]);
 
   // Populate InstancedMesh transforms & seasonal color tints for trees, rocks, cliff outcrops, and seam markers
   useLayoutEffect(() => {

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import {
   GEAR_PROFILES,
+  advanceGomuComboStep,
   computeApexSlingshotImpulse,
   computeGomuCameraAdjust,
   cycleGearState,
   isGomuUser,
   selectBestGrappleEnemy,
+  selectBestWorldAnchor,
   stepElasticSpringPull,
   stepGearStamina,
 } from './gomuCombat';
@@ -97,5 +99,24 @@ assert.equal(
 assert.equal(isGomuUser({ id: 'capt-rowan' }), true);
 assert.equal(isGomuUser({ fightingStyle: 'gomu' }), true);
 assert.equal(isGomuUser({ id: 'kaelen-voss', fightingStyle: 'twin-tide-bladesman' }), false);
+
+// 8. World anchor selector picks forward tree/building/landmark over behind anchor
+const pickedAnchor = selectBestWorldAnchor({
+  origin: { x: 0, y: 1, z: 0 },
+  forwardX: 0,
+  forwardZ: -1,
+  anchors: [
+    { x: 0, y: 5, z: 18, kind: 'tree' },
+    { x: 2, y: 6, z: -18, kind: 'building' },
+    { x: 1, y: 5, z: -40, kind: 'tree' },
+  ],
+});
+assert.equal(pickedAnchor?.kind, 'building');
+
+// 9. Basic combo advances 0 -> 1 -> 2 -> 3 -> 0 inside window, resets outside
+assert.equal(advanceGomuComboStep(0, 0.4).step, 1);
+assert.equal(advanceGomuComboStep(2, 0.4).spec.heavyKnockback, true);
+assert.equal(advanceGomuComboStep(3, 0.4).step, 0);
+assert.equal(advanceGomuComboStep(2, 2.5).step, 0);
 
 console.log('gomuCombat.test.ts PASSED');

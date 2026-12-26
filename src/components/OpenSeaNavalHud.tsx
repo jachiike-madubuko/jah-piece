@@ -28,6 +28,8 @@ import {
   validateGrappleBoarding,
 } from '../game/openSeaNavalEngine';
 import { CompactFoldableLog } from './CompactFoldableLog';
+import { inputController } from '../game/input';
+import { getActionPromptBadge } from '../game/controlBindings';
 
 const SAIL_GEARS: Array<{ id: SailGear; label: string; short: string }> = [
   { id: 'travel', label: 'Travel-Sail', short: 'TRV' },
@@ -82,6 +84,21 @@ export function OpenSeaNavalHud() {
   );
 
   const lastSailHoldStepRef = useRef<number>(0);
+  const [inputVersion, setInputVersion] = React.useState(0);
+  useEffect(() => inputController.subscribe(() => setInputVersion((v) => v + 1)), []);
+  const controlSettings = useMemo(() => inputController.getControlSettings(), [inputVersion]);
+  const activeDevice = inputController.getActiveInputDevice();
+  const isPs5 = controlSettings.promptMode === 'ps5' || (controlSettings.promptMode === 'auto' && activeDevice === 'gamepad');
+  const kFire = getActionPromptBadge(controlSettings, 'navalFire', activeDevice);
+  const kCycle = getActionPromptBadge(controlSettings, 'navalCycleAmmo', activeDevice);
+  const kAim = getActionPromptBadge(controlSettings, 'navalAim', activeDevice);
+  const kMortar = getActionPromptBadge(controlSettings, 'navalMortar', activeDevice);
+  const kSwivel = getActionPromptBadge(controlSettings, 'navalSwivel', activeDevice);
+  const kBrace = getActionPromptBadge(controlSettings, 'jump', activeDevice);
+  const kSpyglass = getActionPromptBadge(controlSettings, 'navalSpyglass', activeDevice);
+  const kSailUp = getActionPromptBadge(controlSettings, 'sailUp', activeDevice);
+  const kSailDown = getActionPromptBadge(controlSettings, 'sailDown', activeDevice);
+  const kBoard = getActionPromptBadge(controlSettings, 'ultimateInteract', activeDevice);
 
   useEffect(() => {
     if (phase !== 'playing' || !isSailing || activePanel) return;
@@ -231,7 +248,7 @@ export function OpenSeaNavalHud() {
               </div>
             ) : (
               <div className="bg-[#0a1826]/92 border border-[#d4a24c]/45 rounded-md px-3 py-2 text-center text-[11px] font-mono-num text-[#c7d8e6]">
-                Sweep mouse across the horizon to inspect hostile vessels · [T] Close Spyglass
+                Sweep {isPs5 ? 'right stick' : 'mouse'} across the horizon to inspect hostile vessels · [{kSpyglass}] Close Spyglass
               </div>
             )}
           </div>
@@ -303,7 +320,7 @@ export function OpenSeaNavalHud() {
                 <div className="text-[#f4c96b] font-bold uppercase text-center">Pivot Turn!</div>
               )}
               <div className="text-[9px] text-[#b4c8d8] text-center pt-0.5 border-t border-[#d4a24c]/15">
-                [Q/E] Cam · [K] Cycle
+                {isPs5 ? `${kSailUp}/${kSailDown} Speed · ${kCycle} Weapon` : `[${kSailUp}/${kSailDown}] Speed · [${kCycle}] Cycle`}
               </div>
             </div>
           </div>
@@ -344,7 +361,7 @@ export function OpenSeaNavalHud() {
                   }`}
                 >
                   <Binoculars className="w-3.5 h-3.5" />
-                  <span>[T] Spyglass</span>
+                  <span>[{kSpyglass}] Spyglass</span>
                 </button>
                 <button
                   type="button"
@@ -427,7 +444,7 @@ export function OpenSeaNavalHud() {
 
                 {selectedEntry.vessel.weakSpots.length > 0 && (
                   <div className="text-[10px] font-mono-num font-bold text-[#ffbe3b]">
-                    {selectedEntry.vessel.weakSpots.length} Weak Spot Exposed — Press [Shift] Swivel!
+                    {selectedEntry.vessel.weakSpots.length} Weak Spot Exposed — Press [{kSwivel}] Swivel!
                   </div>
                 )}
               </div>
@@ -499,7 +516,7 @@ export function OpenSeaNavalHud() {
                   <Anchor className="w-4 h-4" />
                   <span>
                     {grappleCheck.allowed
-                      ? `[F] Grapple & Board ${nearestDisabled.name} (100% Plunder)`
+                      ? `[${kBoard}] Grapple & Board ${nearestDisabled.name} (100% Plunder)`
                       : grappleCheck.reason}
                   </span>
                 </button>
@@ -514,7 +531,7 @@ export function OpenSeaNavalHud() {
                 >
                   <Compass className="w-4 h-4 text-[#f4c96b]" />
                   <span>
-                    [F] Dive {nearbyWreck.site.name} ({nearbyWreck.dist}m ·{' '}
+                    [{kBoard}] Dive {nearbyWreck.site.name} ({nearbyWreck.dist}m ·{' '}
                     {profile.hasDivingBell ? 'Diving Bell Ready' : 'Requires Diving Bell'})
                   </span>
                 </button>
@@ -584,7 +601,7 @@ export function OpenSeaNavalHud() {
                 className="px-3 py-1.5 rounded text-xs font-bold bg-[#c84236] hover:bg-[#dc4f42] text-[#fff6e5] border border-[#f4c96b]/70 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <Flame className="w-3.5 h-3.5" />
-                <span>[Click/J] {activeSectorLabel}</span>
+                <span>[{kFire}] {activeSectorLabel}</span>
               </button>
 
               {/* [K] Cycle Firing Option (Bow -> Starboard -> Port -> Stern Barrels -> Mortar) */}
@@ -596,7 +613,7 @@ export function OpenSeaNavalHud() {
                 className="px-2.5 py-1.5 rounded text-xs font-bold bg-[#1a344c] hover:bg-[#244766] text-[#f4c96b] border border-[#d4a24c]/45 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>[K] Cycle</span>
+                <span>[{kCycle}] Cycle</span>
               </button>
 
               {/* Aim Toggle (Tightens Water Ribbon for Round/Heated vs Heavy Shot) */}
@@ -611,7 +628,7 @@ export function OpenSeaNavalHud() {
                 }`}
               >
                 <Crosshair className="w-3.5 h-3.5" />
-                <span>[RMB] {openSea.isAiming ? 'Aimed Round' : `Heavy (${openSea.heavyAmmo})`}</span>
+                <span>[{kAim}] {openSea.isAiming ? 'Aimed Round' : `Heavy (${openSea.heavyAmmo})`}</span>
               </button>
 
               {/* Mortar Mode Toggle */}
@@ -629,7 +646,7 @@ export function OpenSeaNavalHud() {
               >
                 <Target className="w-3.5 h-3.5" />
                 <span>
-                  [M] {openSea.mortarAimActive ? 'Launch Mortar' : `Mortar (${openSea.mortarAmmo})`}
+                  [{kMortar}] {openSea.mortarAimActive ? 'Launch Mortar' : `Mortar (${openSea.mortarAmmo})`}
                 </span>
               </button>
 
@@ -646,7 +663,7 @@ export function OpenSeaNavalHud() {
               >
                 <Crosshair className="w-3.5 h-3.5" />
                 <span>
-                  [Shift] Swivel
+                  [{kSwivel}] Swivel
                   {enemyBarrelCount > 0
                     ? ` (${enemyBarrelCount} Barrel)`
                     : activeWeakSpotCount > 0
@@ -673,7 +690,7 @@ export function OpenSeaNavalHud() {
               >
                 <Shield className="w-3.5 h-3.5" />
                 <span>
-                  [Space] {openSea.isBracing ? 'BRACING' : openSea.braceTimingBonusActive ? 'BRACE NOW!' : 'Brace'}
+                  [{kBrace}] {openSea.isBracing ? 'BRACING' : openSea.braceTimingBonusActive ? 'BRACE NOW!' : 'Brace'}
                 </span>
               </button>
 
