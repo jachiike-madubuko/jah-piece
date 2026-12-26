@@ -900,7 +900,8 @@ export class InputController {
         this.justPressed.has('KeyG') && !(this.held.has('ShiftLeft') || this.held.has('ShiftRight')),
       gearResetJustPressed:
         this.justPressed.has('KeyG') && (this.held.has('ShiftLeft') || this.held.has('ShiftRight')),
-      gomuGrappleHeld: this.held.has('KeyV') || this.rightMouseHeld,
+      gomuGrappleHeld:
+        this.held.has('KeyV') || this.rightMouseHeld || Boolean(this.prevGamepadButtons[7]),
       gomuGrappleJustPressed: this.justPressed.has('KeyV'),
       sailUpJustPressed: this.isKeyboardActionJustPressed('sailUp') || Boolean(gpJust?.sailUp),
       sailDownJustPressed:

@@ -79,6 +79,7 @@ import {
   selectBestWorldAnchor,
   stepElasticSpringPull,
   stepGearStamina,
+  stepGomuR2Gesture,
 } from '../game/gomuCombat';
 import {
   BOSS_ARCHETYPES,
@@ -2199,7 +2200,67 @@ function WorldSimulationController() {
           }
         }
 
-        if (inp.gomuGrappleHeld && !inBossCutscene) {
+        const r2Res = stepGomuR2Gesture({
+          state: simWorld.gomuR2,
+          held: inp.gomuGrappleHeld && !inBossCutscene,
+          dt,
+          elapsedTime: simWorld.elapsedTime,
+        });
+        simWorld.gomuR2 = r2Res.next;
+        simWorld.gomuTwoHanded = r2Res.next.twoHandedActive || r2Res.action === 'double_yank';
+
+        // Tap R2 (1-hand yank) or Double-Tap R2 (2-hand heavy yank): pull nearest enemy toward player
+        if (r2Res.action === 'single_yank' || r2Res.action === 'double_yank') {
+          const isHeavy = r2Res.action === 'double_yank';
+          const enemies = state.openWorldFight?.enemies ?? [];
+          const fwdX = Math.sin(simWorld.playerYaw);
+          const fwdZ = Math.cos(simWorld.playerYaw);
+          const targetEnemy = selectBestGrappleEnemy({
+            origin: simWorld.playerPos,
+            forwardX: fwdX,
+            forwardZ: fwdZ,
+            enemies,
+            lockedTargetId: state.lockOnEnabled ? state.lockedTargetId : null,
+          });
+          if (targetEnemy) {
+            const dx = simWorld.playerPos.x - targetEnemy.x;
+            const dz = simWorld.playerPos.z - targetEnemy.z;
+            const dist = Math.hypot(dx, dz) || 1;
+            const pullFrac = isHeavy ? 0.68 : 0.45;
+            const pullDmg = Math.max(2, Math.round((isHeavy ? 8 : 4) * gomuProfile.damageMult));
+            simWorld.gomuArmEndPos = { x: targetEnemy.x, y: targetEnemy.y + 1.2, z: targetEnemy.z };
+            simWorld.gomuArmVisualTimer = isHeavy ? 0.34 : 0.24;
+            simWorld.gomuArmMode = 'rocket';
+            simWorld.gomuTwoHanded = isHeavy;
+            simWorld.cameraShake = Math.max(simWorld.cameraShake, isHeavy ? 0.36 : 0.18);
+            soundFx.playSlash();
+            state.pushToast(isHeavy ? '2-Hand Heavy Yank!' : 'Gomu Yank!', isHeavy ? 'gold' : 'teal');
+            useGameStore.setState((s) =>
+              s.openWorldFight
+                ? {
+                    openWorldFight: {
+                      ...s.openWorldFight,
+                      enemies: s.openWorldFight.enemies.map((e) =>
+                        e.id === targetEnemy.id
+                          ? {
+                              ...e,
+                              x: e.x + (dx / dist) * Math.min(dist - 1.8, dist * pullFrac),
+                              z: e.z + (dz / dist) * Math.min(dist - 1.8, dist * pullFrac),
+                              hp: Math.max(0, e.hp - pullDmg),
+                              hitFlashTimer: 0.16,
+                            }
+                          : e,
+                      ),
+                    },
+                  }
+                : s,
+            );
+          }
+        }
+
+        // Hold R2 (1-hand pull) or Double-Tap R2 & Hold (2-hand super slingshot)
+        if (r2Res.action === 'single_pull' || r2Res.action === 'double_slingshot') {
+          const isSlingshot = r2Res.action === 'double_slingshot';
           if (!simWorld.gomuGrappleActive) {
             const enemies = state.openWorldFight?.enemies ?? [];
             const fwdX = Math.sin(simWorld.playerYaw);
@@ -2231,14 +2292,20 @@ function WorldSimulationController() {
                   };
             simWorld.gomuGrappleActive = true;
             simWorld.gomuArmMode = 'rocket';
+            if (isSlingshot) {
+              state.pushToast('2-Hand Slingshot Charging!', 'gold');
+            }
           }
           if (simWorld.gomuGrappleAnchor) {
             simWorld.gomuArmEndPos = simWorld.gomuGrappleAnchor;
+            const springProfile = isSlingshot
+              ? { ...gomuProfile, zipSpeedMult: gomuProfile.zipSpeedMult * 1.6 }
+              : gomuProfile;
             const pulled = stepElasticSpringPull({
               playerPos: simWorld.playerPos,
               playerVel: simWorld.playerVel,
               anchorPos: simWorld.gomuGrappleAnchor,
-              profile: gomuProfile,
+              profile: springProfile,
               dt,
             });
             simWorld.playerVel.x = pulled.vx;
@@ -2252,20 +2319,36 @@ function WorldSimulationController() {
               const launch = computeApexSlingshotImpulse({
                 playerPos: simWorld.playerPos,
                 anchorPos: simWorld.gomuGrappleAnchor,
-                profile: gomuProfile,
+                profile: springProfile,
               });
               simWorld.playerVel.x += launch.vx;
               simWorld.playerVel.y = launch.vy;
               simWorld.playerVel.z += launch.vz;
-              simWorld.gomuSpringBackDist = 4.2;
+              simWorld.gomuSpringBackDist = isSlingshot ? 6.0 : 4.2;
               simWorld.gomuGrappleActive = false;
               simWorld.gomuGrappleAnchor = null;
+              simWorld.gomuTwoHanded = false;
               soundFx.playJump();
             }
           }
-        } else if (simWorld.gomuGrappleActive) {
+        } else if (r2Res.releaseLaunch && simWorld.gomuGrappleAnchor) {
+          const launch = computeApexSlingshotImpulse({
+            playerPos: simWorld.playerPos,
+            anchorPos: simWorld.gomuGrappleAnchor,
+            profile: { ...gomuProfile, zipSpeedMult: gomuProfile.zipSpeedMult * 1.75 },
+          });
+          simWorld.playerVel.x += launch.vx;
+          simWorld.playerVel.y = launch.vy + 2.5;
+          simWorld.playerVel.z += launch.vz;
+          simWorld.gomuSpringBackDist = 6.2;
           simWorld.gomuGrappleActive = false;
           simWorld.gomuGrappleAnchor = null;
+          simWorld.gomuTwoHanded = false;
+          soundFx.playJump();
+        } else if (simWorld.gomuGrappleActive && !inp.gomuGrappleHeld) {
+          simWorld.gomuGrappleActive = false;
+          simWorld.gomuGrappleAnchor = null;
+          simWorld.gomuTwoHanded = false;
         }
       } else if (simWorld.gomuGrappleActive) {
         simWorld.gomuGrappleActive = false;
@@ -4095,25 +4178,46 @@ function WorldSimulationController() {
         />
       </group>
 
-      {/* Gomu-Gomu Elastic Rubber Arm (Pistol / Gatling / Bazooka / Rocket Grapple) */}
+      {/* Gomu-Gomu Elastic Rubber Arm(s): 1-Hand Pull/Yank or 2-Hand Heavy Yank/Slingshot */}
       {!isSailing &&
         phase !== 'combat' &&
         phase !== 'naval' &&
         isGomuUser(activeFighter) &&
         (simWorld.gomuGrappleActive || simWorld.gomuArmVisualTimer > 0) &&
-        simWorld.gomuArmEndPos && (
-          <GomuArmMesh
-            start={{
-              x: simWorld.playerPos.x,
-              y: simWorld.playerPos.y + 1.25,
-              z: simWorld.playerPos.z,
-            }}
-            end={simWorld.gomuArmEndPos}
-            color={GEAR_PROFILES[simWorld.gomuGear].armColor}
-            fistScale={GEAR_PROFILES[simWorld.gomuGear].bodyScale[0]}
-            mode={simWorld.gomuArmMode ?? 'pistol'}
-          />
-        )}
+        simWorld.gomuArmEndPos && (() => {
+          const sx = Math.cos(simWorld.playerYaw) * 0.45;
+          const sz = -Math.sin(simWorld.playerYaw) * 0.45;
+          const twoHand = simWorld.gomuTwoHanded || simWorld.gomuArmMode === 'bazooka';
+          const color = GEAR_PROFILES[simWorld.gomuGear].armColor;
+          const fistScale = GEAR_PROFILES[simWorld.gomuGear].bodyScale[0];
+          const mode = simWorld.gomuArmMode ?? 'pistol';
+          return twoHand ? (
+            <>
+              <GomuArmMesh
+                start={{ x: simWorld.playerPos.x + sx, y: simWorld.playerPos.y + 1.25, z: simWorld.playerPos.z + sz }}
+                end={{ x: simWorld.gomuArmEndPos.x + sx * 0.6, y: simWorld.gomuArmEndPos.y, z: simWorld.gomuArmEndPos.z + sz * 0.6 }}
+                color={color}
+                fistScale={fistScale}
+                mode={mode}
+              />
+              <GomuArmMesh
+                start={{ x: simWorld.playerPos.x - sx, y: simWorld.playerPos.y + 1.25, z: simWorld.playerPos.z - sz }}
+                end={{ x: simWorld.gomuArmEndPos.x - sx * 0.6, y: simWorld.gomuArmEndPos.y, z: simWorld.gomuArmEndPos.z - sz * 0.6 }}
+                color={color}
+                fistScale={fistScale}
+                mode={mode}
+              />
+            </>
+          ) : (
+            <GomuArmMesh
+              start={{ x: simWorld.playerPos.x, y: simWorld.playerPos.y + 1.25, z: simWorld.playerPos.z }}
+              end={simWorld.gomuArmEndPos}
+              color={color}
+              fistScale={fistScale}
+              mode={mode}
+            />
+          );
+        })()}
 
       {/* Live 3D Recruited Crew Companions (Roam, Auto-Gather, Sail on Deck, Fight Live) */}
       {phase !== 'combat' &&

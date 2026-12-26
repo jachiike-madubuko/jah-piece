@@ -10,6 +10,7 @@ import {
   selectBestWorldAnchor,
   stepElasticSpringPull,
   stepGearStamina,
+  stepGomuR2Gesture,
 } from './gomuCombat';
 
 // 1. Gear cycle wraps cleanly and reset returns BASE
@@ -118,5 +119,31 @@ assert.equal(advanceGomuComboStep(0, 0.4).step, 1);
 assert.equal(advanceGomuComboStep(2, 0.4).spec.heavyKnockback, true);
 assert.equal(advanceGomuComboStep(3, 0.4).step, 0);
 assert.equal(advanceGomuComboStep(2, 2.5).step, 0);
+
+// 10. R2 gesture state machine: single yank, single pull, double yank, double slingshot
+let r2 = { prevHeld: false, holdSec: 0, lastTapReleaseTime: -10, isDoubleSequence: false, twoHandedActive: false };
+let res = stepGomuR2Gesture({ state: r2, held: true, dt: 0.05, elapsedTime: 1.0 });
+r2 = res.next;
+res = stepGomuR2Gesture({ state: r2, held: false, dt: 0.05, elapsedTime: 1.08 });
+assert.equal(res.action, 'single_yank');
+r2 = res.next;
+// Double tap within 0.32s
+res = stepGomuR2Gesture({ state: r2, held: true, dt: 0.05, elapsedTime: 1.2 });
+r2 = res.next;
+assert.equal(r2.twoHandedActive, true);
+res = stepGomuR2Gesture({ state: r2, held: false, dt: 0.05, elapsedTime: 1.28 });
+assert.equal(res.action, 'double_yank');
+// Hold single R2 -> single_pull
+r2 = { prevHeld: false, holdSec: 0, lastTapReleaseTime: -10, isDoubleSequence: false, twoHandedActive: false };
+res = stepGomuR2Gesture({ state: r2, held: true, dt: 0.01, elapsedTime: 5.0 });
+res = stepGomuR2Gesture({ state: res.next, held: true, dt: 0.3, elapsedTime: 5.3 });
+assert.equal(res.action, 'single_pull');
+// Double tap & hold -> double_slingshot -> releaseLaunch
+r2 = { prevHeld: false, holdSec: 0, lastTapReleaseTime: 6.0, isDoubleSequence: false, twoHandedActive: false };
+res = stepGomuR2Gesture({ state: r2, held: true, dt: 0.01, elapsedTime: 6.15 });
+res = stepGomuR2Gesture({ state: res.next, held: true, dt: 0.3, elapsedTime: 6.45 });
+assert.equal(res.action, 'double_slingshot');
+res = stepGomuR2Gesture({ state: res.next, held: false, dt: 0.05, elapsedTime: 6.5 });
+assert.equal(res.releaseLaunch, true);
 
 console.log('gomuCombat.test.ts PASSED');

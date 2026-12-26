@@ -7,7 +7,7 @@ import {
   HydrodynamicsBody,
   createInitialHydrodynamicsBody,
 } from './openSeaNavalEngine';
-import type { GearState, WorldGrappleAnchor } from './gomuCombat';
+import type { GearState, GomuR2State, WorldGrappleAnchor } from './gomuCombat';
 
 export type MovementMode = 'walk' | 'run' | 'jump' | 'climb' | 'glide' | 'swim' | 'sail';
 
@@ -116,6 +116,8 @@ export interface SimWorldState {
   gomuGatlingHitsLeft: number;
   gomuGatlingTickTimer: number;
   gomuGatlingTargetId: string | null;
+  gomuTwoHanded: boolean;
+  gomuR2: GomuR2State;
   grappleAnchorsByIsland: Record<string, WorldGrappleAnchor[]>;
 
   // Live 3D roaming & combat crew companions (keyed by CrewMemberData.id)
@@ -205,6 +207,14 @@ export function createInitialSimState(): SimWorldState {
     gomuGatlingHitsLeft: 0,
     gomuGatlingTickTimer: 0,
     gomuGatlingTargetId: null,
+    gomuTwoHanded: false,
+    gomuR2: {
+      prevHeld: false,
+      holdSec: 0,
+      lastTapReleaseTime: -10,
+      isDoubleSequence: false,
+      twoHandedActive: false,
+    },
     grappleAnchorsByIsland: {},
 
     companions: {},
@@ -248,5 +258,13 @@ export function resetTransientCombatSim(sim: SimWorldState = simWorld): void {
   sim.gomuGatlingHitsLeft = 0;
   sim.gomuGatlingTickTimer = 0;
   sim.gomuGatlingTargetId = null;
+  sim.gomuTwoHanded = false;
+  sim.gomuR2 = {
+    prevHeld: false,
+    holdSec: 0,
+    lastTapReleaseTime: -10,
+    isDoubleSequence: false,
+    twoHandedActive: false,
+  };
 }
 

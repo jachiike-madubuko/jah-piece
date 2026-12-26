@@ -389,3 +389,78 @@ export function advanceGomuComboStep(
       : 0;
   return { step: nextStep, spec: GOMU_BASIC_COMBO[nextStep] };
 }
+
+export const GOMU_R2_HOLD_THRESHOLD_SEC = 0.22;
+export const GOMU_R2_DOUBLE_TAP_WINDOW_SEC = 0.32;
+
+export type GomuR2Action =
+  | 'none'
+  | 'single_yank'
+  | 'single_pull'
+  | 'double_yank'
+  | 'double_slingshot';
+
+export interface GomuR2State {
+  prevHeld: boolean;
+  holdSec: number;
+  lastTapReleaseTime: number;
+  isDoubleSequence: boolean;
+  twoHandedActive: boolean;
+}
+
+/**
+ * Pure PS5 R2 gesture state machine:
+ * - Single tap R2: 'single_yank' (1 hand yanks enemy/item toward you)
+ * - Hold R2: 'single_pull' (1 hand pulls you to enemy/tree/building)
+ * - Double-tap R2: 'double_yank' (2 hands yank heavy enemy toward you)
+ * - Double-tap R2 & hold: 'double_slingshot' (2 hands super-slingshot pull)
+ */
+export function stepGomuR2Gesture(params: {
+  state: GomuR2State;
+  held: boolean;
+  dt: number;
+  elapsedTime: number;
+}): { next: GomuR2State; action: GomuR2Action; releaseLaunch: boolean } {
+  const { state, held, dt, elapsedTime } = params;
+  const justPressed = held && !state.prevHeld;
+  const justReleased = !held && state.prevHeld;
+
+  let holdSec = state.holdSec;
+  let lastTapReleaseTime = state.lastTapReleaseTime;
+  let isDoubleSequence = state.isDoubleSequence;
+  let action: GomuR2Action = 'none';
+  let releaseLaunch = false;
+
+  if (justPressed) {
+    holdSec = 0;
+    isDoubleSequence = elapsedTime - lastTapReleaseTime <= GOMU_R2_DOUBLE_TAP_WINDOW_SEC;
+  } else if (held) {
+    holdSec += dt;
+    if (holdSec >= GOMU_R2_HOLD_THRESHOLD_SEC) {
+      action = isDoubleSequence ? 'double_slingshot' : 'single_pull';
+    }
+  } else if (justReleased) {
+    if (holdSec < GOMU_R2_HOLD_THRESHOLD_SEC) {
+      action = isDoubleSequence ? 'double_yank' : 'single_yank';
+      lastTapReleaseTime = isDoubleSequence ? -10 : elapsedTime;
+    } else if (isDoubleSequence) {
+      // Releasing a double-tap-hold fires the 2-hand slingshot launch!
+      releaseLaunch = true;
+      lastTapReleaseTime = -10;
+    }
+    holdSec = 0;
+    isDoubleSequence = false;
+  }
+
+  return {
+    next: {
+      prevHeld: held,
+      holdSec,
+      lastTapReleaseTime,
+      isDoubleSequence,
+      twoHandedActive: isDoubleSequence && held,
+    },
+    action,
+    releaseLaunch,
+  };
+}
