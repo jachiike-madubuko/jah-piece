@@ -318,6 +318,7 @@ function getNavigatorHid(): MinimalNavigatorHid | null {
 export class DualSenseHidBridge {
   private device: MinimalHidDevice | null = null;
   private latestState: NormalizedControllerState | null = null;
+  private receivedReport = false;
   private lastError: string | null = null;
   private onStateChange: (() => void) | null = null;
 
@@ -330,6 +331,9 @@ export class DualSenseHidBridge {
   }
 
   public getState(): NormalizedControllerState | null {
+    // An opened DualSense with no report yet must not hide the Gamepad API.
+    // Bluetooth pads often sit silent until the first real packet arrives.
+    if (!this.receivedReport) return null;
     return this.latestState;
   }
 
@@ -342,7 +346,8 @@ export class DualSenseHidBridge {
       timestamp: performance.now(),
     });
     if (!parsed) return;
-    const wasConnected = Boolean(this.latestState?.connected);
+    const wasConnected = Boolean(this.latestState?.connected) && this.receivedReport;
+    this.receivedReport = true;
     this.latestState = parsed;
     if (!wasConnected) {
       this.onStateChange?.();
@@ -359,6 +364,7 @@ export class DualSenseHidBridge {
       }
       this.device = dev;
       this.lastError = null;
+      this.receivedReport = false;
       this.latestState = {
         source: 'webhid',
         id: dev.productName || 'PS5 DualSense (WebHID)',
@@ -388,6 +394,7 @@ export class DualSenseHidBridge {
           this.device.removeEventListener('inputreport', this.handleInputReport);
           this.device = null;
           this.latestState = null;
+          this.receivedReport = false;
           this.onStateChange?.();
         }
       });

@@ -42,7 +42,7 @@ import {
   runEnemyTurnAI,
   triggerShipDeckHazard,
 } from './combatEngine';
-import { useGameStore } from './store';
+import { useGameStore, type NearbyInteraction } from './store';
 import { simWorld } from './simState';
 import {
   computeDesiredCameraYaw,
@@ -73,8 +73,10 @@ import {
 import {
   computeActiveStoryWaypoint,
   createSaga2PreviewIsland,
+  STORY_TALK_RADIUS,
   getBeatWorldAnchor,
   getCardinalDirection,
+  preferStoryTalkPrompt,
   getPoneglyphWorldPlacements,
   getSeaGateWorldBarriers,
   isIslandFeastActive,
@@ -1613,6 +1615,58 @@ test('Ship-Deck Boarding skirmish detonates Powder Keg / Swivel Shot hazards and
   assert.equal(st.combat, null);
   assert.equal(st.openWorldFight, null);
   assert.equal(st.navalBattle!.playerShip.hull, Math.max(0, hullBeforeRetreat - 22));
+});
+
+test('story talk prompt wins over a closer crewmate, and only within 4 m', () => {
+  assert.equal(STORY_TALK_RADIUS, 4);
+  const crew: NearbyInteraction = {
+    id: 'talk-crew-kaelen-voss',
+    kind: 'talk_crew',
+    label: 'Talk / Order Kaelen Voss',
+    sublabel: 'Captain Parley',
+    targetId: 'kaelen-voss',
+    islandId: 'windward-cay',
+    x: 0,
+    y: 1,
+    z: 0,
+  };
+  const story: NearbyInteraction = {
+    id: 'story-beat-wc-land',
+    kind: 'story_anchor',
+    label: 'Harbor Keeper Eldon',
+    sublabel: 'Triangle to talk',
+    targetId: 'beat-wc-land',
+    islandId: 'windward-cay',
+    x: 1,
+    y: 1,
+    z: 1,
+  };
+  const near = preferStoryTalkPrompt(crew, story, 3.5);
+  assert.equal(near?.kind, 'story_anchor');
+  assert.equal(near?.label, 'Harbor Keeper Eldon');
+  const far = preferStoryTalkPrompt(crew, story, 4.5);
+  assert.equal(far?.kind, 'talk_crew');
+});
+
+test('Triangle does not open a story scene during a fight', () => {
+  useGameStore.getState().resetNewVoyage();
+  useGameStore.getState().startCombatEncounter('enc-windward-skirmish');
+  useGameStore.setState({
+    nearbyPrompt: {
+      id: 'story-beat-wc-land',
+      kind: 'story_anchor',
+      label: 'Harbor Keeper Eldon',
+      sublabel: 'Triangle to talk',
+      targetId: 'beat-wc-land',
+      islandId: 'windward-cay',
+      x: 0,
+      y: 1,
+      z: 0,
+    },
+  });
+  useGameStore.getState().triggerNearbyInteraction();
+  assert.equal(useGameStore.getState().activeStoryBeatModalId, null);
+  assert.ok(useGameStore.getState().openWorldFight);
 });
 
 

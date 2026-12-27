@@ -21,6 +21,7 @@ import {
   simWorld,
 } from '../game/simState';
 import { inputController } from '../game/input';
+import { NEUTRAL_INPUT, screenOwnsInput } from '../game/inputOwnership';
 import {
   SUNCREST_WORLD_BOUNDS,
   TINY_INTERMEDIATE_ISLETS,
@@ -77,6 +78,7 @@ import {
   getBuffSpeedMultiplier,
 } from '../game/arenaMechanics';
 import { getActiveStoryBeat } from '../game/storyEngine';
+import { resolveStorySpeaker } from '../game/storySpeaker';
 import { placeEscapeForkMarkers } from '../game/escapeEngine';
 import {
   GEAR_PROFILES,
@@ -85,19 +87,30 @@ import {
   computeGomuCameraAdjust,
   cycleGearState,
   isGomuUser,
+  gomuReach,
+  stepGomuCarryMomentum,
   selectBestGrappleEnemy,
   selectGomuAttachPoint,
+  selectGomuAimTarget,
+  gomuTetherTension,
+  computeTensionLaunch,
   stepElasticSpringPull,
   stepGearStamina,
   stepGomuR2Gesture,
+  stepGomuAimGesture,
+  gomuGrabEffect,
+  gomuAimSceneryPullTarget,
+  launchGrabbedEnemy,
 } from '../game/gomuCombat';
 import {
   BOSS_ARCHETYPES,
   COMBAT_FEEL_PRESETS,
   SAGA2_BIOMES,
   createSaga2PreviewIsland,
+  STORY_TALK_RADIUS,
   getBeatWorldAnchor,
   getPoneglyphWorldPlacements,
+  preferStoryTalkPrompt,
   getSeaGateWorldBarriers,
   isIslandFeastActive,
 } from '../game/variations';
@@ -1493,6 +1506,9 @@ function WorldSimulationController() {
   const freeAimNdc = useRef(new THREE.Vector2());
   const freeAimHit = useRef(new THREE.Vector3());
   const gomuSoftLockRef = useRef<THREE.Mesh>(null);
+  const gomuHighlightRef = useRef<THREE.InstancedMesh>(null);
+  const gomuTargetRingRef = useRef<THREE.Mesh>(null);
+  const gomuHeldRockRef = useRef<THREE.Mesh>(null);
 
   const phase = useGameStore((s) => s.phase);
   const combat = useGameStore((s) => s.combat);
@@ -1520,6 +1536,14 @@ function WorldSimulationController() {
     const beat = getActiveStoryBeat(db, story);
     return beat ? getBeatWorldAnchor(db, beat) : null;
   }, [db, story]);
+  const storySpeakerPresence = useMemo(() => {
+    const beat = getActiveStoryBeat(db, story);
+    return beat ? resolveStorySpeaker(beat, db.crew, activeCrewId) : { kind: 'nobody' as const };
+  }, [db, story, activeCrewId]);
+  const storyStandInCrew = useMemo(() => {
+    if (storySpeakerPresence.kind !== 'stand-in' || !storySpeakerPresence.crewId) return null;
+    return db.crew.find((c) => c.id === storySpeakerPresence.crewId) ?? null;
+  }, [db.crew, storySpeakerPresence]);
   const tutorialIslandMemo = useMemo(() => createTutorialIsland(), []);
   const allIslandsMemo = useMemo(
     () => [
@@ -1539,13 +1563,14 @@ function WorldSimulationController() {
   const tutMoveAccumRef = useRef(0);
   const tutCamAccumRef = useRef(0);
   const tutSailAccumRef = useRef(0);
+  const screenOwnedInputRef = useRef(false);
+  const suppressGomuUntilReleaseRef = useRef(false);
 
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
     const state = useGameStore.getState();
     const saga2Isl = createSaga2PreviewIsland(state.saga2Biome);
     const islands = [...state.db.islands, ...TINY_INTERMEDIATE_ISLETS, tutorialIslandMemo, saga2Isl];
-    simWorld.autoTriggerCooldown = Math.max(0, simWorld.autoTriggerCooldown - dt);
     simWorld.seaGatePushToastCooldown = Math.max(0, simWorld.seaGatePushToastCooldown - dt);
 
     // Advance day/night clock smoothly
@@ -1675,8 +1700,36 @@ function WorldSimulationController() {
     // 3. PAUSED / GAMEOVER: Freeze physics
     if (state.phase !== 'playing' && state.phase !== 'escape') return;
 
-    // Sample unified input
-    const inp = inputController.sampleAndConsume(dt);
+    // Sample unified input. A screen that owns the controls gets a neutral snapshot so gravity still runs.
+    const ownsInput = screenOwnsInput({
+      phase: state.phase,
+      activeStoryBeatModalId: state.activeStoryBeatModalId,
+      tutorialActive: state.tutorial.active,
+      tutorialPopupOpen: state.tutorial.popupOpen,
+      pvpActive: state.pvpActive,
+      activePanel: state.activePanel,
+      pvpLobbyOpen: state.pvpLobbyOpen,
+    });
+    if (screenOwnedInputRef.current && !ownsInput) {
+      inputController.flushForTransition();
+      suppressGomuUntilReleaseRef.current = true;
+    }
+    screenOwnedInputRef.current = ownsInput;
+    let inp = inputController.sampleAndConsume(dt);
+    if (ownsInput) {
+      const dialogueOnScreen = state.phase === 'playing' && Boolean(state.activeStoryBeatModalId);
+      inp =
+        state.activePanel && !dialogueOnScreen
+          ? {
+              ...NEUTRAL_INPUT,
+              pauseJustPressed: inp.pauseJustPressed,
+              menuMapJustPressed: inp.menuMapJustPressed,
+            }
+          : NEUTRAL_INPUT;
+    } else if (suppressGomuUntilReleaseRef.current) {
+      if (!inp.gomuGrappleHeld) suppressGomuUntilReleaseRef.current = false;
+      else inp = { ...inp, gomuGrappleHeld: false, gomuGrappleJustPressed: false };
+    }
     simWorld.cameraPitch = THREE.MathUtils.clamp(simWorld.cameraPitch + inp.orbitDeltaY, 0.16, 1.05);
     simWorld.cameraZoom = THREE.MathUtils.clamp(simWorld.cameraZoom + inp.zoomDelta, 7, 26);
 
@@ -2136,13 +2189,14 @@ function WorldSimulationController() {
       // Gomu-Gomu (Gumi no Fruit) Gear cycling, stamina drain & Rocket grapple
       const activeActorForGomu = getActiveCrewMember(state.db, state.activeCrewId);
       const gomuEnabled = !state.isSailing && !state.activePanel && isGomuUser(activeActorForGomu);
+      const gomuMaxDist = gomuReach(activeActorForGomu.level);
       simWorld.gomuArmVisualTimer = Math.max(0, simWorld.gomuArmVisualTimer - dt);
       simWorld.gomuSpringBackDist = THREE.MathUtils.lerp(simWorld.gomuSpringBackDist, 0, Math.min(1, dt * 3.5));
 
       if (gomuEnabled) {
         const pickFwdX = Math.sin(simWorld.playerYaw);
         const pickFwdZ = Math.cos(simWorld.playerYaw);
-        simWorld.gomuSoftLockPos = selectGomuAttachPoint({
+        const aimTarget = selectGomuAimTarget({
           origin: simWorld.playerPos,
           forwardX: pickFwdX,
           forwardZ: pickFwdZ,
@@ -2150,7 +2204,10 @@ function WorldSimulationController() {
           lockedTargetId: state.lockOnEnabled ? state.lockedTargetId : null,
           anchors: Object.values(simWorld.grappleAnchorsByIsland).flat(),
           enemyAttachY: CHARACTER_ATTACH_Y,
+          maxDist: gomuMaxDist,
         });
+        simWorld.gomuAimTarget = aimTarget;
+        simWorld.gomuSoftLockPos = aimTarget ? { x: aimTarget.x, y: aimTarget.y, z: aimTarget.z } : null;
         if (inp.gearCycleJustPressed || inp.gearResetJustPressed) {
           const nextGear = cycleGearState(simWorld.gomuGear, inp.gearResetJustPressed);
           simWorld.gomuGear = nextGear;
@@ -2208,11 +2265,191 @@ function WorldSimulationController() {
           }
         }
 
+        simWorld.gomuAiming = Boolean(inp.gomuAimHeld && !inBossCutscene);
+        const aimRes = stepGomuAimGesture({
+          aimHeld: inp.gomuAimHeld && !inBossCutscene,
+          fireHeld: inp.gomuFireHeld && !inBossCutscene,
+          fireJustPressed: inp.gomuFireJustPressed && !inBossCutscene,
+          arms: simWorld.gomuAim.arms,
+          firePrevHeld: simWorld.gomuAim.firePrevHeld,
+        });
+        simWorld.gomuAim = aimRes.next;
+        if (aimRes.fireArm) {
+          const lock = simWorld.gomuSoftLockPos;
+          const enemies = state.openWorldFight?.enemies ?? [];
+          const enemy = lock
+            ? enemies.find((e) => e.hp > 0 && Math.hypot(e.x - lock.x, e.z - lock.z) < 1.2)
+            : undefined;
+          if (lock) {
+            const aim = simWorld.gomuAimTarget;
+            const kind = enemy ? 'enemy' : aim?.kind === 'rock' ? 'rock' : 'scenery';
+            simWorld.gomuArms[aimRes.fireArm] = {
+              grabbed: true,
+              kind,
+              enemyId: enemy?.id ?? null,
+              rockId: kind === 'rock' ? aim?.id ?? null : null,
+              target: { ...lock },
+            };
+            if (gomuGrabEffect(kind) === 'move-character') {
+              simWorld.gomuGrappleAnchor = { ...lock };
+              simWorld.gomuGrappleActive = true;
+              simWorld.gomuArmMode = 'rocket';
+              simWorld.gomuTension = gomuTetherTension(simWorld.playerPos, lock);
+            } else if (kind === 'rock' && aim?.id) {
+              simWorld.gomuHeldRock = {
+                id: aim.id,
+                x: lock.x,
+                y: lock.y,
+                z: lock.z,
+                vx: 0,
+                vy: 0,
+                vz: 0,
+                held: true,
+              };
+              simWorld.gomuArmMode = 'rocket';
+            }
+          } else {
+            simWorld.gomuAim.arms[aimRes.fireArm].grabbed = false;
+          }
+        }
+        if (aimRes.releaseAll) {
+          for (const arm of [simWorld.gomuArms.right, simWorld.gomuArms.left]) {
+            if (arm.kind === 'enemy' && arm.enemyId && state.openWorldFight) {
+              const enemy = state.openWorldFight.enemies.find((e) => e.id === arm.enemyId);
+              if (enemy) {
+                const launched = launchGrabbedEnemy({
+                  enemy,
+                  aimX: Math.sin(simWorld.playerYaw),
+                  aimZ: Math.cos(simWorld.playerYaw),
+                  speed: 18,
+                });
+                enemy.x += launched.vx * 0.2;
+                enemy.z += launched.vz * 0.2;
+              }
+            }
+          }
+          if (simWorld.gomuHeldRock?.held) {
+            const rock = simWorld.gomuHeldRock;
+            const spd = 16;
+            rock.held = false;
+            rock.vx = Math.sin(simWorld.playerYaw) * spd;
+            rock.vy = 6;
+            rock.vz = Math.cos(simWorld.playerYaw) * spd;
+          }
+          simWorld.gomuArms.right = { grabbed: false, kind: null, enemyId: null, rockId: null, target: null };
+          simWorld.gomuArms.left = { grabbed: false, kind: null, enemyId: null, rockId: null, target: null };
+          simWorld.gomuGrappleActive = false;
+          simWorld.gomuGrappleAnchor = null;
+          simWorld.gomuArmEndPos = null;
+          simWorld.gomuTension = 0;
+        } else if (state.openWorldFight) {
+          for (const arm of [simWorld.gomuArms.right, simWorld.gomuArms.left]) {
+            if (arm.kind !== 'enemy' || !arm.enemyId) continue;
+            const enemy = state.openWorldFight.enemies.find((e) => e.id === arm.enemyId && e.hp > 0);
+            if (!enemy) continue;
+            const dx = simWorld.playerPos.x - enemy.x;
+            const dz = simWorld.playerPos.z - enemy.z;
+            const dist = Math.hypot(dx, dz) || 1;
+            enemy.x += (dx / dist) * Math.min(dist, 10 * dt);
+            enemy.z += (dz / dist) * Math.min(dist, 10 * dt);
+            arm.target = { x: enemy.x, y: enemy.y, z: enemy.z };
+          }
+        }
+
+        if (simWorld.gomuAiming) {
+          const sceneryPull = gomuAimSceneryPullTarget(simWorld.gomuArms);
+          const drawnArm = simWorld.gomuArms.left.grabbed
+            ? simWorld.gomuArms.left
+            : simWorld.gomuArms.right.grabbed
+              ? simWorld.gomuArms.right
+              : null;
+          if (sceneryPull) {
+            simWorld.gomuGrappleAnchor = sceneryPull;
+            simWorld.gomuGrappleActive = true;
+            simWorld.gomuArmEndPos = { ...sceneryPull };
+            simWorld.gomuArmMode = 'rocket';
+            simWorld.gomuTension = gomuTetherTension(simWorld.playerPos, sceneryPull);
+            const pulled = stepElasticSpringPull({
+              playerPos: simWorld.playerPos,
+              playerVel: simWorld.playerVel,
+              anchorPos: sceneryPull,
+              profile: { ...gomuProfile, springK: gomuProfile.springK * 0.28 },
+              dt,
+            });
+            simWorld.playerVel.x = pulled.vx * 0.22;
+            simWorld.playerVel.z = pulled.vz * 0.22;
+          } else if (simWorld.gomuHeldRock?.held) {
+            simWorld.gomuHeldRock.x = simWorld.playerPos.x + Math.sin(simWorld.playerYaw) * 1.1;
+            simWorld.gomuHeldRock.y = simWorld.playerPos.y + 1.1;
+            simWorld.gomuHeldRock.z = simWorld.playerPos.z + Math.cos(simWorld.playerYaw) * 1.1;
+            simWorld.gomuArmEndPos = {
+              x: simWorld.gomuHeldRock.x,
+              y: simWorld.gomuHeldRock.y,
+              z: simWorld.gomuHeldRock.z,
+            };
+            simWorld.gomuArmMode = 'rocket';
+          } else if (drawnArm?.target) {
+            simWorld.gomuArmEndPos = { ...drawnArm.target };
+            simWorld.gomuArmMode = 'rocket';
+            simWorld.gomuArmVisualTimer = Math.max(simWorld.gomuArmVisualTimer, 0.12);
+          }
+          if (inp.jumpJustPressed && (simWorld.gomuGrappleActive || simWorld.gomuHeldRock?.held)) {
+            if (simWorld.gomuHeldRock?.held) {
+              const rock = simWorld.gomuHeldRock;
+              rock.held = false;
+              rock.vx = Math.sin(simWorld.playerYaw) * 16;
+              rock.vy = 7;
+              rock.vz = Math.cos(simWorld.playerYaw) * 16;
+              simWorld.gomuArms.right = { grabbed: false, kind: null, enemyId: null, rockId: null, target: null };
+              simWorld.gomuArms.left = { grabbed: false, kind: null, enemyId: null, rockId: null, target: null };
+              simWorld.gomuAim.arms.right.grabbed = false;
+              simWorld.gomuAim.arms.left.grabbed = false;
+            } else if (simWorld.gomuGrappleAnchor) {
+              const launch = computeTensionLaunch({
+                playerPos: simWorld.playerPos,
+                anchorPos: simWorld.gomuGrappleAnchor,
+                tension: simWorld.gomuTension,
+                profile: gomuProfile,
+              });
+              simWorld.playerVel.x = launch.vx;
+              simWorld.playerVel.y = launch.vy;
+              simWorld.playerVel.z = launch.vz;
+              simWorld.playerGrounded = false;
+              simWorld.gomuGrappleActive = false;
+              simWorld.gomuGrappleAnchor = null;
+              simWorld.gomuArms.right = { grabbed: false, kind: null, enemyId: null, rockId: null, target: null };
+              simWorld.gomuArms.left = { grabbed: false, kind: null, enemyId: null, rockId: null, target: null };
+              simWorld.gomuAim.arms.right.grabbed = false;
+              simWorld.gomuAim.arms.left.grabbed = false;
+              simWorld.gomuArmEndPos = null;
+              simWorld.gomuTension = 0;
+              soundFx.playJump();
+            }
+            simWorld.jumpBufferTimer = 0;
+          }
+        }
+        if (simWorld.gomuHeldRock && !simWorld.gomuHeldRock.held) {
+          const rock = simWorld.gomuHeldRock;
+          rock.vy -= 18 * dt;
+          rock.x += rock.vx * dt;
+          rock.y += rock.vy * dt;
+          rock.z += rock.vz * dt;
+          if (rock.y < 0.4) {
+            rock.y = 0.4;
+            rock.vx *= 0.35;
+            rock.vz *= 0.35;
+            rock.vy = 0;
+          }
+        }
+
         const r2Res = stepGomuR2Gesture({
           state: simWorld.gomuR2,
           held: inp.gomuGrappleHeld && !inBossCutscene,
           dt,
           elapsedTime: simWorld.elapsedTime,
+          grounded: simWorld.playerGrounded,
+          target: simWorld.gomuSoftLockPos,
+          latched: simWorld.gomuGrappleActive,
         });
         simWorld.gomuR2 = r2Res.next;
         simWorld.gomuTwoHanded = r2Res.next.twoHandedActive || r2Res.action === 'double_yank';
@@ -2229,6 +2466,7 @@ function WorldSimulationController() {
             forwardZ: fwdZ,
             enemies,
             lockedTargetId: state.lockOnEnabled ? state.lockedTargetId : null,
+            maxDist: gomuMaxDist,
           });
           if (targetEnemy) {
             const dx = simWorld.playerPos.x - targetEnemy.x;
@@ -2270,17 +2508,15 @@ function WorldSimulationController() {
         if (r2Res.action === 'single_pull' || r2Res.action === 'double_slingshot') {
           const isSlingshot = r2Res.action === 'double_slingshot';
           if (!simWorld.gomuGrappleActive) {
-            const fwdX = Math.sin(simWorld.playerYaw);
-            const fwdZ = Math.cos(simWorld.playerYaw);
-            simWorld.gomuGrappleAnchor = simWorld.gomuSoftLockPos ?? {
-              x: simWorld.playerPos.x + fwdX * 22,
-              y: simWorld.playerPos.y + 6.5,
-              z: simWorld.playerPos.z + fwdZ * 22,
-            };
-            simWorld.gomuGrappleActive = true;
-            simWorld.gomuArmMode = 'rocket';
-            if (isSlingshot) {
-              state.pushToast('2-Hand Slingshot Charging!', 'gold');
+            const saved = simWorld.gomuR2.pressTarget;
+            if (r2Res.canStartLatch && saved) {
+              simWorld.gomuGrappleAnchor = saved;
+              simWorld.gomuGrappleActive = true;
+              simWorld.gomuR2 = { ...simWorld.gomuR2, pressUsed: true, pressLatched: true };
+              simWorld.gomuArmMode = 'rocket';
+              if (isSlingshot) {
+                state.pushToast('2-Hand Slingshot Charging!', 'gold');
+              }
             }
           }
           if (simWorld.gomuGrappleAnchor) {
@@ -2332,7 +2568,7 @@ function WorldSimulationController() {
           simWorld.gomuGrappleAnchor = null;
           simWorld.gomuTwoHanded = false;
           soundFx.playJump();
-        } else if (simWorld.gomuGrappleActive && !inp.gomuGrappleHeld) {
+        } else if (simWorld.gomuGrappleActive && !inp.gomuGrappleHeld && !inp.gomuAimHeld) {
           simWorld.gomuGrappleActive = false;
           simWorld.gomuGrappleAnchor = null;
           simWorld.gomuTwoHanded = false;
@@ -2341,7 +2577,11 @@ function WorldSimulationController() {
         simWorld.gomuGrappleActive = false;
         simWorld.gomuGrappleAnchor = null;
       }
-      if (!gomuEnabled) simWorld.gomuSoftLockPos = null;
+      if (!gomuEnabled) {
+        simWorld.gomuSoftLockPos = null;
+        simWorld.gomuAimTarget = null;
+        simWorld.gomuAiming = false;
+      }
 
       // Open-World Free-Roam Team Combat Hotkeys (J Strike, K Power 1, L Power 2, I Burst, U/Ctrl Dodge, Q/E Lock Cycle; R handled in App.tsx)
       if (state.openWorldFight && !state.activePanel && !inBossCutscene) {
@@ -2491,6 +2731,23 @@ function WorldSimulationController() {
           if (tether.outsideSoftTether) {
             moveDx = moveDx * tether.speedMult + tether.inwardDir.x * 1.4 * dt;
             moveDz = moveDz * tether.speedMult + tether.inwardDir.z * 1.4 * dt;
+          }
+        }
+
+        if (!simWorld.gomuGrappleActive) {
+          const airborne = !simWorld.playerGrounded || simWorld.playerPos.y > terrainHere + 0.45;
+          const carried = stepGomuCarryMomentum({
+            vx: simWorld.playerVel.x,
+            vz: simWorld.playerVel.z,
+            dt,
+            grounded: !airborne,
+            attached: false,
+          });
+          simWorld.playerVel.x = carried.vx;
+          simWorld.playerVel.z = carried.vz;
+          if (airborne) {
+            moveDx += carried.vx * dt;
+            moveDz += carried.vz * dt;
           }
         }
 
@@ -2741,6 +2998,13 @@ function WorldSimulationController() {
     const livingEnemies = latestState.openWorldFight
       ? latestState.openWorldFight.enemies.filter((e) => e.hp > 0)
       : [];
+    const activeBeatForSpeaker = getActiveStoryBeat(latestState.db, latestState.story);
+    const speakerPresence = activeBeatForSpeaker
+      ? resolveStorySpeaker(activeBeatForSpeaker, latestState.db.crew, latestState.activeCrewId)
+      : { kind: 'nobody' as const };
+    const speakerAnchor = activeBeatForSpeaker
+      ? getBeatWorldAnchor(latestState.db, activeBeatForSpeaker)
+      : null;
 
     recruitedAllies.forEach((ally, idx) => {
       let comp = simWorld.companions[ally.id];
@@ -2774,6 +3038,23 @@ function WorldSimulationController() {
       if (ally.stats.hp <= 0) {
         comp.behavior = 'ko';
         comp.gatherTargetNodeId = null;
+      } else if (
+        speakerPresence.kind === 'crewmate' &&
+        speakerPresence.crewId === ally.id &&
+        speakerAnchor &&
+        !latestState.isSailing &&
+        !latestState.openWorldFight
+      ) {
+        comp.behavior = 'roam';
+        comp.gatherTargetNodeId = null;
+        comp.x = speakerAnchor.x;
+        comp.z = speakerAnchor.z;
+        comp.y = Math.max(0.35, getWorldTerrainHeight(islands, speakerAnchor.x, speakerAnchor.z).height);
+        const faceX = simWorld.playerPos.x - speakerAnchor.x;
+        const faceZ = simWorld.playerPos.z - speakerAnchor.z;
+        if (faceX * faceX + faceZ * faceZ > 0.04) {
+          comp.yaw = Math.atan2(faceX, faceZ);
+        }
       } else if (latestState.isSailing) {
         comp.behavior = 'deck';
         comp.gatherTargetNodeId = null;
@@ -3613,12 +3894,53 @@ function WorldSimulationController() {
     }
 
     if (gomuSoftLockRef.current) {
-      const lock = simWorld.gomuSoftLockPos;
-      gomuSoftLockRef.current.visible = Boolean(lock) && !state.isSailing;
-      gomuSoftLockRef.current.scale.setScalar(1);
-      if (lock) {
-        gomuSoftLockRef.current.position.set(lock.x, lock.y + 1.35, lock.z);
+      gomuSoftLockRef.current.visible = false;
+    }
+    if (gomuHighlightRef.current) {
+      const mesh = gomuHighlightRef.current;
+      const dummy = new THREE.Object3D();
+      const color = new THREE.Color();
+      const anchors = Object.values(simWorld.grappleAnchorsByIsland).flat();
+      const reach = 28;
+      let count = 0;
+      if (simWorld.gomuAiming && !state.isSailing) {
+        for (const anchor of anchors) {
+          if (count >= 48) break;
+          const dist = Math.hypot(anchor.x - simWorld.playerPos.x, anchor.z - simWorld.playerPos.z);
+          if (dist > reach) continue;
+          const targeted =
+            Boolean(simWorld.gomuSoftLockPos) &&
+            Math.hypot(anchor.x - simWorld.gomuSoftLockPos!.x, anchor.z - simWorld.gomuSoftLockPos!.z) < 1.6;
+          if (targeted) continue;
+          dummy.position.set(anchor.x, anchor.y + 0.15, anchor.z);
+          dummy.rotation.set(-Math.PI / 2, 0, 0);
+          dummy.scale.setScalar(targeted ? 2.4 : 1.55);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(count, dummy.matrix);
+          color.set(targeted ? '#22c55e' : '#f59e0b');
+          mesh.setColorAt(count, color);
+          count += 1;
+        }
       }
+      mesh.count = count;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      mesh.frustumCulled = false;
+      mesh.visible = count > 0;
+    }
+    if (gomuTargetRingRef.current) {
+      const lock = simWorld.gomuSoftLockPos;
+      const show = Boolean(lock) && simWorld.gomuAiming && !state.isSailing;
+      gomuTargetRingRef.current.visible = show;
+      if (lock && show) {
+        gomuTargetRingRef.current.position.set(lock.x, lock.y + 0.25, lock.z);
+      }
+    }
+    if (gomuHeldRockRef.current) {
+      const rock = simWorld.gomuHeldRock;
+      gomuHeldRockRef.current.visible = Boolean(rock);
+      if (rock) gomuHeldRockRef.current.position.set(rock.x, rock.y, rock.z);
     }
 
     if (shipRef.current) {
@@ -3891,6 +4213,8 @@ function WorldSimulationController() {
       // Compute closest contextual interaction prompt
       let bestPrompt: NearbyInteraction | null = null;
       let bestD = Infinity;
+      let storyTalk: NearbyInteraction | null = null;
+      let storyTalkDist = Infinity;
 
       const consider = (dist: number, maxRange: number, prompt: NearbyInteraction) => {
         if (dist <= maxRange && dist < bestD) {
@@ -3899,32 +4223,8 @@ function WorldSimulationController() {
         }
       };
 
-      // Proximity Auto-Trigger for Active 3D Story Beat Anchor (with exit hysteresis)
       const activeBeatNow = getActiveStoryBeat(state.db, state.story);
       const beatAnchor = activeBeatNow ? getBeatWorldAnchor(state.db, activeBeatNow) : null;
-      if (beatAnchor) {
-        const px = state.isSailing ? simWorld.shipPos.x : simWorld.playerPos.x;
-        const pz = state.isSailing ? simWorld.shipPos.z : simWorld.playerPos.z;
-        const anchorDist = Math.hypot(px - beatAnchor.x, pz - beatAnchor.z);
-        const autoRadius = state.isSailing ? 16.0 : beatAnchor.triggerRadius;
-
-        if (simWorld.dismissedBeatAnchorId === beatAnchor.beatId && anchorDist > autoRadius + 5.5) {
-          simWorld.dismissedBeatAnchorId = null;
-        }
-
-        if (
-          !state.activePanel &&
-          !state.activeStoryBeatModalId &&
-          !state.openWorldFight &&
-          anchorDist <= autoRadius &&
-          simWorld.dismissedBeatAnchorId !== beatAnchor.beatId &&
-          simWorld.autoTriggerCooldown <= 0
-        ) {
-          simWorld.lastAutoTriggeredBeatId = beatAnchor.beatId;
-          simWorld.autoTriggerCooldown = 2.0;
-          state.openStoryBeatModal(beatAnchor.beatId);
-        }
-      }
 
       if (state.isSailing) {
         const dockPos = getIslandDockWorldPos(nearestIsland);
@@ -4107,20 +4407,27 @@ function WorldSimulationController() {
           });
         }
 
-        // Physical 3D Story Beat Anchor interact prompt
-        if (beatAnchor && beatAnchor.islandId === nearestIsland.id) {
-          const bd = Math.hypot(simWorld.playerPos.x - beatAnchor.x, simWorld.playerPos.z - beatAnchor.z);
-          consider(bd, 10.5, {
-            id: `story-${beatAnchor.beatId}`,
-            kind: 'story_anchor',
-            label: `Story Scene: ${beatAnchor.title}`,
-            sublabel: `${beatAnchor.speakerName} · Interact to trigger`,
-            targetId: beatAnchor.beatId,
-            islandId: nearestIsland.id,
-            x: beatAnchor.x,
-            y: 1,
-            z: beatAnchor.z,
-          });
+        // Physical 3D Story Beat Anchor interact prompt. Wins over closer prompts within 4 m.
+        if (
+          beatAnchor &&
+          beatAnchor.islandId === nearestIsland.id &&
+          !state.openWorldFight &&
+          state.phase === 'playing'
+        ) {
+          storyTalkDist = Math.hypot(simWorld.playerPos.x - beatAnchor.x, simWorld.playerPos.z - beatAnchor.z);
+          if (storyTalkDist <= STORY_TALK_RADIUS) {
+            storyTalk = {
+              id: `story-${beatAnchor.beatId}`,
+              kind: 'story_anchor',
+              label: beatAnchor.speakerName,
+              sublabel: 'Triangle to talk',
+              targetId: beatAnchor.beatId,
+              islandId: nearestIsland.id,
+              x: beatAnchor.x,
+              y: 1,
+              z: beatAnchor.z,
+            };
+          }
         }
 
         // Carved Poneglyph Monolith inspection / decipher prompt
@@ -4160,6 +4467,8 @@ function WorldSimulationController() {
           });
         }
       }
+
+      bestPrompt = preferStoryTalkPrompt(bestPrompt, storyTalk, storyTalkDist);
 
       const nextStatuses: Record<string, CompanionBehavior> = {};
       for (const [cid, comp] of Object.entries(simWorld.companions)) {
@@ -4224,7 +4533,7 @@ function WorldSimulationController() {
         phase !== 'combat' &&
         phase !== 'naval' &&
         isGomuUser(activeFighter) &&
-        (simWorld.gomuGrappleActive || simWorld.gomuArmVisualTimer > 0) &&
+        (simWorld.gomuGrappleActive || simWorld.gomuArmVisualTimer > 0 || simWorld.gomuAiming) &&
         simWorld.gomuArmEndPos && (() => {
           const sx = Math.cos(simWorld.playerYaw) * 0.45 * CHARACTER_SCALE;
           const sz = -Math.sin(simWorld.playerYaw) * 0.45 * CHARACTER_SCALE;
@@ -4260,14 +4569,21 @@ function WorldSimulationController() {
           );
         })()}
 
-      <mesh ref={gomuSoftLockRef} visible={false} rotation={[0, Math.PI / 4, 0]}>
+      <mesh ref={gomuSoftLockRef} visible={false}>
         <octahedronGeometry args={[0.48, 0]} />
-        <meshStandardMaterial
-          color="#2dd4bf"
-          emissive="#14b8a6"
-          emissiveIntensity={0.9}
-          roughness={0.2}
-        />
+        <meshStandardMaterial color="#2dd4bf" />
+      </mesh>
+      <instancedMesh ref={gomuHighlightRef} args={[undefined, undefined, 48]} frustumCulled={false}>
+        <torusGeometry args={[0.95, 0.12, 8, 20]} />
+        <meshStandardMaterial vertexColors emissive="#f59e0b" emissiveIntensity={0.9} roughness={0.3} toneMapped={false} />
+      </instancedMesh>
+      <mesh ref={gomuTargetRingRef} rotation={[-Math.PI / 2, 0, 0]} frustumCulled={false}>
+        <torusGeometry args={[1.35, 0.16, 8, 22]} />
+        <meshStandardMaterial color="#22c55e" emissive="#16a34a" emissiveIntensity={1.1} roughness={0.25} toneMapped={false} />
+      </mesh>
+      <mesh ref={gomuHeldRockRef} visible={false} castShadow>
+        <dodecahedronGeometry args={[0.7, 0]} />
+        <meshStandardMaterial color="#6b7280" roughness={0.9} flatShading />
       </mesh>
 
       {/* Live 3D Recruited Crew Companions (Roam, Auto-Gather, Sail on Deck, Fight Live) */}
@@ -4359,13 +4675,16 @@ function WorldSimulationController() {
         <group position={[activeStoryAnchor.x, activeStoryAnchorY, activeStoryAnchor.z]}>
           <StoryAnchorMarkerMesh
             accentColor={activeStoryAnchor.accentColor}
-            triggerRadius={activeStoryAnchor.triggerRadius}
+            triggerRadius={STORY_TALK_RADIUS}
           />
-          {activeStoryAnchor.anchorKind === 'npc' && (
+          {storySpeakerPresence.kind === 'stand-in' && (
             <PirateCharacterMesh
-              coatColor={activeStoryAnchor.coatColor}
-              accentColor={activeStoryAnchor.accentColor}
-              hatStyle={activeStoryAnchor.phaseKind === 'captain_fight' ? 'navy' : 'tricorn'}
+              coatColor={storyStandInCrew?.appearance.coatColor ?? activeStoryAnchor.coatColor}
+              accentColor={storyStandInCrew?.appearance.accentColor ?? activeStoryAnchor.accentColor}
+              hatStyle={
+                storyStandInCrew?.appearance.hatStyle ??
+                (activeStoryAnchor.phaseKind === 'captain_fight' ? 'navy' : 'tricorn')
+              }
               scale={1.12 * CHARACTER_SCALE}
             />
           )}

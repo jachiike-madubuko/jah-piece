@@ -101,48 +101,48 @@ Show the ring whenever the controller is the active device.
 
 ## Item 2: Dialogue owns the controls (REQ-004)
 
-### [ ] 2.1 Rule: which screens own the input
+### [x] 2.1 Rule: which screens own the input
 
 A pure function that says yes when story dialogue, a tutorial pop-up, a side panel or the PvP lobby is open, plus an all-neutral input value.
 
 **Acceptance criteria:**
-- [ ] Yes for each of the four screens alone; no when none is open.
-- [ ] The neutral value has no movement, camera, buttons or held R2.
+- [x] Yes for each of the four screens alone; no when none is open.
+- [x] The neutral value has no movement, camera, buttons or held R2.
 
 **Verification:**
-- [ ] Tests pass: `npx tsx --test src/game/inputOwnership.test.ts`
+- [x] Tests pass: `npx tsx --test src/game/inputOwnership.test.ts`
 
 **Depends on:** 0.1 | **Size:** S
 
 **Files:** `src/game/inputOwnership.ts`, `src/game/inputOwnership.test.ts`
 
-### [ ] 2.2 The game loop obeys the rule
+### [x] 2.2 The game loop obeys the rule
 
 Swap in neutral input while a screen owns it, and clear held buttons on the first frame after it closes.
 
 **Acceptance criteria:**
-- [ ] Holding the stick for 3 s in dialogue moves the player 0 m; X, R2 and D-pad do nothing in the world.
-- [ ] Choosing with X or closing with Circle never jumps or dodges, even if held; the next fresh X jumps.
-- [ ] Opening a scene in mid-air still lets the player land.
+- [x] Holding the stick for 3 s in dialogue moves the player 0 m; X, R2 and D-pad do nothing in the world.
+- [x] Choosing with X or closing with Circle never jumps or dodges, even if held; the next fresh X jumps.
+- [x] Opening a scene in mid-air still lets the player land.
 
 **Verification:**
-- [ ] Browser: baseline checks "hold left stick" and "press X in dialogue" now give 0 m and no jump
+- [x] Browser: baseline checks "hold left stick" and "press X in dialogue" now give 0 m and no jump
 
 **Depends on:** 1.1, 2.1 | **Size:** S
 
 **Files:** `src/scene/OceanWorld.tsx`
 
-### [ ] 2.3 Keyboard shortcuts and side panels obey it too
+### [x] 2.3 Keyboard shortcuts and side panels obey it too
 
 Cover the input paths outside the loop.
 
 **Acceptance criteria:**
-- [ ] With dialogue open, M, I, B, C, L and Tab do nothing; Escape still closes it.
-- [ ] Every side panel still closes with Options, Circle and Escape, and the map with the touchpad.
-- [ ] W, A, S, D, Space and Enter pass the same checks as the controller.
+- [x] With dialogue open, M, I, B, C, L and Tab do nothing; Escape still closes it.
+- [x] Every side panel still closes with Options, Circle and Escape, and the map with the touchpad.
+- [x] W, A, S, D, Space and Enter pass the same checks as the controller.
 
 **Verification:**
-- [ ] Browser: open and close each panel both ways
+- [x] Browser: open and close each panel both ways
 
 **Depends on:** 2.2 | **Size:** S
 
@@ -150,72 +150,72 @@ Cover the input paths outside the loop.
 
 ### Checkpoint after item 2
 
-- [ ] The character never moves behind an open screen.
-- [ ] Sailing, a normal fight and a boss fight still respond normally.
-- [ ] Item 2 is committed on its own local branch. Not pushed.
+- [x] The character never moves behind an open screen.
+- [x] Sailing, a normal fight and a boss fight still respond normally.
+- [x] Item 2 is committed on its own local branch. Not pushed.
 
 ## Item 3: Walk up and press Triangle (REQ-005)
 
-### [ ] 3.1 Rule: who stands at the scene
+### [x] 3.1 Rule: who stands at the scene
 
 A pure function that takes a beat and the crew, and returns nobody, a crewmate, the waiting recruit, or a stand-in.
 
 **Acceptance criteria:**
-- [ ] Gives the expected answer for all 17 beats, with Kaelen both recruited and not.
-- [ ] The captain, or whoever is being played, returns nobody.
+- [x] Gives the expected answer for all 17 beats, with Kaelen both recruited and not.
+- [x] The captain, or whoever is being played, returns nobody.
 
 **Verification:**
-- [ ] Tests pass: `npx tsx --test src/game/storySpeaker.test.ts`
+- [x] Tests pass: `npx tsx --test src/game/storySpeaker.test.ts`
 
 **Depends on:** 0.1 | **Size:** S
 
 **Files:** `src/game/storySpeaker.ts`, `src/game/storySpeaker.test.ts`
 
-### [ ] 3.2 Triangle prompt within 4 m
+### [x] 3.2 Triangle prompt within 4 m
 
 Show the story prompt within 4 m and let it win over closer prompts.
 
 **Acceptance criteria:**
-- [ ] At 3.5 m the prompt names the speaker and Triangle opens the scene; at 4.5 m neither happens.
-- [ ] It wins over a crewmate standing closer.
-- [ ] It does not open a scene during a fight.
+- [x] At 3.5 m the prompt names the speaker and Triangle opens the scene; at 4.5 m neither happens.
+- [x] It wins over a crewmate standing closer.
+- [x] It does not open a scene during a fight.
 
 **Verification:**
-- [ ] Tests pass: `npx tsx --test src/game/rules.test.ts`
-- [ ] Browser: test with Kaelen recruited and standing next to the player
+- [x] Tests pass: `npx tsx --test src/game/rules.test.ts`
+- [x] Browser: test with Kaelen recruited and standing next to the player
 
 **Depends on:** 2.2 | **Size:** M
 
 **Files:** `src/game/variations.ts`, `src/scene/OceanWorld.tsx`, `src/game/store.ts`, `src/game/rules.test.ts`
 
-### [ ] 3.3 Draw exactly one speaker
+### [x] 3.3 Draw exactly one speaker
 
 Use the rule from 3.1 to draw or hold the right body.
 
 **Acceptance criteria:**
-- [ ] The six beats that have no speaker body today now have one.
-- [ ] A recruited speaker waits at the marker while the scene is available, then goes back to following.
-- [ ] The speaker is never drawn twice at the scene.
+- [x] The six beats that have no speaker body today now have one.
+- [x] A recruited speaker waits at the marker while the scene is available, then goes back to following.
+- [x] The speaker is never drawn twice at the scene.
 
 **Verification:**
-- [ ] Browser: screenshot each of the six beats, plus the Kaelen beat after recruiting Kaelen
+- [x] Browser: screenshot each of the six beats, plus the Kaelen beat after recruiting Kaelen
 
 **Depends on:** 3.1, 3.2 | **Size:** M
 
 **Files:** `src/scene/OceanWorld.tsx`, `src/scene/IslandChunk.tsx`
 
-### [ ] 3.4 Remove automatic opening
+### [x] 3.4 Remove automatic opening
 
 Delete the distance trigger and the leftover state it used.
 
 **Acceptance criteria:**
-- [ ] No scene opens by itself on foot, while sailing, or after Set Sail.
-- [ ] All 17 beats can be started and finished.
-- [ ] Opening a beat from the campaign drawer still works.
+- [x] No scene opens by itself on foot, while sailing, or after Set Sail.
+- [x] All 17 beats can be started and finished.
+- [x] Opening a beat from the campaign drawer still works.
 
 **Verification:**
-- [ ] Search finds no `autoTriggerCooldown`, `dismissedBeatAnchorId` or `lastAutoTriggeredBeatId`
-- [ ] Browser: walk through all 17 beats
+- [x] Search finds no `autoTriggerCooldown`, `dismissedBeatAnchorId` or `lastAutoTriggeredBeatId`
+- [x] Browser: walk through all 17 beats
 
 **Depends on:** 3.3 | **Size:** S
 
@@ -223,74 +223,74 @@ Delete the distance trigger and the leftover state it used.
 
 ### Checkpoint after item 3
 
-- [ ] The first arc can be played from start to finish.
-- [ ] Recruiting, crafting, cooking, docking and chests still show their prompts.
-- [ ] Item 3 is committed on its own local branch. Not pushed.
+- [x] The first arc can be played from start to finish.
+- [x] Recruiting, crafting, cooking, docking and chests still show their prompts.
+- [x] Item 3 is committed on its own local branch. Not pushed.
 
 ## Item 4: Slingshot (REQ-007, REQ-008, REQ-009)
 
-### [ ] 4.1 Range grows with level
+### [x] 4.1 Range grows with level
 
 Add the reach rule and pass it everywhere a target is picked.
 
 **Acceptance criteria:**
-- [ ] 18 m at level 2, 20 at 3, 24 at 5, 30 at 8, 40 at 13 and above.
-- [ ] It limits pull, yank, both double-tap moves and a locked enemy.
-- [ ] With nothing in reach, R2 attaches to nothing.
+- [x] 18 m at level 2, 20 at 3, 24 at 5, 30 at 8, 40 at 13 and above.
+- [x] It limits pull, yank, both double-tap moves and a locked enemy.
+- [x] With nothing in reach, R2 attaches to nothing.
 
 **Verification:**
-- [ ] Tests pass: `npx tsx --test src/game/gomuCombat.test.ts`
-- [ ] Browser: baseline check "farthest target" now gives 18 m or less
+- [x] Tests pass: `npx tsx --test src/game/gomuCombat.test.ts`
+- [x] Browser: baseline check "farthest target" now gives 18 m or less
 
 **Depends on:** 2.2 | **Size:** S
 
 **Files:** `src/game/gomuCombat.ts`, `src/game/gomuCombat.test.ts`, `src/scene/OceanWorld.tsx`
 
-### [ ] 4.2 Rule: one press, one latch
+### [x] 4.2 Rule: one press, one latch
 
 Extend the R2 gesture so each press remembers its target and can start only one pull.
 
 **Acceptance criteria:**
-- [ ] A hold with jumps gives one latch; a press with no target gives none, even if one appears later.
-- [ ] In the air the latch starts on the press, and a quick release does not also yank.
-- [ ] All four ground gestures work as before.
+- [x] A hold with jumps gives one latch; a press with no target gives none, even if one appears later.
+- [x] In the air the latch starts on the press, and a quick release does not also yank.
+- [x] All four ground gestures work as before.
 
 **Verification:**
-- [ ] Tests pass: `npx tsx --test src/game/gomuCombat.test.ts`
+- [x] Tests pass: `npx tsx --test src/game/gomuCombat.test.ts`
 
 **Depends on:** 4.1 | **Size:** S
 
 **Files:** `src/game/gomuCombat.ts`, `src/game/gomuCombat.test.ts`, `src/game/simState.ts`
 
-### [ ] 4.3 The game uses the new latch rule
+### [x] 4.3 The game uses the new latch rule
 
 Start pulls from the press's saved target instead of whatever is nearby.
 
 **Acceptance criteria:**
-- [ ] Holding R2 and tapping X four times gives one latch.
-- [ ] Release and press again latches the target marked at that press.
-- [ ] R2 held through the end of a scene does not latch.
+- [x] Holding R2 and tapping X four times gives one latch.
+- [x] Release and press again latches the target marked at that press.
+- [x] R2 held through the end of a scene does not latch.
 
 **Verification:**
-- [ ] Browser: baseline check "hold R2, tap X four times" now gives 1
+- [x] Browser: baseline check "hold R2, tap X four times" now gives 1
 
 **Depends on:** 4.2 | **Size:** S
 
 **Files:** `src/scene/OceanWorld.tsx`
 
-### [ ] 4.4 Letting go keeps momentum
+### [x] 4.4 Letting go keeps momentum
 
 Carry sideways speed through the air after release, and clear it on landing.
 
 **Acceptance criteria:**
-- [ ] At least 70% of the speed is left 0.5 s after a mid-air release, and the stick can steer.
-- [ ] It stops within 0.3 s of landing, with no leftover speed.
-- [ ] It never leaves the map or a boss arena, and three latches can be chained at level 2.
+- [x] At least 70% of the speed is left 0.5 s after a mid-air release, and the stick can steer.
+- [x] It stops within 0.3 s of landing, with no leftover speed.
+- [x] It never leaves the map or a boss arena, and three latches can be chained at level 2.
 
 **Verification:**
-- [ ] Tests pass: `npx tsx --test src/game/gomuCombat.test.ts`
-- [ ] Browser: baseline check "let go at 20 m/s"
-- [ ] Browser: swing toward the edge of a boss arena
+- [x] Tests pass: `npx tsx --test src/game/gomuCombat.test.ts`
+- [x] Browser: baseline check "let go at 20 m/s"
+- [x] Browser: swing toward the edge of a boss arena
 
 **Depends on:** 4.3 | **Size:** S
 
@@ -300,7 +300,7 @@ Carry sideways speed through the air after release, and clear it on landing.
 
 - [ ] **STOP. Jah plays it on a real DualSense** and approves, or gives new numbers.
 - [ ] Boss fights, gears and the Gatling combo still work.
-- [ ] Item 4 is committed on its own local branch. Not pushed.
+- [x] Item 4 is committed on its own local branch. Not pushed.
 
 ## Item 5: Crosshair (REQ-010)
 
