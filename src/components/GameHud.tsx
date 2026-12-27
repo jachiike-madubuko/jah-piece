@@ -1986,25 +1986,28 @@ export function GameHud() {
               <>
                 <span aria-hidden="true" className="text-white/35">·</span>
                 <ControllerKeyGlyph label={isGamepad ? 'L2' : 'RMB'} isGamepad={isGamepad} />
-                <span>Aim</span>
+                <span>Left arm</span>
                 <span aria-hidden="true" className="text-white/35">·</span>
                 <ControllerKeyGlyph label={isGamepad ? 'R2' : 'LMB'} isGamepad={isGamepad} />
-                <span>Tap sling / hold grab</span>
+                <span>Right arm</span>
+                <span aria-hidden="true" className="text-white/35">·</span>
+                <ControllerKeyGlyph label={isGamepad ? '✕' : 'X'} isGamepad={isGamepad} />
+                <span>Launch</span>
               </>
             )}
           </div>
         )}
 
-        {!pvpActive && !activePanel && !isSailing && isGomuUser(activeFighter) && simWorld.gomuAiming && (
+        {!pvpActive && !activePanel && !isSailing && isGomuUser(activeFighter) && (
           <div
             data-testid="ow-slingshot-aim"
             className="fixed left-1/2 top-20 z-30 -translate-x-1/2 pointer-events-none px-3 py-1.5 rounded-md bg-[#07111c]/85 border border-[#2dd4bf]/70 text-xs font-bold tracking-wider text-[#99f6e4] shadow"
           >
-            SLINGSHOT AIM · R2 TAP SLING / HOLD GRAB · X LAUNCH
+            L2 LEFT ARM · R2 RIGHT ARM · TAP YANK · HOLD GRAB · X LAUNCH
           </div>
         )}
 
-        {!pvpActive && !activePanel && !isSailing && simWorld.gomuAiming && (
+        {!pvpActive && !activePanel && !isSailing && isGomuUser(activeFighter) && (
           <div
             data-testid="ow-slingshot-crosshair"
             className="fixed left-1/2 top-[38%] z-30 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
@@ -2020,25 +2023,6 @@ export function GameHud() {
             </div>
           </div>
         )}
-
-        {!pvpActive && !activePanel && simWorld.gomuAiming &&
-          Object.values(simWorld.grappleAnchorsByIsland)
-            .flat()
-            .filter((anchor) => Math.hypot(anchor.x - simWorld.playerPos.x, anchor.z - simWorld.playerPos.z) <= 28)
-            .slice(0, 48)
-            .map((anchor, idx) => {
-              const targeted =
-                Boolean(simWorld.gomuSoftLockPos) &&
-                Math.hypot(anchor.x - simWorld.gomuSoftLockPos!.x, anchor.z - simWorld.gomuSoftLockPos!.z) < 1.6;
-              return (
-                <span
-                  key={anchor.id ?? idx}
-                  data-gomu-grabbable="true"
-                  data-gomu-targeted={targeted ? 'true' : 'false'}
-                  className="hidden"
-                />
-              );
-            })}
 
         {/* BOTTOM-RIGHT: Exact BOTW Image 3 Environmental Stack (Time, Weather, Season Dial, Stealth Wave) + Circular Minimap */}
         {!pvpActive && !activePanel && hudVis.showMinimap && (

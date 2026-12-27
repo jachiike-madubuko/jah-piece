@@ -1,20 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  GOMU_R2_HOLD_THRESHOLD_SEC,
+  computeGomuForwardLaunch,
+  computeGomuRockThrow,
+  emptyGomuArmTrigger,
   gomuAimSightPoint,
   gomuDrawnArms,
   gomuLaunchHitsEnemy,
+  gomuPointInCameraFov,
   gomuRockGrabKeepsWorldPose,
-  gomuSelectedRingLook,
   gomuShouldDropArms,
-  stepGomuAimGesture,
+  selectGomuAimTarget,
+  stepGomuArmTrigger,
   stepGomuLaunchCharge,
+  stepGomuThrowAim,
 } from './gomuCombat';
 
-const emptyArms = {
-  right: { grabbed: false },
-  left: { grabbed: false },
-};
+const idleTrigger = emptyGomuArmTrigger();
 
 test('both grabbed arms stay drawn', () => {
   const drawn = gomuDrawnArms({
@@ -31,13 +34,6 @@ test('aim sight sits in front of the captain, not on the body', () => {
   const sight = gomuAimSightPoint(player, 0);
   assert.ok(sight.z > player.z + 2, 'sight must sit ahead along facing');
   assert.ok(Math.hypot(sight.x - player.x, sight.z - player.z) > 2);
-});
-
-test('the selected target reads differently from nearby rings', () => {
-  const selected = gomuSelectedRingLook(true);
-  const nearby = gomuSelectedRingLook(false);
-  assert.notEqual(selected.color, nearby.color);
-  assert.ok(selected.scale > nearby.scale);
 });
 
 test('arms drop when the held rock is gone', () => {
@@ -73,63 +69,56 @@ test('arms drop when the held rock is gone', () => {
   );
 });
 
-test('tap R2 slings and brings the arm back', () => {
-  const pressed = stepGomuAimGesture({
-    aimHeld: true,
-    fireHeld: true,
-    fireJustPressed: true,
-    fireJustReleased: false,
-    arms: emptyArms,
-    holdSec: 0,
+test('left arm tap under 0.22s yanks and returns without an aim flag', () => {
+  const pressed = stepGomuArmTrigger({
+    state: idleTrigger,
+    held: true,
     dt: 0.05,
   });
-  assert.equal(pressed.fireArm, 'right');
-  const tapped = stepGomuAimGesture({
-    aimHeld: true,
-    fireHeld: false,
-    fireJustPressed: false,
-    fireJustReleased: true,
-    arms: pressed.next.arms,
-    holdSec: pressed.next.holdSec,
-    pressArm: pressed.next.pressArm,
+  assert.equal(pressed.event, 'press');
+  assert.equal(pressed.grabbed, true);
+  const tapped = stepGomuArmTrigger({
+    state: pressed.next,
+    held: false,
     dt: 0.08,
   });
-  assert.equal(tapped.tapSling, true);
-  assert.equal(tapped.next.arms.right.grabbed, false);
+  assert.equal(tapped.event, 'tap');
+  assert.equal(tapped.grabbed, false);
+  assert.ok(pressed.next.holdSec < GOMU_R2_HOLD_THRESHOLD_SEC);
 });
 
-test('hold R2 keeps the arm attached after release', () => {
-  let state = stepGomuAimGesture({
-    aimHeld: true,
-    fireHeld: true,
-    fireJustPressed: true,
-    fireJustReleased: false,
-    arms: emptyArms,
-    holdSec: 0,
+test('right arm hold past 0.22s keeps the grab only while the trigger stays down', () => {
+  let state = stepGomuArmTrigger({
+    state: idleTrigger,
+    held: true,
     dt: 0.05,
   });
-  state = stepGomuAimGesture({
-    aimHeld: true,
-    fireHeld: true,
-    fireJustPressed: false,
-    fireJustReleased: false,
-    arms: state.next.arms,
-    holdSec: state.next.holdSec,
-    pressArm: state.next.pressArm,
+  state = stepGomuArmTrigger({
+    state: state.next,
+    held: true,
     dt: 0.25,
   });
-  const released = stepGomuAimGesture({
-    aimHeld: true,
-    fireHeld: false,
-    fireJustPressed: false,
-    fireJustReleased: true,
-    arms: state.next.arms,
-    holdSec: state.next.holdSec,
-    pressArm: state.next.pressArm,
+  assert.equal(state.event, 'hold');
+  assert.equal(state.grabbed, true);
+  const released = stepGomuArmTrigger({
+    state: state.next,
+    held: false,
     dt: 0.05,
   });
-  assert.equal(released.tapSling, false);
-  assert.equal(released.next.arms.right.grabbed, true);
+  assert.equal(released.event, 'release');
+  assert.equal(released.grabbed, false);
+});
+
+test('release drops that arm only, and both arms can hold in the same step', () => {
+  const left = stepGomuArmTrigger({ state: idleTrigger, held: true, dt: 0.05 });
+  const right = stepGomuArmTrigger({ state: idleTrigger, held: true, dt: 0.05 });
+  const leftHeld = stepGomuArmTrigger({ state: left.next, held: true, dt: 0.25 });
+  const rightHeld = stepGomuArmTrigger({ state: right.next, held: true, dt: 0.25 });
+  assert.equal(leftHeld.grabbed, true);
+  assert.equal(rightHeld.grabbed, true);
+  const leftReleased = stepGomuArmTrigger({ state: leftHeld.next, held: false, dt: 0.05 });
+  assert.equal(leftReleased.grabbed, false);
+  assert.equal(rightHeld.grabbed, true);
 });
 
 test('grabbing a rock leaves it in the world until thrown', () => {
@@ -160,6 +149,17 @@ test('holding X charges the launch and releasing X fires it', () => {
   assert.equal(fired.fire, true);
 });
 
+test('X launch sends the captain along facing, not toward the held object', () => {
+  const launch = computeGomuForwardLaunch({
+    yaw: 0,
+    tension: 8,
+    charge: 1,
+  });
+  assert.ok(launch.vz > 6, 'facing +Z must carry the launch');
+  assert.ok(Math.abs(launch.vx) < 0.01);
+  assert.ok(launch.vy > 2);
+});
+
 test('a fast launch damages a nearby enemy', () => {
   assert.equal(
     gomuLaunchHitsEnemy({
@@ -177,4 +177,107 @@ test('a fast launch damages a nearby enemy', () => {
     }),
     false,
   );
+});
+
+test('a candidate behind the camera is not targeted', () => {
+  const camera = {
+    pos: { x: 0, y: 3, z: 8 },
+    forward: { x: 0, y: 0, z: -1 },
+    fovDeg: 54,
+  };
+  assert.equal(
+    gomuPointInCameraFov({
+      cameraPos: camera.pos,
+      cameraForward: camera.forward,
+      target: { x: 0, y: 1, z: 16 },
+      fovDeg: camera.fovDeg,
+    }),
+    false,
+  );
+  const picked = selectGomuAimTarget({
+    origin: { x: 0, y: 1, z: 0 },
+    forwardX: 0,
+    forwardZ: -1,
+    enemies: [],
+    anchors: [{ id: 'behind', x: 0, y: 1.2, z: 16, kind: 'rock' }],
+    enemyAttachY: 0.7,
+    camera,
+  });
+  assert.equal(picked, null);
+});
+
+test('a candidate in the camera field of view and in reach can be targeted', () => {
+  const camera = {
+    pos: { x: 0, y: 3, z: 8 },
+    forward: { x: 0, y: 0, z: -1 },
+    fovDeg: 54,
+  };
+  assert.equal(
+    gomuPointInCameraFov({
+      cameraPos: camera.pos,
+      cameraForward: camera.forward,
+      target: { x: 1, y: 1.2, z: -8 },
+      fovDeg: camera.fovDeg,
+    }),
+    true,
+  );
+  const picked = selectGomuAimTarget({
+    origin: { x: 0, y: 1, z: 0 },
+    forwardX: 0,
+    forwardZ: -1,
+    enemies: [],
+    anchors: [{ id: 'rock-1', x: 1, y: 1.2, z: -8, kind: 'rock' }],
+    enemyAttachY: 0.7,
+    camera,
+  });
+  assert.equal(picked?.kind, 'rock');
+  assert.equal(picked?.id, 'rock-1');
+});
+
+test('combat lock-on does not target an object outside the camera field of view', () => {
+  const picked = selectGomuAimTarget({
+    origin: { x: 0, y: 1, z: 0 },
+    forwardX: 0,
+    forwardZ: -1,
+    enemies: [{ id: 'e-lock', x: 0, y: 1, z: 12, hp: 20 }],
+    lockedTargetId: 'e-lock',
+    anchors: [],
+    enemyAttachY: 0.7,
+    camera: {
+      pos: { x: 0, y: 3, z: 8 },
+      forward: { x: 0, y: 0, z: -1 },
+      fovDeg: 54,
+    },
+  });
+  assert.equal(picked, null);
+});
+
+test('idle stick throws a held rock along facing', () => {
+  const thrown = computeGomuRockThrow({
+    facingYaw: 0,
+    aimYaw: 0,
+    aimPitch: 0,
+    speed: 16,
+  });
+  assert.ok(thrown.vz > 10);
+  assert.ok(Math.abs(thrown.vx) < 0.01);
+});
+
+test('right stick aim changes the rock throw and idle stick stays on facing', () => {
+  const aimed = stepGomuThrowAim({
+    facingYaw: 0,
+    aimYaw: 0,
+    aimPitch: 0.2,
+    stickX: 1,
+    stickY: 0,
+    dt: 0.2,
+  });
+  assert.ok(aimed.aimYaw > 0.2);
+  const thrown = computeGomuRockThrow({
+    facingYaw: 0,
+    aimYaw: aimed.aimYaw,
+    aimPitch: aimed.aimPitch,
+    speed: 16,
+  });
+  assert.ok(thrown.vx > 2, 'throw follows the stick aim, not facing');
 });

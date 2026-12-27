@@ -421,7 +421,39 @@ export interface GomuAimTarget extends Vec3Like {
   id: string | null;
 }
 
-/** Aim pick: living enemy, then rock, tree, building, or landmark. */
+export interface GomuCameraView {
+  pos: Vec3Like;
+  forward: Vec3Like;
+  fovDeg: number;
+}
+
+/** True when the point sits in front of the camera and inside the vertical field of view. */
+export function gomuPointInCameraFov(params: {
+  cameraPos: Vec3Like;
+  cameraForward: Vec3Like;
+  target: Vec3Like;
+  fovDeg: number;
+}): boolean {
+  const dx = params.target.x - params.cameraPos.x;
+  const dy = params.target.y - params.cameraPos.y;
+  const dz = params.target.z - params.cameraPos.z;
+  const dist = Math.hypot(dx, dy, dz);
+  if (dist < 1e-4) return true;
+  const fl = Math.hypot(params.cameraForward.x, params.cameraForward.y, params.cameraForward.z) || 1;
+  const ndot =
+    (dx * params.cameraForward.x + dy * params.cameraForward.y + dz * params.cameraForward.z) /
+    (dist * fl);
+  if (ndot <= 0) return false;
+  const half = ((params.fovDeg * Math.PI) / 180) * 0.5 * 1.35;
+  return Math.acos(Math.max(-1, Math.min(1, ndot))) <= half;
+}
+
+function gomuCameraForwardXZ(camera: GomuCameraView): { forwardX: number; forwardZ: number } {
+  const len = Math.hypot(camera.forward.x, camera.forward.z) || 1;
+  return { forwardX: camera.forward.x / len, forwardZ: camera.forward.z / len };
+}
+
+/** Aim pick: living enemy, then rock, tree, building, or landmark. Camera FOV rejects off-screen targets. */
 export function selectGomuAimTarget<T extends { id: string; x: number; y: number; z: number; hp: number }>(params: {
   origin: Vec3Like;
   forwardX: number;
@@ -431,12 +463,41 @@ export function selectGomuAimTarget<T extends { id: string; x: number; y: number
   anchors: readonly WorldGrappleAnchor[];
   enemyAttachY: number;
   maxDist?: number;
+  camera?: GomuCameraView;
 }): GomuAimTarget | null {
-  const enemy = selectBestGrappleEnemy(params);
+  const camera = params.camera;
+  const enemies = camera
+    ? params.enemies.filter((enemy) =>
+        gomuPointInCameraFov({
+          cameraPos: camera.pos,
+          cameraForward: camera.forward,
+          target: { x: enemy.x, y: enemy.y + params.enemyAttachY, z: enemy.z },
+          fovDeg: camera.fovDeg,
+        }),
+      )
+    : params.enemies;
+  const anchors = camera
+    ? params.anchors.filter((anchor) =>
+        gomuPointInCameraFov({
+          cameraPos: camera.pos,
+          cameraForward: camera.forward,
+          target: anchor,
+          fovDeg: camera.fovDeg,
+        }),
+      )
+    : params.anchors;
+  const facing = camera ? gomuCameraForwardXZ(camera) : { forwardX: params.forwardX, forwardZ: params.forwardZ };
+  const pick = {
+    ...params,
+    ...facing,
+    enemies,
+    anchors,
+  };
+  const enemy = selectBestGrappleEnemy(pick);
   if (enemy) {
     return { x: enemy.x, y: enemy.y + params.enemyAttachY, z: enemy.z, kind: 'enemy', id: enemy.id };
   }
-  const anchor = selectBestWorldAnchor(params);
+  const anchor = selectBestWorldAnchor(pick);
   if (!anchor) return null;
   return {
     x: anchor.x,
@@ -676,6 +737,91 @@ export interface GomuAimState {
   firePrevHeld: boolean;
   holdSec: number;
   pressArm: GomuArmId | null;
+}
+
+export interface GomuArmTriggerState {
+  prevHeld: boolean;
+  holdSec: number;
+}
+
+export type GomuArmTriggerEvent = 'none' | 'press' | 'hold' | 'tap' | 'release';
+
+export function emptyGomuArmTrigger(): GomuArmTriggerState {
+  return { prevHeld: false, holdSec: 0 };
+}
+
+/** One trigger owns one arm. Tap under 0.22 s yanks. Hold lasts only while the trigger stays down. */
+export function stepGomuArmTrigger(params: {
+  state: GomuArmTriggerState;
+  held: boolean;
+  dt: number;
+}): { next: GomuArmTriggerState; event: GomuArmTriggerEvent; grabbed: boolean } {
+  const justPressed = params.held && !params.state.prevHeld;
+  const justReleased = !params.held && params.state.prevHeld;
+  let holdSec = params.state.holdSec;
+  let event: GomuArmTriggerEvent = 'none';
+  if (justPressed) {
+    holdSec = 0;
+    event = 'press';
+  } else if (params.held) {
+    holdSec += params.dt;
+    event = holdSec >= GOMU_R2_HOLD_THRESHOLD_SEC ? 'hold' : 'none';
+  } else if (justReleased) {
+    event = holdSec < GOMU_R2_HOLD_THRESHOLD_SEC ? 'tap' : 'release';
+    holdSec = 0;
+  }
+  return {
+    next: { prevHeld: params.held, holdSec },
+    event,
+    grabbed: params.held,
+  };
+}
+
+export function computeGomuForwardLaunch(params: {
+  yaw: number;
+  tension: number;
+  charge: number;
+}): { vx: number; vy: number; vz: number } {
+  const scale = 0.55 + Math.min(1.45, Math.max(0, params.tension) / 7) + Math.max(0, params.charge);
+  const speed = GOMU_SLINGSHOT_SPEED_BOOST * scale;
+  return {
+    vx: Math.sin(params.yaw) * speed,
+    vy: GOMU_SLINGSHOT_UPWARD_BOOST * Math.min(1.4, scale),
+    vz: Math.cos(params.yaw) * speed,
+  };
+}
+
+export function stepGomuThrowAim(params: {
+  facingYaw: number;
+  aimYaw: number;
+  aimPitch: number;
+  stickX: number;
+  stickY: number;
+  dt: number;
+}): { aimYaw: number; aimPitch: number } {
+  if (Math.abs(params.stickX) < 0.08 && Math.abs(params.stickY) < 0.08) {
+    return { aimYaw: params.facingYaw, aimPitch: params.aimPitch };
+  }
+  return {
+    aimYaw: params.aimYaw + params.stickX * 2.4 * params.dt,
+    aimPitch: Math.max(-0.4, Math.min(0.9, params.aimPitch + params.stickY * 1.4 * params.dt)),
+  };
+}
+
+export function computeGomuRockThrow(params: {
+  facingYaw: number;
+  aimYaw: number;
+  aimPitch: number;
+  speed: number;
+}): { vx: number; vy: number; vz: number } {
+  const yaw = params.aimYaw;
+  const pitch = params.aimPitch;
+  const horiz = Math.cos(pitch) * params.speed;
+  return {
+    vx: Math.sin(yaw) * horiz,
+    vy: 6 + Math.sin(pitch) * params.speed * 0.45,
+    vz: Math.cos(yaw) * horiz,
+  };
 }
 
 export function stepGomuAimGesture(params: {

@@ -7,7 +7,7 @@ import {
   HydrodynamicsBody,
   createInitialHydrodynamicsBody,
 } from './openSeaNavalEngine';
-import type { GearState, GomuAimState, GomuR2State, WorldGrappleAnchor } from './gomuCombat';
+import type { GearState, GomuAimState, GomuArmTriggerState, GomuR2State, WorldGrappleAnchor } from './gomuCombat';
 
 export type MovementMode = 'walk' | 'run' | 'jump' | 'climb' | 'glide' | 'swim' | 'sail';
 
@@ -138,6 +138,10 @@ export interface SimWorldState {
     held: boolean;
   } | null;
   gomuAim: GomuAimState;
+  gomuLeftArm: GomuArmTriggerState;
+  gomuRightArm: GomuArmTriggerState;
+  gomuThrowAimYaw: number;
+  gomuThrowAimPitch: number;
   gomuArms: {
     right: {
       grabbed: boolean;
@@ -257,6 +261,10 @@ export function createInitialSimState(): SimWorldState {
       holdSec: 0,
       pressArm: null,
     },
+    gomuLeftArm: { prevHeld: false, holdSec: 0 },
+    gomuRightArm: { prevHeld: false, holdSec: 0 },
+    gomuThrowAimYaw: 0,
+    gomuThrowAimPitch: 0.2,
     gomuArms: {
       right: { grabbed: false, kind: null, enemyId: null, rockId: null, target: null },
       left: { grabbed: false, kind: null, enemyId: null, rockId: null, target: null },
@@ -331,6 +339,10 @@ export function resetTransientCombatSim(sim: SimWorldState = simWorld): void {
     holdSec: 0,
     pressArm: null,
   };
+  sim.gomuLeftArm = { prevHeld: false, holdSec: 0 };
+  sim.gomuRightArm = { prevHeld: false, holdSec: 0 };
+  sim.gomuThrowAimYaw = 0;
+  sim.gomuThrowAimPitch = 0.2;
   sim.gomuArms = {
     right: { grabbed: false, kind: null, enemyId: null, rockId: null, target: null },
     left: { grabbed: false, kind: null, enemyId: null, rockId: null, target: null },
