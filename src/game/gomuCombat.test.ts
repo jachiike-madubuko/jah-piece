@@ -14,6 +14,7 @@ import {
   stepElasticSpringPull,
   stepGearStamina,
   stepGomuCarryMomentum,
+  stepGomuAimGesture,
   stepGomuR2Gesture,
 } from './gomuCombat';
 
@@ -344,5 +345,37 @@ assert.equal(
   }),
   null,
 );
+
+const emptyArms = {
+  right: { grabbed: false },
+  left: { grabbed: false },
+};
+assert.equal(
+  stepGomuAimGesture({ aimHeld: false, fireHeld: true, fireJustPressed: true, arms: emptyArms }).fireArm,
+  null,
+);
+const first = stepGomuAimGesture({ aimHeld: true, fireHeld: true, fireJustPressed: true, arms: emptyArms });
+assert.equal(first.fireArm, 'right');
+const held = stepGomuAimGesture({
+  aimHeld: true,
+  fireHeld: false,
+  fireJustPressed: false,
+  arms: first.next.arms,
+});
+assert.equal(held.next.arms.right.grabbed, true);
+const second = stepGomuAimGesture({
+  aimHeld: true,
+  fireHeld: true,
+  fireJustPressed: true,
+  arms: held.next.arms,
+});
+assert.equal(second.fireArm, 'left');
+const released = stepGomuAimGesture({
+  aimHeld: false,
+  fireHeld: false,
+  fireJustPressed: false,
+  arms: second.next.arms,
+});
+assert.equal(released.releaseAll, true);
 
 console.log('gomuCombat.test.ts PASSED');

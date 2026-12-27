@@ -552,3 +552,58 @@ export function stepGomuR2Gesture(params: {
     canStartLatch,
   };
 }
+
+export type GomuArmId = 'right' | 'left';
+
+export interface GomuArmGrab {
+  grabbed: boolean;
+}
+
+export interface GomuAimState {
+  arms: Record<GomuArmId, GomuArmGrab>;
+  firePrevHeld: boolean;
+}
+
+export function stepGomuAimGesture(params: {
+  aimHeld: boolean;
+  fireHeld: boolean;
+  fireJustPressed: boolean;
+  arms: Record<GomuArmId, GomuArmGrab>;
+  firePrevHeld?: boolean;
+}): {
+  next: GomuAimState;
+  fireArm: GomuArmId | null;
+  releaseAll: boolean;
+} {
+  const arms = {
+    right: { grabbed: params.arms.right.grabbed },
+    left: { grabbed: params.arms.left.grabbed },
+  };
+  if (!params.aimHeld) {
+    return {
+      next: {
+        arms: { right: { grabbed: false }, left: { grabbed: false } },
+        firePrevHeld: params.fireHeld,
+      },
+      fireArm: null,
+      releaseAll: arms.right.grabbed || arms.left.grabbed,
+    };
+  }
+
+  let fireArm: GomuArmId | null = null;
+  if (params.fireJustPressed) {
+    if (!arms.right.grabbed) {
+      arms.right.grabbed = true;
+      fireArm = 'right';
+    } else if (!arms.left.grabbed) {
+      arms.left.grabbed = true;
+      fireArm = 'left';
+    }
+  }
+
+  return {
+    next: { arms, firePrevHeld: params.fireHeld },
+    fireArm,
+    releaseAll: false,
+  };
+}
