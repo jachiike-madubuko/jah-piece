@@ -23,32 +23,6 @@ import {
   normalizeBrowserGamepad,
 } from './dualSenseHid';
 
-export interface GamepadDiagnostics {
-  secureContext: boolean;
-  inIframe: boolean;
-  userAgent: string;
-  hasGamepadApi: boolean;
-  gamepadApiBlocked: boolean;
-  gamepadApiError: string | null;
-  gamepadEventsSeen: number;
-  rawSlots: Array<{
-    index: number;
-    id: string;
-    connected: boolean;
-    mapping: string;
-    buttons: number;
-    axes: number;
-  }>;
-  webHid: {
-    supported: boolean;
-    connected: boolean;
-    deviceName: string | null;
-    packetCount: number;
-    error: string | null;
-  };
-  activeSource: 'gamepad-api' | 'webhid' | 'none';
-  activeControllerId: string | null;
-}
 
 export interface InputSnapshot {
   moveX: number; // -1..1
@@ -153,7 +127,6 @@ export class InputController {
   private connectedGamepadName: string | null = null;
   private gamepadApiBlocked = false;
   private gamepadApiError: string | null = null;
-  private gamepadEventsSeen = 0;
   private controlsScreenOpen = false;
   private rebindCaptureActive = false;
   private hidBridge = new DualSenseHidBridge();
@@ -219,59 +192,6 @@ export class InputController {
       this.setActiveInputDevice('gamepad');
     }
     return res;
-  }
-
-  public getGamepadDiagnostics(): GamepadDiagnostics {
-    const secureContext = typeof window !== 'undefined' ? Boolean(window.isSecureContext) : false;
-    let inIframe = false;
-    try {
-      inIframe = typeof window !== 'undefined' && window.self !== window.top;
-    } catch {
-      inIframe = true;
-    }
-    const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : 'node';
-    const hasGamepadApi =
-      typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function';
-
-    const rawSlots: GamepadDiagnostics['rawSlots'] = [];
-    if (hasGamepadApi) {
-      try {
-        const pads = navigator.getGamepads();
-        if (pads) {
-          for (let i = 0; i < pads.length; i++) {
-            const p = pads[i];
-            if (!p) continue;
-            rawSlots.push({
-              index: i,
-              id: p.id || '(unnamed)',
-              connected: Boolean(p.connected),
-              mapping: p.mapping || '(raw/non-standard)',
-              buttons: p.buttons?.length ?? 0,
-              axes: p.axes?.length ?? 0,
-            });
-          }
-        }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        this.gamepadApiBlocked = true;
-        this.gamepadApiError = msg;
-      }
-    }
-
-    const active = this.readNormalizedController();
-    return {
-      secureContext,
-      inIframe,
-      userAgent,
-      hasGamepadApi,
-      gamepadApiBlocked: this.gamepadApiBlocked,
-      gamepadApiError: this.gamepadApiError,
-      gamepadEventsSeen: this.gamepadEventsSeen,
-      rawSlots,
-      webHid: this.hidBridge.getStatus(),
-      activeSource: active ? active.source : 'none',
-      activeControllerId: active ? active.id : null,
-    };
   }
 
   /** Controls screen is showing: the game ignores all input, but menu navigation still works. */
@@ -429,7 +349,6 @@ export class InputController {
   }
 
   private onGamepadConnected = (e: GamepadEvent) => {
-    this.gamepadEventsSeen += 1;
     this.setConnectedGamepadName(e.gamepad?.id ?? 'PS5 DualSense Controller');
     this.setActiveInputDevice('gamepad');
   };

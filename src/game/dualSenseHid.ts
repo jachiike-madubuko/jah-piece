@@ -319,7 +319,6 @@ export class DualSenseHidBridge {
   private device: MinimalHidDevice | null = null;
   private latestState: NormalizedControllerState | null = null;
   private lastError: string | null = null;
-  private packetCount = 0;
   private onStateChange: (() => void) | null = null;
 
   public setOnChange(cb: (() => void) | null) {
@@ -334,22 +333,6 @@ export class DualSenseHidBridge {
     return this.latestState;
   }
 
-  public getStatus(): {
-    supported: boolean;
-    connected: boolean;
-    deviceName: string | null;
-    packetCount: number;
-    error: string | null;
-  } {
-    return {
-      supported: this.isSupported(),
-      connected: Boolean(this.device && this.latestState?.connected),
-      deviceName: this.device?.productName ?? null,
-      packetCount: this.packetCount,
-      error: this.lastError,
-    };
-  }
-
   private handleInputReport = (ev: MinimalHidInputReportEvent) => {
     const parsed = parsePlayStationHidReport({
       reportId: ev.reportId,
@@ -361,7 +344,6 @@ export class DualSenseHidBridge {
     if (!parsed) return;
     const wasConnected = Boolean(this.latestState?.connected);
     this.latestState = parsed;
-    this.packetCount += 1;
     if (!wasConnected) {
       this.onStateChange?.();
     }
