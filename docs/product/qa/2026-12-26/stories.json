@@ -1,0 +1,465 @@
+{
+  "source": {
+    "file": "docs/product/qa/2026-12-26/transcript.txt",
+    "type": "transcript",
+    "project": "Jah Piece",
+    "extracted_at": "2026-12-27T01:43:59Z",
+    "word_count": 548,
+    "sha256": "4a7d05852f62557d32bd7a8ad9142b83cfd2fe224259a95eb78c9cc1b48bfc57",
+    "turn_count": 17
+  },
+  "personas": [
+    {
+      "id": "player",
+      "label": "Player",
+      "evidence": "One speaker, testing their own game in first person as the person playing it ('my character', 'I click R2'). The label is ours; the source never names a role."
+    }
+  ],
+  "workflows": [
+    {
+      "id": "wf-menus",
+      "persona_id": "player",
+      "name": "Getting through the menus and into the game",
+      "gaps": [
+        "No story covers rebinding a button with the controller, although that screen exists for it.",
+        "No story covers what a player with no controller connected should see."
+      ]
+    },
+    {
+      "id": "wf-talk",
+      "persona_id": "player",
+      "name": "Talking to people in the world",
+      "gaps": [
+        "No story covers leaving a conversation early and coming back to it.",
+        "No story covers scenes that have no person to walk up to, or where the speaker is the player's own captain.",
+        "No story says what the cutscene should look like beyond 'more cinematic'."
+      ]
+    },
+    {
+      "id": "wf-swing",
+      "persona_id": "player",
+      "name": "Swinging across the island",
+      "gaps": [
+        "No story covers what the player sees or hears when a press misses.",
+        "No story gives numbers for the starting range or how fast it grows.",
+        "No story covers swinging onto enemies, as opposed to trees and buildings."
+      ]
+    },
+    {
+      "id": "wf-world",
+      "persona_id": "player",
+      "name": "Reading and moving through the world",
+      "gaps": [
+        "No story says which characters should be able to glide.",
+        "No story covers how a player gets down from height safely once glide is gone."
+      ]
+    }
+  ],
+  "stories": [
+    {
+      "id": "US-001",
+      "persona_id": "player",
+      "workflow_id": "wf-menus",
+      "sequence": 1,
+      "role": "Player",
+      "want": "leave the Controls screen with my controller",
+      "benefit": "I am not stuck there",
+      "story": "As a Player, I want to leave the Controls screen with my controller, so that I am not stuck there.",
+      "confidence": "explicit",
+      "confidence_rationale": "Stated directly as something that failed.",
+      "quotes": [
+        {
+          "text": "now I can't actually navigate out",
+          "speaker": "Jah",
+          "turn_id": "T002",
+          "location": "00:07"
+        }
+      ],
+      "cross_persona": [],
+      "notes": ""
+    },
+    {
+      "id": "US-002",
+      "persona_id": "player",
+      "workflow_id": "wf-menus",
+      "sequence": 2,
+      "role": "Player",
+      "want": "not see the controller debugging part",
+      "benefit": "a tool we no longer need is out of the way",
+      "story": "As a Player, I want to not see the controller debugging part, so that a tool we no longer need is out of the way.",
+      "confidence": "explicit",
+      "confidence_rationale": "Removal requested directly, with the reason.",
+      "quotes": [
+        {
+          "text": "We're pretty confident about the controller testing or connecting so we can remove this debugging part.",
+          "speaker": "Jah",
+          "turn_id": "T003",
+          "location": "00:15"
+        }
+      ],
+      "cross_persona": [],
+      "notes": ""
+    },
+    {
+      "id": "US-003",
+      "persona_id": "player",
+      "workflow_id": "wf-menus",
+      "sequence": 3,
+      "role": "Player",
+      "want": "see where my highlighter is after I click",
+      "benefit": "I know where I am in the menu",
+      "story": "As a Player, I want to see where my highlighter is after I click, so that I know where I am in the menu.",
+      "confidence": "implied",
+      "confidence_rationale": "Reported as a problem but waved off with 'that's okay'; no fix requested.",
+      "quotes": [
+        {
+          "text": "after I clicked I lost the ability to see where my highlighter went but that's okay",
+          "speaker": "Jah",
+          "turn_id": "T004",
+          "location": "00:25"
+        }
+      ],
+      "cross_persona": [],
+      "notes": ""
+    },
+    {
+      "id": "US-008",
+      "persona_id": "player",
+      "workflow_id": "wf-talk",
+      "sequence": 1,
+      "role": "Player",
+      "want": "walk up to a person and press Triangle to talk",
+      "benefit": "the scene does not pop up automatically",
+      "story": "As a Player, I want to walk up to a person and press Triangle to talk, so that the scene does not pop up automatically.",
+      "confidence": "explicit",
+      "confidence_rationale": "Stated twice as how it should work.",
+      "quotes": [
+        {
+          "text": "You should have to actually walk up and engage the person, not just walk up to them and then this automatically pops up.",
+          "speaker": "Jah",
+          "turn_id": "T009",
+          "location": "01:38"
+        },
+        {
+          "text": "You should have to walk up and hit triangle",
+          "speaker": "Jah",
+          "turn_id": "T009",
+          "location": "01:38"
+        }
+      ],
+      "cross_persona": [],
+      "notes": ""
+    },
+    {
+      "id": "US-007",
+      "persona_id": "player",
+      "workflow_id": "wf-talk",
+      "sequence": 2,
+      "role": "Player",
+      "want": "have dialogue presented as a cutscene",
+      "benefit": "it feels more cinematic",
+      "story": "As a Player, I want to have dialogue presented as a cutscene, so that it feels more cinematic.",
+      "confidence": "explicit",
+      "confidence_rationale": "Requested directly, but the form is left open.",
+      "quotes": [
+        {
+          "text": "We need to figure out cutscene dialogue at least, or at least it pops to something more cinematic.",
+          "speaker": "Jah",
+          "turn_id": "T008",
+          "location": "01:28"
+        }
+      ],
+      "cross_persona": [],
+      "notes": ""
+    },
+    {
+      "id": "US-004",
+      "persona_id": "player",
+      "workflow_id": "wf-talk",
+      "sequence": 3,
+      "role": "Player",
+      "want": "have my character stay still while the menu is up",
+      "benefit": "the stick only works the menu",
+      "story": "As a Player, I want to have my character stay still while the menu is up, so that the stick only works the menu.",
+      "confidence": "explicit",
+      "confidence_rationale": "Stated directly. The outcome is read from the situation.",
+      "quotes": [
+        {
+          "text": "my character shouldn't move when I use the D stick",
+          "speaker": "Jah",
+          "turn_id": "T005",
+          "location": "00:43"
+        },
+        {
+          "text": "when the menu is up I shouldn't my character shouldn't move when I use the D stick",
+          "speaker": "Captions",
+          "turn_id": "T015",
+          "location": "00:43"
+        }
+      ],
+      "cross_persona": [],
+      "notes": ""
+    },
+    {
+      "id": "US-005",
+      "persona_id": "player",
+      "workflow_id": "wf-talk",
+      "sequence": 4,
+      "role": "Player",
+      "want": "press X in dialogue without jumping",
+      "benefit": "choosing an answer does only that",
+      "story": "As a Player, I want to press X in dialogue without jumping, so that choosing an answer does only that.",
+      "confidence": "explicit",
+      "confidence_rationale": "Stated directly as wrong behavior.",
+      "quotes": [
+        {
+          "text": "Like hitting X when I was on that screen I shouldn't have jumped.",
+          "speaker": "Jah",
+          "turn_id": "T006",
+          "location": "00:56"
+        },
+        {
+          "text": "like hitting X when I was on that screen, I shouldn't have jumped.",
+          "speaker": "Captions",
+          "turn_id": "T015",
+          "location": "00:43"
+        }
+      ],
+      "cross_persona": [],
+      "notes": ""
+    },
+    {
+      "id": "US-009",
+      "persona_id": "player",
+      "workflow_id": "wf-swing",
+      "sequence": 1,
+      "role": "Player",
+      "want": "have a short slingshot range at early levels",
+      "benefit": "I cannot latch onto a building that is far away",
+      "story": "As a Player, I want to have a short slingshot range at early levels, so that I cannot latch onto a building that is far away.",
+      "confidence": "explicit",
+      "confidence_rationale": "Requested directly and repeated later.",
+      "quotes": [
+        {
+          "text": "we need to reduce the range in which I can lock on to something at least for early levels",
+          "speaker": "Jah",
+          "turn_id": "T010",
+          "location": "01:49"
+        },
+        {
+          "text": "that range is ridiculous. Shouldn't be able to latch onto",
+          "speaker": "Jah",
+          "turn_id": "T013",
+          "location": "03:28"
+        },
+        {
+          "text": "that building from that far away.",
+          "speaker": "Jah",
+          "turn_id": "T014",
+          "location": "03:33"
+        }
+      ],
+      "cross_persona": [],
+      "notes": ""
+    },
+    {
+      "id": "US-013",
+      "persona_id": "player",
+      "workflow_id": "wf-swing",
+      "sequence": 2,
+      "role": "Player",
+      "want": "have my slingshot range grow as I level up",
+      "benefit": "leveling lets me shoot further",
+      "story": "As a Player, I want to have my slingshot range grow as I level up, so that leveling lets me shoot further.",
+      "confidence": "explicit",
+      "confidence_rationale": "Stated directly.",
+      "quotes": [
+        {
+          "text": "increasing levels will allow you to like shoot further",
+          "speaker": "Jah",
+          "turn_id": "T010",
+          "location": "01:49"
+        }
+      ],
+      "cross_persona": [],
+      "notes": ""
+    },
+    {
+      "id": "US-011",
+      "persona_id": "player",
+      "workflow_id": "wf-swing",
+      "sequence": 3,
+      "role": "Player",
+      "want": "see a crosshair on what I am about to latch onto",
+      "benefit": "it is easy to see my target",
+      "story": "As a Player, I want to see a crosshair on what I am about to latch onto, so that it is easy to see my target.",
+      "confidence": "explicit",
+      "confidence_rationale": "Requested directly with a named form.",
+      "quotes": [
+        {
+          "text": "And I can't really see the indicator. I guess I see it in the trees.",
+          "speaker": "Captions",
+          "turn_id": "T017",
+          "location": "02:48"
+        },
+        {
+          "text": "like a crosshair type indicator just to make it a little bit more easy to see what I'm about to latch on to",
+          "speaker": "Jah",
+          "turn_id": "T012",
+          "location": "02:48"
+        },
+        {
+          "text": "right now it's not obvious",
+          "speaker": "Jah",
+          "turn_id": "T013",
+          "location": "03:28"
+        }
+      ],
+      "cross_persona": [],
+      "notes": ""
+    },
+    {
+      "id": "US-010",
+      "persona_id": "player",
+      "workflow_id": "wf-swing",
+      "sequence": 4,
+      "role": "Player",
+      "want": "press R2 again for each new latch",
+      "benefit": "holding R2 does not grab a different tree by itself",
+      "story": "As a Player, I want to press R2 again for each new latch, so that holding R2 does not grab a different tree by itself.",
+      "confidence": "explicit",
+      "confidence_rationale": "Requested directly, with the current behavior described.",
+      "quotes": [
+        {
+          "text": "you should have to, like, hit click R2 again, or click and hold R2 to latch on to something else.",
+          "speaker": "Jah",
+          "turn_id": "T011",
+          "location": "02:25"
+        },
+        {
+          "text": "holding R2 I just will automatically latch on to a different tree",
+          "speaker": "Jah",
+          "turn_id": "T012",
+          "location": "02:48"
+        }
+      ],
+      "cross_persona": [],
+      "notes": ""
+    },
+    {
+      "id": "US-015",
+      "persona_id": "player",
+      "workflow_id": "wf-swing",
+      "sequence": 5,
+      "role": "Player",
+      "want": "time my R2 press to catch the next object",
+      "benefit": "it feels like swinging",
+      "story": "As a Player, I want to time my R2 press to catch the next object, so that it feels like swinging.",
+      "confidence": "explicit",
+      "confidence_rationale": "Stated directly as the intended feel.",
+      "quotes": [
+        {
+          "text": "It should feel like swinging where I have to like click R2 with the right timing to latch on to the next object",
+          "speaker": "Jah",
+          "turn_id": "T012",
+          "location": "02:48"
+        }
+      ],
+      "cross_persona": [],
+      "notes": ""
+    },
+    {
+      "id": "US-006",
+      "persona_id": "player",
+      "workflow_id": "wf-world",
+      "sequence": 1,
+      "role": "Player",
+      "want": "see people drawn slightly bigger",
+      "benefit": "they do not look tiny",
+      "story": "As a Player, I want to see people drawn slightly bigger, so that they do not look tiny.",
+      "confidence": "explicit",
+      "confidence_rationale": "Requested directly. Sources disagree on the wording: Whisper has 'This looks tiny, though', the captions have 'just a tiny'.",
+      "quotes": [
+        {
+          "text": "Maybe we can make the people a little bit bigger.",
+          "speaker": "Jah",
+          "turn_id": "T007",
+          "location": "01:11"
+        },
+        {
+          "text": "Maybe we can make the people a little bit bigger, just a tiny",
+          "speaker": "Captions",
+          "turn_id": "T016",
+          "location": "01:11"
+        }
+      ],
+      "cross_persona": [],
+      "notes": ""
+    },
+    {
+      "id": "US-012",
+      "persona_id": "player",
+      "workflow_id": "wf-world",
+      "sequence": 2,
+      "role": "Player",
+      "want": "play without glide for now",
+      "benefit": "glide is out of the way until it belongs to specific characters",
+      "story": "As a Player, I want to play without glide for now, so that glide is out of the way until it belongs to specific characters.",
+      "confidence": "explicit",
+      "confidence_rationale": "Requested directly. The outcome comes from the next sentence.",
+      "quotes": [
+        {
+          "text": "We can get rid of glide for now. It should be a character specific thing",
+          "speaker": "Jah",
+          "turn_id": "T014",
+          "location": "03:33"
+        }
+      ],
+      "cross_persona": [],
+      "notes": ""
+    },
+    {
+      "id": "US-014",
+      "persona_id": "player",
+      "workflow_id": "wf-world",
+      "sequence": 3,
+      "role": "Player",
+      "want": "have glide belong to specific characters",
+      "benefit": "not every character can do it",
+      "story": "As a Player, I want to have glide belong to specific characters, so that not every character can do it.",
+      "confidence": "explicit",
+      "confidence_rationale": "Direction stated directly; hedged with 'maybe' on who gets it.",
+      "quotes": [
+        {
+          "text": "It should be a character specific thing, but maybe not all characters have the ability to glide.",
+          "speaker": "Jah",
+          "turn_id": "T014",
+          "location": "03:33"
+        }
+      ],
+      "cross_persona": [],
+      "notes": ""
+    }
+  ],
+  "unconverted": [
+    {
+      "text": "this makes the world feel big enough.",
+      "speaker": "Jah",
+      "turn_id": "T007",
+      "reason": "Approval of the current world size. Kept as a constraint: do not rescale the world."
+    },
+    {
+      "text": "use the D-pad, that's fine.",
+      "speaker": "Captions",
+      "turn_id": "T015",
+      "reason": "Confirms D-pad menu navigation already works. Kept as a constraint."
+    }
+  ],
+  "reviewed_noise": [
+    {
+      "turn_id": "T001",
+      "reason": "Opening remark naming the screen being tested; the finding is in T002.",
+      "entities_ok": false
+    }
+  ]
+}

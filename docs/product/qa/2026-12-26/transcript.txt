@@ -1,0 +1,18 @@
+[00:00] Jah: Oh, we're testing the screen now. Controls.
+[00:07] Jah: I get to the screen and it's, I guess it's testing the controls, but now I can't actually navigate out.
+[00:15] Jah: And we can get rid of this. We're pretty confident about the controller testing or connecting so we can remove this debugging part.
+[00:25] Jah: So now let's go into the game. Oh looks like after I clicked I lost the ability to see where my highlighter went but that's okay.
+[00:43] Jah: I set cell, which when the menu is up, I shouldn't, my character shouldn't move when I use the D stick.
+[00:56] Jah: I using the left stick right now I use the D That fine Book that one Like hitting X when I was on that screen I shouldn't have jumped.
+[01:11] Jah: Looks like the size is pretty good. Maybe we can make the people a little bit bigger. This looks tiny, though. but this makes the world feel big enough.
+[01:28] Jah: We need to figure out cutscene dialogue at least, or at least it pops to something more cinematic.
+[01:38] Jah: You should have to actually walk up and engage the person, not just walk up to them and then this automatically pops up. You should have to walk up and hit triangle,
+[01:49] Jah: and then yeah boom So then right now the slingshot still is like we need to reduce the range in which I can lock on to something at least for early levels and you know increasing levels will allow you to like shoot further but um
+[02:25] Jah: Let's see. And then you should have to, like, hit click R2 again, or click and hold R2 to latch on to something else.
+[02:48] Jah: For me holding R2 I just will automatically latch on to a different tree It should feel like swinging where I have to like click R2 with the right timing to latch on to the next object and I can really see the indicator I guess I see it in the trees It might need to be more like a iron sight like a crosshair type indicator just to make it a little bit more easy to see what I'm about to latch on to
+[03:28] Jah: right now it's not obvious and like that range is ridiculous. Shouldn't be able to latch onto
+[03:33] Jah: that building from that far away. We can get rid of glide for now. It should be a character specific thing, but maybe not all characters have the ability to glide. Just fine.
+
+[00:43] Captions: but that's okay now set cell which alright when the menu is up I shouldn't my character shouldn't move when I use the D stick You know I'm using the left stick right now. use the D-pad, that's fine. Pick that one right like hitting X when I was on that screen, I shouldn't have jumped.
+[01:11] Captions: like the size is pretty good. Maybe we can make the people a little bit bigger, just a tiny
+[02:48] Captions: like me holding R2, I just will automatically latch on to a different tree. it should feel like swinging where I have to like click R2 with the right timing to latch on to the next object. And I can't really see the indicator. I guess I see it in the trees. It might need to be more of like a iron sight
