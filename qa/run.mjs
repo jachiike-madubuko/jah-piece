@@ -33,7 +33,13 @@ try {
     const QA_URL = ${JSON.stringify(url)};
     const QA_DIR = ${JSON.stringify(here)};
     ${readFileSync(path.join(here, 'harness.js'), 'utf8')}
-    ${readFileSync(path.resolve(checkFile), 'utf8')}
+    page.setDefaultTimeout(8000);
+    page.setDefaultNavigationTimeout(20000);
+    try {
+      ${readFileSync(path.resolve(checkFile), 'utf8')}
+    } catch (e) {
+      qa.check('Script finished', String(e).slice(0, 300), 'no error', false);
+    }
     return qa.report();
   }`;
   const { stdout, stderr } = cli('run-code', code);

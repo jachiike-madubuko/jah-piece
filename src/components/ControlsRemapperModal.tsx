@@ -115,6 +115,9 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
   const [connectingHid, setConnectingHid] = useState(false);
   const [copiedDiag, setCopiedDiag] = useState(false);
 
+  /** Binding cell to put the highlight back on once recording ends. */
+  const [lastRecordedCell, setLastRecordedCell] = useState<string | null>(null);
+
   const prevPadButtonsRef = useRef<boolean[]>([]);
   const listeningRef = useRef<ListeningTarget>(null);
   listeningRef.current = listening;
@@ -163,11 +166,20 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
   useEffect(() => {
     if (!open) {
       setListening(null);
+      setLastRecordedCell(null);
       setImportOpen(false);
       setImportError(null);
       setStatusNotice(null);
     }
   }, [open]);
+
+  const startListening = (target: NonNullable<ListeningTarget>) => {
+    // The X press that starts recording is still held, so do not count it as the new button
+    const ctrl = inputController.readNormalizedController();
+    prevPadButtonsRef.current = ctrl ? [...ctrl.buttons] : [];
+    setLastRecordedCell(`${target.kind}-${target.actionId}`);
+    setListening(target);
+  };
 
   const showNotice = (message: string) => {
     setStatusNotice(message);
@@ -260,6 +272,11 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
           }
         }
 
+        // No keyboard at hand: Circle backs out of recording a key
+        if (target?.kind === 'keyboard' && pressedArr[1] && !prevPadButtonsRef.current[1]) {
+          setListening(null);
+        }
+
         prevPadButtonsRef.current = [...pressedArr];
         const nextLsX = Number((ctrl.axes[0] ?? 0).toFixed(1));
         const nextLsY = Number((ctrl.axes[1] ?? 0).toFixed(1));
@@ -350,7 +367,7 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
         : '',
     );
     setManualButton(existing ? existing.button : 0);
-    setListening({ actionId, kind: 'gamepad' });
+    startListening({ actionId, kind: 'gamepad' });
   };
 
   const handleApplyManualGamepad = (actionId: ControlActionId) => {
@@ -898,6 +915,7 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
                     <button
                       type="button"
                       data-testid={`rebind-gp-${def.id}`}
+                      data-autofocus={lastRecordedCell === `gamepad-${def.id}`}
                       onClick={() =>
                         isGpListening ? setListening(null) : handleStartGamepadListen(def.id)
                       }
@@ -920,10 +938,11 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
                     <button
                       type="button"
                       data-testid={`rebind-kb-${def.id}`}
+                      data-autofocus={lastRecordedCell === `keyboard-${def.id}`}
                       onClick={() =>
                         isKbListening
                           ? setListening(null)
-                          : setListening({ actionId: def.id, kind: 'keyboard' })
+                          : startListening({ actionId: def.id, kind: 'keyboard' })
                       }
                       className={`h-8 px-2.5 rounded-md font-mono-num text-xs font-bold border transition-colors cursor-pointer whitespace-nowrap truncate ${
                         isKbListening
