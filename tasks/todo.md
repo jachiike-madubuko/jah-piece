@@ -8,21 +8,21 @@ Plan and reasons: `tasks/plan.md`. How to build: `docs/product/specs/qa-2026-12-
 
 ## Item 0: Test script
 
-### [ ] 0.1 Add a reusable fake-controller script
+### [x] 0.1 Add a reusable fake-controller script
 
 Turn the spec's snippet into a script that starts the game, presses buttons and reads live state.
 
 **Acceptance criteria:**
-- [ ] It can press and hold any button, move both sticks, and read position, speed, latch target and open scene.
-- [ ] It re-runs the 8 baseline checks in the spec's table and prints today's values.
-- [ ] It writes nothing outside `qa/`.
+- [x] It can press and hold any button, move both sticks, and read position, speed, latch target and open scene.
+- [x] It re-runs the 8 baseline checks in the spec's table and prints today's values.
+- [x] It writes nothing outside `qa/`.
 
 **Verification:**
-- [ ] Run it on untouched `main`; the results match the spec's "Today" column
+- [x] Run it on untouched `main`; the results match the spec's "Today" column
 
 **Depends on:** None | **Size:** S
 
-**Files:** `qa/harness.js`, `qa/baseline.js`
+**Files:** `qa/run.mjs`, `qa/harness.js`, `qa/baseline.js`. Run with `node qa/run.mjs qa/baseline.js`.
 
 ## Item 1: Controller menus (REQ-001, REQ-002, REQ-003)
 
