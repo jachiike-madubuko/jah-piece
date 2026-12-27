@@ -69,7 +69,7 @@ One user: the player on a PS5 controller. Jah is both the tester and the decisio
 - **Where things live:** 3D game loop in `src/scene/OceanWorld.tsx`; per-frame state in `src/game/simState.ts`; app state in `src/game/store.ts`; controller input in `src/game/input.ts`; slingshot rules in `src/game/gomuCombat.ts`; menu navigation in `src/hooks/useMenuFocusNav.ts`.
 - **Constraint:** per-frame values belong in `simWorld`, not in Zustand or React state. The HUD syncs only about 6 times a second.
 - **Constraint:** put new rules in pure functions in `src/game/` with tests beside them, as `gomuCombat.ts` does.
-- **Git:** one branch and pull request per phase, one commit per step in `tasks/todo.md`. `docs/product/roadmap.md` says nothing merges without Jah's approval.
+- **Git:** one local branch per phase, one commit per step in `tasks/todo.md`. Nothing is pushed or merged without Jah's approval.
 - **Do not commit** `.azure-horizon-data/`. It is local save data that happens to be tracked.
 
 ## Non-functional requirements
@@ -239,7 +239,7 @@ Every phase ends with the same loop, called **QA loop** below:
 3. Exercise every acceptance criterion in the phase. Save a screenshot per requirement as `qa/<phase>-<REQ>.png`.
 4. Check the main flow at 390x844, and check the console for errors.
 5. Fix and re-run the whole phase until everything passes.
-6. Add one row per criterion to `qa/REPORT.md` (requirement, criterion, pass or fail, evidence), commit, then hand back.
+6. Add one row per criterion to `qa/REPORT.md` (requirement, criterion, pass or fail, evidence), commit, then go on to the next phase unless it says to stop for Jah.
 
 ### Phase 1: Controller menus
 - **Objective:** a controller can enter, use and leave the Controls screen.
@@ -301,7 +301,7 @@ Every phase ends with the same loop, called **QA loop** below:
 ## Agent context
 
 - The repository has no `AGENTS.md` or `CLAUDE.md`. Use Technical context above.
-- Build one phase at a time. Do not start the next phase until the current one is handed back.
+- Build one phase at a time. Do not start the next phase until the current one passes its checks.
 - Line numbers will drift after Phase 1. Search by function or variable name.
 - In development, the page can usually read live game state with `await import('/src/game/simState.ts')`. Use this for position checks. Do not add debug globals to the game.
 - If a criterion cannot be met as written, stop and say why. Do not loosen it.

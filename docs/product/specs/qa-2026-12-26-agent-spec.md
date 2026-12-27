@@ -16,8 +16,8 @@ If this file and `prd.md` disagree, `prd.md` wins. Say so in your report.
 
 ## Rules for every task
 
-1. Create one branch per task from the latest `main`. Make one commit per step in `tasks/todo.md`. Open one pull request per task. Do not merge it.
-2. Build only the task you were given. Do not start the next one.
+1. Create one local branch per task, starting from the previous task's branch. Make one commit per step in `tasks/todo.md`. Do not push, open a pull request or merge without Jah's yes. The GitHub repo is public.
+2. Work through the tasks in order. Finish one before starting the next. Stop where this file says to stop for Jah.
 3. Do not change the areas listed under "DO NOT CHANGE" in `prd.md`.
 4. Do not add capabilities no story describes. If a quote is unclear, choose the smallest reading and write down the assumption.
 5. Put new rules in pure functions in `src/game/`, with tests beside them. Keep per-frame values in `simWorld`, never in Zustand or React state.
@@ -254,6 +254,6 @@ Jah did not ask for these. Do not build them. Say so if your code forces a decis
 2. Every acceptance criterion for the task's requirements passes in the browser, with a screenshot saved as `qa/<task>-<REQ>.png`.
 3. The main flow works at 964x720 and 390x844, with no console errors.
 4. `qa/REPORT.md` has one row per criterion: requirement, criterion, before, after, pass or fail, evidence.
-5. The pull request says what changed, what you assumed, and what you could not verify.
+5. Your report says what changed, what you assumed, and what you could not verify.
 
-Then stop and hand back.
+Then go on to the next task, unless this file says to stop for Jah.

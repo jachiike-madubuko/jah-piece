@@ -29,7 +29,7 @@ Items 1 and 2 come first because every later check depends on trusting the contr
 
 ## Decisions that apply to everything
 
-- **One branch and pull request per item, one commit per step.** A bad step can be undone without losing the item.
+- **One local branch per item, one commit per step.** Each branch starts from the one before. A bad step can be undone without losing the item. Nothing is pushed until Jah says so.
 - **Rules first, wiring second.** Each item starts with a pure function and its tests, then connects it to the game loop.
 - **Work on `OceanWorld.tsx` one step at a time.** Items 2 to 7 all edit this 4,669-line file, so two agents there would collide.
 - **Prove the bug before fixing it.** Run the matching baseline check first, so a pass means something.

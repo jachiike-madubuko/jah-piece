@@ -97,7 +97,7 @@ Show the ring whenever the controller is the active device.
 
 - [x] Open, use and leave every menu with no mouse.
 - [x] Pause and resume still work in exploration, sailing and a fight.
-- [ ] Pull request for item 1 is ready for Jah.
+- [x] Item 1 is committed on its own local branch. Not pushed.
 
 ## Item 2: Dialogue owns the controls (REQ-004)
 
@@ -152,7 +152,7 @@ Cover the input paths outside the loop.
 
 - [ ] The character never moves behind an open screen.
 - [ ] Sailing, a normal fight and a boss fight still respond normally.
-- [ ] Pull request for item 2 is ready for Jah.
+- [ ] Item 2 is committed on its own local branch. Not pushed.
 
 ## Item 3: Walk up and press Triangle (REQ-005)
 
@@ -225,7 +225,7 @@ Delete the distance trigger and the leftover state it used.
 
 - [ ] The first arc can be played from start to finish.
 - [ ] Recruiting, crafting, cooking, docking and chests still show their prompts.
-- [ ] Pull request for item 3 is ready for Jah.
+- [ ] Item 3 is committed on its own local branch. Not pushed.
 
 ## Item 4: Slingshot (REQ-007, REQ-008, REQ-009)
 
@@ -300,7 +300,7 @@ Carry sideways speed through the air after release, and clear it on landing.
 
 - [ ] **STOP. Jah plays it on a real DualSense** and approves, or gives new numbers.
 - [ ] Boss fights, gears and the Gatling combo still work.
-- [ ] Pull request for item 4 is ready for Jah.
+- [ ] Item 4 is committed on its own local branch. Not pushed.
 
 ## Item 5: Crosshair (REQ-010)
 
@@ -356,7 +356,7 @@ Add the center reticle and target bracket, then remove the teal diamond.
 
 - [ ] **STOP. Jah checks the crosshair on a real DualSense.**
 - [ ] Combat lock-on still works.
-- [ ] Pull request for item 5 is ready for Jah.
+- [ ] Item 5 is committed on its own local branch. Not pushed.
 
 ## Item 6: Character size and glide (REQ-011, REQ-012)
 
@@ -413,7 +413,7 @@ Update the labels and descriptions that still offer it.
 ### Checkpoint after item 6
 
 - [ ] Swinging still feels right at the new size.
-- [ ] Pull request for item 6 is ready for Jah.
+- [ ] Item 6 is committed on its own local branch. Not pushed.
 
 ## Item 7: Cutscene dialogue (REQ-006)
 
@@ -500,4 +500,4 @@ Restyle the dialogue and page through it.
 
 - [ ] All 12 requirements have rows in `qa/REPORT.md`.
 - [ ] Jah repeats the video's route, title screen to mountain, with only the controller.
-- [ ] Pull request for item 7 is ready for Jah.
+- [ ] Item 7 is committed on its own local branch. Not pushed.
