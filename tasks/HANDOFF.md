@@ -19,7 +19,8 @@ You are finishing a dev cycle for Jah Piece, a 3D browser game played with a PS5
 - Items 0 and 1 are committed on the local branch `qa/item-1-controller-menus`. It is not pushed or merged.
 - Item 1 passes with a simulated controller. Jah has not tried it on a real one yet.
 - Next step: **2.1**.
-- `src/components/CombatHud.tsx` has an uncommitted change that is Jah's own work: controller navigation for turn-based combat. Jah said to keep it. It is not part of this plan. Do not discard, stash, edit or commit it. `git switch -c <branch>` carries it along safely. Run `git status` first, and if any other change you did not make is there, ask Jah about it.
+- The branch also holds Jah's own commit `6772c22`: controller navigation in turn-based combat, live ship boarding, and walking escapes. Keep it. It was made after the plan, so read "New since the plan" below.
+- Another tool also edits this folder. Run `git status` before each step. If a change you did not make is there, ask Jah about it. Never discard, stash or commit it.
 
 ## How to work
 
@@ -49,6 +50,16 @@ node qa/run.mjs qa/baseline.js
 - `qa/baseline.js` holds the eight original bugs. It passes 2 of 8 now. After item 2, checks 4 and 5 must pass as well. After item 3, check 3. After item 4, checks 6, 7 and 8, which makes all eight.
 - Before finishing an item, re-run the earlier items' checks: `qa/item1-rebind.js`, `qa/item1-checkpoint.js`, and `qa/item1-controls.js` with `menus`, then with `arena`.
 - Write new check files like the existing ones, using the helpers in `qa/harness.js`.
+
+## New since the plan
+
+Commit `6772c22` changed the main loop in `OceanWorld.tsx`. These points come from reading that commit, so confirm them as you go.
+
+- **The loop now runs in the `escape` phase too**, not only `playing`. Test items 2, 4 and 5 during an escape as well.
+- **Item 2:** story dialogue draws only in the `playing` phase, but nothing stops a scene from being marked open during an escape. The input rule must count dialogue as open only when it is really on screen. Otherwise the player is frozen by a scene they cannot see.
+- **Item 3:** no story scene may open during an escape, by itself or with Triangle.
+- **Item 4:** live boarding holds the player on the ship's deck. Apply carried momentum before that clamp, as with the boss arena. Test a slingshot release on the deck.
+- **Item 5:** gold diamonds now mark escape routes. Leave them alone, like the story diamonds. The crosshair should work during escapes.
 
 ## Lessons from item 1
 
