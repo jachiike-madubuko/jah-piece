@@ -40,6 +40,14 @@ export default function App() {
       }
 
       const st = useGameStore.getState();
+      const dialogueOnScreen = st.phase === 'playing' && Boolean(st.activeStoryBeatModalId);
+      if (
+        dialogueOnScreen &&
+        (e.code === 'KeyM' || e.code === 'KeyI' || e.code === 'KeyB' || e.code === 'KeyC' || e.code === 'KeyL' || e.code === 'Tab')
+      ) {
+        if (e.code === 'Tab') e.preventDefault();
+        return;
+      }
       if (e.code === 'Escape') {
         if (st.pvpLobbyOpen) {
           st.closePvpLobby();

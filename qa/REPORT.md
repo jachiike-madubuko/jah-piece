@@ -30,6 +30,9 @@ Run on 2026-12-26 with a simulated DualSense. A real controller has not been use
 | REQ-004 | X to choose or Circle to close does not jump or dodge, even if held; next fresh X jumps | Held X jumped | Held close stays grounded; next X jumps 7.2 m/s | Pass | `item2-dialogue.js` |
 | REQ-004 | Dialogue opened in mid-air still lets the player land | Landed | Landed | Pass | `item2-dialogue.js` |
 | REQ-004 | A scene marked open during an escape does not freeze the player | Not drawn, loop ran | Walked 5.6 m | Pass | `item2-dialogue.js`, `2-REQ-004.png` |
+| REQ-004 | With dialogue open, M, I, B, C, L and Tab do nothing; Escape still closes it | L opened the log over the scene | Shortcuts ignored; Escape closed it | Pass | `item2-panels.js` |
+| REQ-004 | Side panels close with Options, Circle and Escape; map closes with the touchpad | Worked | Worked for map, inventory, build, story, log, crew, craft, cook, quests, islands and data | Pass | `item2-panels.js`, `2-REQ-004-panels.png` |
+| REQ-004 | W, Space and Enter match the controller in dialogue | W already blocked by the loop after 2.2 | 0 m, no jump, next Space jumps | Pass | `item2-panels.js` |
 
 ## Noticed, not fixed
 

@@ -132,17 +132,17 @@ Swap in neutral input while a screen owns it, and clear held buttons on the firs
 
 **Files:** `src/scene/OceanWorld.tsx`
 
-### [ ] 2.3 Keyboard shortcuts and side panels obey it too
+### [x] 2.3 Keyboard shortcuts and side panels obey it too
 
 Cover the input paths outside the loop.
 
 **Acceptance criteria:**
-- [ ] With dialogue open, M, I, B, C, L and Tab do nothing; Escape still closes it.
-- [ ] Every side panel still closes with Options, Circle and Escape, and the map with the touchpad.
-- [ ] W, A, S, D, Space and Enter pass the same checks as the controller.
+- [x] With dialogue open, M, I, B, C, L and Tab do nothing; Escape still closes it.
+- [x] Every side panel still closes with Options, Circle and Escape, and the map with the touchpad.
+- [x] W, A, S, D, Space and Enter pass the same checks as the controller.
 
 **Verification:**
-- [ ] Browser: open and close each panel both ways
+- [x] Browser: open and close each panel both ways
 
 **Depends on:** 2.2 | **Size:** S
 
