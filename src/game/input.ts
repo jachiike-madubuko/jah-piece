@@ -63,6 +63,8 @@ export interface InputSnapshot {
   gomuAimHeld: boolean;
   gomuFireHeld: boolean;
   gomuFireJustPressed: boolean;
+  gomuFireJustReleased: boolean;
+  jumpJustReleased: boolean;
   // Black Flag Seamless Open-Sea Naval Controls
   sailUpJustPressed: boolean;
   sailDownJustPressed: boolean;
@@ -129,6 +131,9 @@ export class InputController {
   private lastGamepadPower2Held = false;
   private lastGamepadTeamComboHeld = false;
   private prevGomuFirePad = false;
+  private prevGomuFireHeld = false;
+  private prevJumpHeld = false;
+  private leftMouseJustReleased = false;
   private activeInputDevice: 'keyboard' | 'gamepad' = 'keyboard';
   private connectedGamepadName: string | null = null;
   private gamepadApiBlocked = false;
@@ -539,6 +544,7 @@ export class InputController {
       this.rightMouseHeld = false;
     } else if (e.button === 0) {
       this.leftMouseHeld = false;
+      this.leftMouseJustReleased = true;
       if (this.pointerDragging && this.pointerMovedDist < 6) {
         this.canvasPrimaryClickPending = true;
       }
@@ -813,14 +819,21 @@ export class InputController {
     const gomuFireHeld = gomuAimHeld && (r2Held || this.held.has('KeyV') || this.leftMouseHeld);
     const gomuFireJustPressed =
       gomuAimHeld && (r2JustPressed || this.justPressed.has('KeyV') || this.leftMouseJustPressed);
+    const gomuFireJustReleased = gomuAimHeld && this.prevGomuFireHeld && !gomuFireHeld;
+    this.prevGomuFireHeld = gomuFireHeld;
     this.leftMouseJustPressed = false;
+    this.leftMouseJustReleased = false;
+    const jumpHeld = this.isKeyboardActionHeld('jump') || Boolean(gpHeld?.jump);
+    const jumpJustReleased = this.prevJumpHeld && !jumpHeld;
+    this.prevJumpHeld = jumpHeld;
 
     const snap: InputSnapshot = {
       moveX: mx,
       moveZ: mz,
       sprint: sprintActive,
       jumpJustPressed: this.isKeyboardActionJustPressed('jump') || Boolean(gpJust?.jump),
-      jumpHeld: this.isKeyboardActionHeld('jump') || Boolean(gpHeld?.jump),
+      jumpHeld,
+      jumpJustReleased,
       interactJustPressed:
         this.isKeyboardActionJustPressed('ultimateInteract') || Boolean(gpJust?.ultimateInteract),
       combatJustPressed: this.justPressed.has('KeyB'),
@@ -863,6 +876,7 @@ export class InputController {
       gomuAimHeld,
       gomuFireHeld,
       gomuFireJustPressed,
+      gomuFireJustReleased,
       sailUpJustPressed: this.isKeyboardActionJustPressed('sailUp') || Boolean(gpJust?.sailUp),
       sailDownJustPressed:
         this.isKeyboardActionJustPressed('sailDown') || Boolean(gpJust?.sailDown),

@@ -1989,7 +1989,7 @@ export function GameHud() {
                 <span>Aim</span>
                 <span aria-hidden="true" className="text-white/35">·</span>
                 <ControllerKeyGlyph label={isGamepad ? 'R2' : 'LMB'} isGamepad={isGamepad} />
-                <span>Shoot arm</span>
+                <span>Tap sling / hold grab</span>
               </>
             )}
           </div>
@@ -2000,14 +2000,15 @@ export function GameHud() {
             data-testid="ow-slingshot-aim"
             className="fixed left-1/2 top-20 z-30 -translate-x-1/2 pointer-events-none px-3 py-1.5 rounded-md bg-[#07111c]/85 border border-[#2dd4bf]/70 text-xs font-bold tracking-wider text-[#99f6e4] shadow"
           >
-            SLINGSHOT AIM · R2 SHOOT ARM · X LAUNCH
+            SLINGSHOT AIM · R2 TAP SLING / HOLD GRAB · X LAUNCH
           </div>
         )}
 
         {!pvpActive && !activePanel && !isSailing && simWorld.gomuAiming && (
           <div
             data-testid="ow-slingshot-crosshair"
-            className="fixed left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+            className="fixed left-1/2 top-[38%] z-30 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+            data-gomu-sight="ahead"
             aria-hidden="true"
           >
             <div className="relative h-14 w-14 drop-shadow-[0_0_2px_#07111c]">
@@ -2028,7 +2029,7 @@ export function GameHud() {
             .map((anchor, idx) => {
               const targeted =
                 Boolean(simWorld.gomuSoftLockPos) &&
-                Math.hypot(anchor.x - simWorld.gomuSoftLockPos!.x, anchor.z - simWorld.gomuSoftLockPos!.z) < 0.8;
+                Math.hypot(anchor.x - simWorld.gomuSoftLockPos!.x, anchor.z - simWorld.gomuSoftLockPos!.z) < 1.6;
               return (
                 <span
                   key={anchor.id ?? idx}

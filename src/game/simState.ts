@@ -125,6 +125,8 @@ export interface SimWorldState {
   gomuAimTarget: { x: number; y: number; z: number; kind: 'enemy' | 'scenery' | 'rock'; id: string | null } | null;
   gomuAiming: boolean;
   gomuTension: number;
+  gomuLaunchCharge: number;
+  gomuLaunchStruck: string[];
   gomuHeldRock: {
     id: string;
     x: number;
@@ -246,10 +248,14 @@ export function createInitialSimState(): SimWorldState {
     gomuAimTarget: null,
     gomuAiming: false,
     gomuTension: 0,
+    gomuLaunchCharge: 0,
+    gomuLaunchStruck: [],
     gomuHeldRock: null,
     gomuAim: {
       arms: { right: { grabbed: false }, left: { grabbed: false } },
       firePrevHeld: false,
+      holdSec: 0,
+      pressArm: null,
     },
     gomuArms: {
       right: { grabbed: false, kind: null, enemyId: null, rockId: null, target: null },
@@ -316,10 +322,14 @@ export function resetTransientCombatSim(sim: SimWorldState = simWorld): void {
   sim.gomuAimTarget = null;
   sim.gomuAiming = false;
   sim.gomuTension = 0;
+  sim.gomuLaunchCharge = 0;
+  sim.gomuLaunchStruck = [];
   sim.gomuHeldRock = null;
   sim.gomuAim = {
     arms: { right: { grabbed: false }, left: { grabbed: false } },
     firePrevHeld: false,
+    holdSec: 0,
+    pressArm: null,
   };
   sim.gomuArms = {
     right: { grabbed: false, kind: null, enemyId: null, rockId: null, target: null },

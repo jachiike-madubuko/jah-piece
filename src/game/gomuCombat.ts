@@ -500,6 +500,11 @@ export function advanceGomuComboStep(
 
 export const GOMU_R2_HOLD_THRESHOLD_SEC = 0.22;
 export const GOMU_R2_DOUBLE_TAP_WINDOW_SEC = 0.32;
+export const GOMU_AIM_SIGHT_AHEAD_M = 4.2;
+export const GOMU_LAUNCH_HIT_SPEED = 6;
+export const GOMU_LAUNCH_HIT_RADIUS_M = 1.6;
+export const GOMU_LAUNCH_DAMAGE = 8;
+export const GOMU_SELECTED_RING_RADIUS_M = 1.6;
 
 export type GomuR2Action =
   | 'none'
@@ -669,6 +674,8 @@ export interface GomuArmGrab {
 export interface GomuAimState {
   arms: Record<GomuArmId, GomuArmGrab>;
   firePrevHeld: boolean;
+  holdSec: number;
+  pressArm: GomuArmId | null;
 }
 
 export function stepGomuAimGesture(params: {
@@ -677,28 +684,41 @@ export function stepGomuAimGesture(params: {
   fireJustPressed: boolean;
   arms: Record<GomuArmId, GomuArmGrab>;
   firePrevHeld?: boolean;
+  fireJustReleased?: boolean;
+  holdSec?: number;
+  pressArm?: GomuArmId | null;
+  dt?: number;
 }): {
   next: GomuAimState;
   fireArm: GomuArmId | null;
   releaseAll: boolean;
+  tapSling: boolean;
 } {
   const arms = {
     right: { grabbed: params.arms.right.grabbed },
     left: { grabbed: params.arms.left.grabbed },
   };
+  const fireJustReleased =
+    params.fireJustReleased ?? (Boolean(params.firePrevHeld) && !params.fireHeld);
+  let holdSec = params.holdSec ?? 0;
+  let pressArm = params.pressArm ?? null;
   if (!params.aimHeld) {
     return {
       next: {
         arms: { right: { grabbed: false }, left: { grabbed: false } },
         firePrevHeld: params.fireHeld,
+        holdSec: 0,
+        pressArm: null,
       },
       fireArm: null,
       releaseAll: arms.right.grabbed || arms.left.grabbed,
+      tapSling: false,
     };
   }
 
   let fireArm: GomuArmId | null = null;
   if (params.fireJustPressed) {
+    holdSec = 0;
     if (!arms.right.grabbed) {
       arms.right.grabbed = true;
       fireArm = 'right';
@@ -706,11 +726,104 @@ export function stepGomuAimGesture(params: {
       arms.left.grabbed = true;
       fireArm = 'left';
     }
+    pressArm = fireArm;
+  } else if (params.fireHeld) {
+    holdSec += params.dt ?? 0;
+  }
+
+  let tapSling = false;
+  if (fireJustReleased && holdSec < GOMU_R2_HOLD_THRESHOLD_SEC && pressArm) {
+    tapSling = arms[pressArm].grabbed;
+    arms[pressArm].grabbed = false;
+    holdSec = 0;
+    pressArm = null;
+  } else if (fireJustReleased) {
+    holdSec = 0;
+    pressArm = null;
   }
 
   return {
-    next: { arms, firePrevHeld: params.fireHeld },
+    next: { arms, firePrevHeld: params.fireHeld, holdSec, pressArm },
     fireArm,
     releaseAll: false,
+    tapSling,
   };
+}
+
+export function gomuDrawnArms(arms: {
+  right: { grabbed: boolean; target: { x: number; y: number; z: number } | null };
+  left: { grabbed: boolean; target: { x: number; y: number; z: number } | null };
+}): { id: GomuArmId; target: { x: number; y: number; z: number } }[] {
+  const drawn: { id: GomuArmId; target: { x: number; y: number; z: number } }[] = [];
+  if (arms.right.grabbed && arms.right.target) drawn.push({ id: 'right', target: { ...arms.right.target } });
+  if (arms.left.grabbed && arms.left.target) drawn.push({ id: 'left', target: { ...arms.left.target } });
+  return drawn;
+}
+
+export function gomuAimSightPoint(
+  playerPos: Vec3Like,
+  yaw: number,
+  aheadM = GOMU_AIM_SIGHT_AHEAD_M,
+): Vec3Like {
+  return {
+    x: playerPos.x + Math.sin(yaw) * aheadM,
+    y: playerPos.y + 1.15,
+    z: playerPos.z + Math.cos(yaw) * aheadM,
+  };
+}
+
+export function gomuSelectedRingLook(selected: boolean): { color: string; scale: number } {
+  return selected ? { color: '#22c55e', scale: 2.35 } : { color: '#f59e0b', scale: 1.55 };
+}
+
+export function gomuShouldDropArms(params: {
+  arms: {
+    right: { grabbed: boolean; kind: GomuGrabKind | null; rockId: string | null };
+    left: { grabbed: boolean; kind: GomuGrabKind | null; rockId: string | null };
+  };
+  heldRock: { id: string; held: boolean } | null;
+}): boolean {
+  const holdingRock = [params.arms.right, params.arms.left].some(
+    (arm) => arm.grabbed && arm.kind === 'rock',
+  );
+  if (!holdingRock) return false;
+  return !params.heldRock?.held;
+}
+
+export function gomuRockGrabKeepsWorldPose(rock: Vec3Like): Vec3Like {
+  return { x: rock.x, y: rock.y, z: rock.z };
+}
+
+export function stepGomuLaunchCharge(params: {
+  holdingTarget: boolean;
+  jumpHeld: boolean;
+  jumpJustReleased: boolean;
+  charge: number;
+  walkingBack: boolean;
+  dt: number;
+}): { charge: number; fire: boolean } {
+  if (!params.holdingTarget) return { charge: 0, fire: false };
+  if (params.jumpHeld) {
+    const add = params.walkingBack ? params.dt * 1.8 : params.dt * 0.35;
+    return { charge: Math.min(1.5, params.charge + add), fire: false };
+  }
+  if (params.jumpJustReleased && params.charge > 0) {
+    return { charge: 0, fire: true };
+  }
+  return { charge: params.charge, fire: false };
+}
+
+export function gomuLaunchHitsEnemy(params: {
+  playerPos: Vec3Like;
+  speed: number;
+  enemy: { x: number; y: number; z: number; hp: number };
+}): boolean {
+  if (params.enemy.hp <= 0 || params.speed < GOMU_LAUNCH_HIT_SPEED) return false;
+  return (
+    Math.hypot(
+      params.enemy.x - params.playerPos.x,
+      params.enemy.y - params.playerPos.y,
+      params.enemy.z - params.playerPos.z,
+    ) <= GOMU_LAUNCH_HIT_RADIUS_M
+  );
 }

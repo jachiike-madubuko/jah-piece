@@ -364,9 +364,11 @@ const first = stepGomuAimGesture({ aimHeld: true, fireHeld: true, fireJustPresse
 assert.equal(first.fireArm, 'right');
 const held = stepGomuAimGesture({
   aimHeld: true,
-  fireHeld: false,
+  fireHeld: true,
   fireJustPressed: false,
   arms: first.next.arms,
+  holdSec: first.next.holdSec,
+  dt: 0.25,
 });
 assert.equal(held.next.arms.right.grabbed, true);
 const second = stepGomuAimGesture({
@@ -374,6 +376,8 @@ const second = stepGomuAimGesture({
   fireHeld: true,
   fireJustPressed: true,
   arms: held.next.arms,
+  holdSec: held.next.holdSec,
+  dt: 0.05,
 });
 assert.equal(second.fireArm, 'left');
 const released = stepGomuAimGesture({
