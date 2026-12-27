@@ -8,6 +8,7 @@ import {
   isGomuUser,
   selectBestGrappleEnemy,
   selectBestWorldAnchor,
+  gomuReach,
   selectGomuAttachPoint,
   stepElasticSpringPull,
   stepGearStamina,
@@ -178,5 +179,48 @@ res = stepGomuR2Gesture({ state: res.next, held: true, dt: 0.3, elapsedTime: 6.4
 assert.equal(res.action, 'double_slingshot');
 res = stepGomuR2Gesture({ state: res.next, held: false, dt: 0.05, elapsedTime: 6.5 });
 assert.equal(res.releaseLaunch, true);
+
+// 11. Reach grows with level: 18 m at 1-2, then +2 m, capped at 40 m
+assert.equal(gomuReach(1), 18);
+assert.equal(gomuReach(2), 18);
+assert.equal(gomuReach(3), 20);
+assert.equal(gomuReach(5), 24);
+assert.equal(gomuReach(8), 30);
+assert.equal(gomuReach(13), 40);
+assert.equal(gomuReach(20), 40);
+assert.equal(
+  selectGomuAttachPoint({
+    origin: { x: 0, y: 1, z: 0 },
+    forwardX: 0,
+    forwardZ: -1,
+    enemies: [],
+    anchors: [{ x: 0, y: 5, z: -19, kind: 'building' }],
+    enemyAttachY: 0.7,
+    maxDist: gomuReach(2),
+  }),
+  null,
+);
+assert.equal(
+  selectGomuAttachPoint({
+    origin: { x: 0, y: 1, z: 0 },
+    forwardX: 0,
+    forwardZ: -1,
+    enemies: [],
+    anchors: [{ x: 0, y: 5, z: -17, kind: 'building' }],
+    enemyAttachY: 0.7,
+    maxDist: gomuReach(2),
+  })?.z,
+  -17,
+);
+assert.equal(
+  selectBestGrappleEnemy({
+    origin: { x: 0, y: 1, z: 0 },
+    forwardX: 0,
+    forwardZ: -1,
+    enemies: [{ id: 'far', x: 0, y: 1, z: -19, hp: 10 }],
+    maxDist: gomuReach(2),
+  }),
+  null,
+);
 
 console.log('gomuCombat.test.ts PASSED');

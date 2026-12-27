@@ -87,6 +87,7 @@ import {
   computeGomuCameraAdjust,
   cycleGearState,
   isGomuUser,
+  gomuReach,
   selectBestGrappleEnemy,
   selectGomuAttachPoint,
   stepElasticSpringPull,
@@ -2177,6 +2178,7 @@ function WorldSimulationController() {
       // Gomu-Gomu (Gumi no Fruit) Gear cycling, stamina drain & Rocket grapple
       const activeActorForGomu = getActiveCrewMember(state.db, state.activeCrewId);
       const gomuEnabled = !state.isSailing && !state.activePanel && isGomuUser(activeActorForGomu);
+      const gomuMaxDist = gomuReach(activeActorForGomu.level);
       simWorld.gomuArmVisualTimer = Math.max(0, simWorld.gomuArmVisualTimer - dt);
       simWorld.gomuSpringBackDist = THREE.MathUtils.lerp(simWorld.gomuSpringBackDist, 0, Math.min(1, dt * 3.5));
 
@@ -2191,6 +2193,7 @@ function WorldSimulationController() {
           lockedTargetId: state.lockOnEnabled ? state.lockedTargetId : null,
           anchors: Object.values(simWorld.grappleAnchorsByIsland).flat(),
           enemyAttachY: CHARACTER_ATTACH_Y,
+          maxDist: gomuMaxDist,
         });
         if (inp.gearCycleJustPressed || inp.gearResetJustPressed) {
           const nextGear = cycleGearState(simWorld.gomuGear, inp.gearResetJustPressed);
@@ -2270,6 +2273,7 @@ function WorldSimulationController() {
             forwardZ: fwdZ,
             enemies,
             lockedTargetId: state.lockOnEnabled ? state.lockedTargetId : null,
+            maxDist: gomuMaxDist,
           });
           if (targetEnemy) {
             const dx = simWorld.playerPos.x - targetEnemy.x;
@@ -2311,17 +2315,13 @@ function WorldSimulationController() {
         if (r2Res.action === 'single_pull' || r2Res.action === 'double_slingshot') {
           const isSlingshot = r2Res.action === 'double_slingshot';
           if (!simWorld.gomuGrappleActive) {
-            const fwdX = Math.sin(simWorld.playerYaw);
-            const fwdZ = Math.cos(simWorld.playerYaw);
-            simWorld.gomuGrappleAnchor = simWorld.gomuSoftLockPos ?? {
-              x: simWorld.playerPos.x + fwdX * 22,
-              y: simWorld.playerPos.y + 6.5,
-              z: simWorld.playerPos.z + fwdZ * 22,
-            };
-            simWorld.gomuGrappleActive = true;
-            simWorld.gomuArmMode = 'rocket';
-            if (isSlingshot) {
-              state.pushToast('2-Hand Slingshot Charging!', 'gold');
+            if (simWorld.gomuSoftLockPos) {
+              simWorld.gomuGrappleAnchor = simWorld.gomuSoftLockPos;
+              simWorld.gomuGrappleActive = true;
+              simWorld.gomuArmMode = 'rocket';
+              if (isSlingshot) {
+                state.pushToast('2-Hand Slingshot Charging!', 'gold');
+              }
             }
           }
           if (simWorld.gomuGrappleAnchor) {

@@ -229,18 +229,18 @@ Delete the distance trigger and the leftover state it used.
 
 ## Item 4: Slingshot (REQ-007, REQ-008, REQ-009)
 
-### [ ] 4.1 Range grows with level
+### [x] 4.1 Range grows with level
 
 Add the reach rule and pass it everywhere a target is picked.
 
 **Acceptance criteria:**
-- [ ] 18 m at level 2, 20 at 3, 24 at 5, 30 at 8, 40 at 13 and above.
-- [ ] It limits pull, yank, both double-tap moves and a locked enemy.
-- [ ] With nothing in reach, R2 attaches to nothing.
+- [x] 18 m at level 2, 20 at 3, 24 at 5, 30 at 8, 40 at 13 and above.
+- [x] It limits pull, yank, both double-tap moves and a locked enemy.
+- [x] With nothing in reach, R2 attaches to nothing.
 
 **Verification:**
-- [ ] Tests pass: `npx tsx --test src/game/gomuCombat.test.ts`
-- [ ] Browser: baseline check "farthest target" now gives 18 m or less
+- [x] Tests pass: `npx tsx --test src/game/gomuCombat.test.ts`
+- [x] Browser: baseline check "farthest target" now gives 18 m or less
 
 **Depends on:** 2.2 | **Size:** S
 

@@ -54,6 +54,14 @@ Run on 2026-12-26 with a simulated DualSense. A real controller has not been use
 | REQ-005 | Triangle during an escape opens no story scene | Triangle opened beat-wc-land | None | Pass | `item3-no-auto.js` |
 | Checkpoint | Recruit, craft, cook, chest and dock prompts still show | Not tested | All five showed | Pass | `item3-checkpoint.js`, `3-REQ-005.png` |
 
+## Item 4: Slingshot
+
+| Requirement | Check | Before | After | Result | Evidence |
+|---|---|---|---|---|---|
+| REQ-007 | Reach at levels 1, 2, 3, 5, 8, 13 and 20 | Fixed 48 m scenery, 75 m enemies | 18, 18, 20, 24, 30, 40, 40 | Pass | `gomuCombat.test.ts` |
+| REQ-007 | Farthest target at level 2 | 45.3 m | 17.8 m | Pass | `baseline.js` check 8, `item4-range.js` |
+| REQ-007 | R2 with nothing in reach attaches to nothing | Fallback 22 m ahead | Free | Pass | `item4-range.js`, `4-REQ-007.png` |
+
 ## Noticed, not fixed
 
 - On the arena pause screen, Options pauses but does not resume. Circle does. Same on `main`.

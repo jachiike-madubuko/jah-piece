@@ -167,6 +167,19 @@ export const GOMU_MAX_LOCK_DISTANCE = 75.0;
 export const GOMU_SLINGSHOT_SPEED_BOOST = 9.0;
 export const GOMU_SLINGSHOT_UPWARD_BOOST = 4.25;
 
+/** Tuning for Jah's DualSense check. Reach is 18 m at level 2, +2 m per level, capped at 40 m. */
+export const GOMU_REACH_BASE_M = 18;
+export const GOMU_REACH_PER_LEVEL_M = 2;
+export const GOMU_REACH_CAP_M = 40;
+export const GOMU_REACH_BASE_LEVEL = 2;
+
+export function gomuReach(level: number): number {
+  return Math.min(
+    GOMU_REACH_CAP_M,
+    GOMU_REACH_BASE_M + GOMU_REACH_PER_LEVEL_M * Math.max(0, level - GOMU_REACH_BASE_LEVEL),
+  );
+}
+
 export function isGomuUser(fighter?: { id?: string; fightingStyle?: string } | null): boolean {
   if (!fighter) return false;
   return fighter.id === 'capt-rowan' || fighter.fightingStyle === 'gomu';
@@ -368,6 +381,7 @@ export function selectGomuAttachPoint<T extends { id: string; x: number; y: numb
   lockedTargetId?: string | null;
   anchors: readonly WorldGrappleAnchor[];
   enemyAttachY: number;
+  maxDist?: number;
 }): Vec3Like | null {
   const enemy = selectBestGrappleEnemy(params);
   if (enemy) return { x: enemy.x, y: enemy.y + params.enemyAttachY, z: enemy.z };
