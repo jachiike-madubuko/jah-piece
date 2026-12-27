@@ -9,7 +9,7 @@ You are finishing a dev cycle for Jah Piece, a 3D browser game played with a PS5
 ## Read first, in this order
 
 1. `docs/product/specs/qa-2026-12-26-agent-spec.md`: how to build each item, the traps, and the rules. This is your main file.
-2. `tasks/todo.md`: the steps, with checkboxes. The first unchecked step is where you start.
+2. `tasks/todo.md`: the steps, with checkboxes. Start at step 2.1. One box in 1.3 is open on purpose, because Copy/Import JSON contents were never checked.
 3. `tasks/plan.md`: why the order is what it is, and decisions already made.
 4. `prd.md`: the acceptance criteria. It wins if the files disagree.
 5. `qa/REPORT.md`: what is already checked, and known problems to leave alone.
@@ -19,11 +19,12 @@ You are finishing a dev cycle for Jah Piece, a 3D browser game played with a PS5
 - Items 0 and 1 are committed on the local branch `qa/item-1-controller-menus`. It is not pushed or merged.
 - Item 1 passes with a simulated controller. Jah has not tried it on a real one yet.
 - Next step: **2.1**.
+- When this was written, `src/components/CombatHud.tsx` had an uncommitted change that is not part of this plan. It adds controller navigation to turn-based combat. Someone else made it. Run `git status` first. If any change you did not make is there, ask Jah what to do with it before you switch branches. Never discard it or include it in your commits.
 
 ## How to work
 
 - Start item 2 on a new branch made from `qa/item-1-controller-menus`, not from `main`. Make each later item's branch from the one before it. Name them `qa/item-2-dialogue-input`, `qa/item-3-talk`, `qa/item-4-slingshot`, `qa/item-5-crosshair`, `qa/item-6-size-glide` and `qa/item-7-cutscene`.
-- For each step: write the failing test or check, see it fail, build it, see it pass, tick its boxes in `tasks/todo.md`, add rows to `qa/REPORT.md`, and make one commit.
+- For each step: write the failing test or check, see it fail, build it, see it pass, tick its boxes in `tasks/todo.md`, add rows to `qa/REPORT.md`, and make one commit. Add files to commits by name, so other people's edits stay out.
 - Go straight on to the next step and the next item. Stop only at the places listed below.
 - **Do not push, open a pull request, or merge.** Jah said no to pushing. The GitHub repo is public, and these branches contain a transcript of Jah's narration.
 - Work on one step at a time. Most steps edit `src/scene/OceanWorld.tsx`.
