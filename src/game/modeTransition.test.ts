@@ -296,7 +296,7 @@ test('Pure contract: assertModeInvariants passes legal nestings and rejects ille
 test('S0 F1: OW fight pause/resume preserves exact fight contents; quit to title tears down all blobs cleanly', () => {
   useGameStore.getState().resetNewVoyage();
   useGameStore.getState().setCombatMode('open-world');
-  const encId = useGameStore.getState().db.encounters[0].id;
+  const encId = 'enc-bastion-commander';
   useGameStore.getState().startCombatEncounter(encId);
 
   const fightBefore = useGameStore.getState().openWorldFight;
@@ -582,7 +582,7 @@ test('S1 F3 & F8: mutual exclusion across escape, naval, open-sea squadron, and 
   // Also spawnNearbyOpenSeaSquadron and startCombatEncounter are blocked during escape
   useGameStore.getState().spawnNearbyOpenSeaSquadron({ kind: 'patrol', maxShips: 1 });
   assert.equal(useGameStore.getState().openSeaNaval.inCombat, false);
-  useGameStore.getState().startCombatEncounter(s0.db.encounters[0].id);
+  useGameStore.getState().startCombatEncounter('enc-bastion-commander');
   assert.equal(useGameStore.getState().phase, 'escape');
   assert.equal(useGameStore.getState().openWorldFight, null);
   assertStoreInvariants('after blocked open-sea & encounter starts during escape');
@@ -710,7 +710,7 @@ test('S1 F5: resetNewVoyage resets openSeaNaval (wanted tier, vessels, fleet, co
 test('S2 F6 & C1-2 wiring: store setCombatMode OW -> TB -> OW preserves vitals, resources, styles, and boss phase', () => {
   useGameStore.getState().resetNewVoyage();
   useGameStore.getState().setCombatMode('open-world');
-  const encId = useGameStore.getState().db.encounters[0].id;
+  const encId = 'enc-bastion-commander';
   useGameStore.getState().startCombatEncounter(encId);
 
   const before = useGameStore.getState();
@@ -835,7 +835,7 @@ test('Invariant 6: ship-deck boarding refuses turn-based combat handoff', () => 
 test('S2 F7: openWorldFlee clears fight & lock-on, flushes input, preserves HP, and keeps encounter re-triggerable', () => {
   useGameStore.getState().resetNewVoyage();
   useGameStore.getState().setCombatMode('open-world');
-  const encId = useGameStore.getState().db.encounters[0].id;
+  const encId = 'enc-navy-patrol-sea';
   useGameStore.getState().startCombatEncounter(encId);
   useGameStore.setState({ lockOnEnabled: true });
   simWorld.cameraShake = 1.8;

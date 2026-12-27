@@ -102,7 +102,13 @@
       { "id": "b-wc-workshop", "name": "Harbor Smithy", "kind": "workshop", "offsetX": -28, "offsetZ": 22, "rotationY": 0.2 },
       { "id": "b-wc-cottage", "name": "Plateau Keeper Cottage", "kind": "house", "offsetX": 48, "offsetZ": 32, "rotationY": -0.5 },
       { "id": "b-wc-market", "name": "Amber Terrace Stalls", "kind": "market", "offsetX": 44, "offsetZ": -10, "rotationY": -0.35 },
-      { "id": "b-wc-barracks", "name": "Levy Checkpoint", "kind": "barracks", "offsetX": -26, "offsetZ": -50, "rotationY": 0.65 }
+      { "id": "b-wc-barracks", "name": "Levy Checkpoint", "kind": "barracks", "offsetX": -26, "offsetZ": -50, "rotationY": 0.65 },
+      { "id": "b-wc-cover-g1-a", "name": "Levy Hide Hut", "kind": "house", "offsetX": -42.4, "offsetZ": -24.4, "rotationY": 0.1 },
+      { "id": "b-wc-cover-g1-b", "name": "Levy Hide Store", "kind": "workshop", "offsetX": -37.8, "offsetZ": -23.9, "rotationY": 0 },
+      { "id": "b-wc-cover-g1-c", "name": "Levy Hide Stall", "kind": "market", "offsetX": -33.4, "offsetZ": -24.4, "rotationY": -0.1 },
+      { "id": "b-wc-cover-g2-a", "name": "Amber Hide Hut", "kind": "house", "offsetX": 52.4, "offsetZ": -20.4, "rotationY": 1.5 },
+      { "id": "b-wc-cover-g2-b", "name": "Amber Hide Post", "kind": "barracks", "offsetX": 51.8, "offsetZ": -15.8, "rotationY": 1.57 },
+      { "id": "b-wc-cover-g2-c", "name": "Amber Hide Stall", "kind": "market", "offsetX": 52.4, "offsetZ": -11.4, "rotationY": 1.5 }
     ],
     "resources": [
       { "id": "res-wc-wood-1", "itemId": "driftwood", "label": "Riverbank Driftwood", "offsetX": 42, "offsetZ": 54, "yieldQty": 3 },
@@ -236,7 +242,13 @@
       { "id": "b-ss-barracks", "name": "Navy Levy Barracks", "kind": "barracks", "offsetX": 54, "offsetZ": -14, "rotationY": -0.7 },
       { "id": "b-ss-house", "name": "Frost-Smoker Hut", "kind": "house", "offsetX": -44, "offsetZ": 12, "rotationY": 0.9 },
       { "id": "b-ss-observatory", "name": "Solis Chart-House", "kind": "workshop", "offsetX": -36, "offsetZ": -24, "rotationY": 0.35 },
-      { "id": "b-ss-market", "name": "Salt-Traders Depot", "kind": "market", "offsetX": 32, "offsetZ": 18, "rotationY": -0.45 }
+      { "id": "b-ss-market", "name": "Salt-Traders Depot", "kind": "market", "offsetX": 32, "offsetZ": 18, "rotationY": -0.45 },
+      { "id": "b-ss-cover-g1-a", "name": "Mesa Hide Hut", "kind": "house", "offsetX": 45.6, "offsetZ": -32.4, "rotationY": 0.1 },
+      { "id": "b-ss-cover-g1-b", "name": "Mesa Hide Hall", "kind": "barracks", "offsetX": 50.2, "offsetZ": -31.8, "rotationY": 0 },
+      { "id": "b-ss-cover-g1-c", "name": "Mesa Hide Stall", "kind": "market", "offsetX": 54.8, "offsetZ": -32.4, "rotationY": -0.1 },
+      { "id": "b-ss-cover-g2-a", "name": "Ridge Hide Hut", "kind": "house", "offsetX": -36.4, "offsetZ": -52.4, "rotationY": 1.5 },
+      { "id": "b-ss-cover-g2-b", "name": "Ridge Hide Store", "kind": "workshop", "offsetX": -35.9, "offsetZ": -47.8, "rotationY": 1.57 },
+      { "id": "b-ss-cover-g2-c", "name": "Ridge Hide Stall", "kind": "market", "offsetX": -36.4, "offsetZ": -43.4, "rotationY": 1.5 }
     ],
     "resources": [
       { "id": "res-ss-ore-1", "itemId": "iron-ore", "label": "Saltspire Alpine Iron Seam", "offsetX": -26, "offsetZ": -56, "yieldQty": 3 },
@@ -482,7 +494,13 @@
     "buildings": [
       { "id": "b-cw-tavern", "name": "Cinder Den", "kind": "tavern", "offsetX": -44, "offsetZ": 30, "rotationY": 0.8 },
       { "id": "b-cw-workshop", "name": "Volcanic Forge Shack", "kind": "workshop", "offsetX": 46, "offsetZ": -24, "rotationY": -0.6 },
-      { "id": "b-cw-barracks", "name": "Caldera Rim Watchpost", "kind": "barracks", "offsetX": -46, "offsetZ": -32, "rotationY": 0.45 }
+      { "id": "b-cw-barracks", "name": "Caldera Rim Watchpost", "kind": "barracks", "offsetX": -46, "offsetZ": -32, "rotationY": 0.45 },
+      { "id": "b-cw-cover-g1-a", "name": "Den Hide Hut", "kind": "house", "offsetX": -40.4, "offsetZ": 14.4, "rotationY": 0.1 },
+      { "id": "b-cw-cover-g1-b", "name": "Den Hide Store", "kind": "workshop", "offsetX": -35.8, "offsetZ": 13.9, "rotationY": 0 },
+      { "id": "b-cw-cover-g1-c", "name": "Den Hide Stall", "kind": "market", "offsetX": -31.4, "offsetZ": 14.4, "rotationY": -0.1 },
+      { "id": "b-cw-cover-g2-a", "name": "Plunder Hide Hut", "kind": "house", "offsetX": 54.4, "offsetZ": -46.4, "rotationY": 1.5 },
+      { "id": "b-cw-cover-g2-b", "name": "Plunder Hide Post", "kind": "barracks", "offsetX": 53.8, "offsetZ": -41.8, "rotationY": 1.57 },
+      { "id": "b-cw-cover-g2-c", "name": "Plunder Hide Stall", "kind": "market", "offsetX": 54.4, "offsetZ": -37.4, "rotationY": 1.5 }
     ],
     "resources": [
       { "id": "res-cw-flame-1", "itemId": "flame-stone", "label": "Caldera Ember Cluster", "offsetX": -44, "offsetZ": -52, "yieldQty": 2 },

@@ -33,6 +33,12 @@ import {
   getWorldTerrainHeight,
   getWorldTerrainSlope,
 } from '../game/worldMath';
+import {
+  isBossIslandEncounter,
+  isGruntIslandEncounter,
+  livingMembers,
+  resolveBuildingCollision,
+} from '../game/islandGrunts';
 import { IslandChunk } from './IslandChunk';
 import {
   ArenaPowerUpMesh,
@@ -1222,6 +1228,43 @@ function CombatAimAndMeleePreview() {
   );
 }
 
+function IdleIslandGruntLayer() {
+  const db = useGameStore((s) => s.db);
+  const runtime = useGameStore((s) => s.islandGruntRuntime);
+  const clearedEncounters = useGameStore((s) => s.clearedEncounters);
+  const fight = useGameStore((s) => s.openWorldFight);
+  const islands = db.islands;
+
+  return (
+    <group>
+      {islands.flatMap((island) =>
+        (runtime[island.id] ?? []).flatMap((group) => {
+          if (clearedEncounters.includes(group.encounterId)) return [];
+          if (fight?.gruntGroupId === group.id) return [];
+          return livingMembers(group).map((member) => {
+            const tpl = db.enemies.find((e) => e.id === member.enemyId);
+            const wx = island.travelPosition.x + member.localX;
+            const wz = island.travelPosition.z + member.localZ;
+            const wy = Math.max(0.35, getWorldTerrainHeight(islands, wx, wz).height);
+            const navy = tpl?.factionId === 'grand-navy';
+            return (
+              <group key={member.id} position={[wx, wy, wz]}>
+                <PirateCharacterMesh
+                  coatColor={tpl?.coatColor ?? (navy ? '#eef4fa' : '#7f2b22')}
+                  accentColor={tpl?.accentColor ?? (navy ? '#1e4f8a' : '#d97b2b')}
+                  hatStyle={navy ? 'navy' : 'bandana'}
+                  highlightRingColor="#e04f3e"
+                  scale={1.08 * CHARACTER_SCALE}
+                />
+              </group>
+            );
+          });
+        }),
+      )}
+    </group>
+  );
+}
+
 /** 3D Open-World Free-Roam Combat Layer: live enemies, telegraphs, lock-on reticle, melee preview, zones & VFX bursts */
 function OpenWorldFightLayer() {
   const fight = useGameStore((s) => s.openWorldFight);
@@ -1810,8 +1853,15 @@ function WorldSimulationController() {
     if (inp.combatJustPressed && !state.activePanel && !state.openWorldFight) {
       const curIsl = islands.find((i) => i.id === state.currentIslandId);
       if (curIsl?.encounterId && !state.clearedEncounters.includes(curIsl.encounterId)) {
-        state.startCombatEncounter(curIsl.encounterId);
-        return;
+        if (isGruntIslandEncounter(curIsl.encounterId)) {
+          // Grunt islands start fights from sight or strike, not the combat button.
+        } else if (isBossIslandEncounter(curIsl.encounterId)) {
+          state.openBossEncounterDialogue(curIsl.encounterId);
+          return;
+        } else {
+          state.startCombatEncounter(curIsl.encounterId);
+          return;
+        }
       }
     }
 
@@ -2664,6 +2714,9 @@ function WorldSimulationController() {
           nextX = clamped.x;
           nextZ = clamped.z;
         }
+        const resolvedDodge = resolveBuildingCollision(nextX, nextZ, islands);
+        nextX = resolvedDodge.x;
+        nextZ = resolvedDodge.z;
         const nextH = getWorldTerrainHeight(islands, nextX, nextZ).height;
         if (nextH > -0.2) {
           simWorld.playerPos.x = nextX;
@@ -2799,6 +2852,9 @@ function WorldSimulationController() {
 
         const floorY = Math.max(nextTerrainH, buildSupportY);
 
+        const resolvedWalk = resolveBuildingCollision(nextX, nextZ, islands);
+        nextX = resolvedWalk.x;
+        nextZ = resolvedWalk.z;
         simWorld.playerPos.x = nextX;
         simWorld.playerPos.z = nextZ;
         const stepDist = Math.hypot(wishX, wishZ) * speed * dt;
@@ -4380,11 +4436,13 @@ function WorldSimulationController() {
           !state.openWorldFight &&
           nearestIsland.encounterId &&
           nearestIsland.enemySpawnOffset &&
-          !state.clearedEncounters.includes(nearestIsland.encounterId)
+          !state.clearedEncounters.includes(nearestIsland.encounterId) &&
+          !isGruntIslandEncounter(nearestIsland.encounterId)
         ) {
           const ex = nearestIsland.travelPosition.x + nearestIsland.enemySpawnOffset.x;
           const ez = nearestIsland.travelPosition.z + nearestIsland.enemySpawnOffset.z;
           const isTutorialSparEnc = nearestIsland.encounterId === TUTORIAL_ENCOUNTER_ID;
+          const isBossEnc = isBossIslandEncounter(nearestIsland.encounterId);
           const enc = isTutorialSparEnc
             ? createTutorialSparEncounter()
             : state.db.encounters.find((e) => e.id === nearestIsland.encounterId);
@@ -4393,12 +4451,16 @@ function WorldSimulationController() {
             kind: 'encounter',
             label: isTutorialSparEnc
               ? 'Spar Quartermaster Dummy'
-              : `Engage ${enc?.name ?? 'Enemy Garrison'}`,
+              : isBossEnc
+                ? `Speak with ${enc?.name ?? 'the commander'}`
+                : `Engage ${enc?.name ?? 'Enemy Garrison'}`,
             sublabel: isTutorialSparEnc
               ? 'Tutorial Combat Drill · Strike, Power, Lock & Dodge'
-              : state.combatMode === 'open-world'
-                ? 'Start Free-Roam Open-World Fight'
-                : 'Start Turn-Based Tactical Combat',
+              : isBossEnc
+                ? 'Hear the showdown, then fight'
+                : state.combatMode === 'open-world'
+                  ? 'Start Free-Roam Open-World Fight'
+                  : 'Start Turn-Based Tactical Combat',
             targetId: nearestIsland.encounterId,
             islandId: nearestIsland.id,
             x: ex,
@@ -4469,6 +4531,7 @@ function WorldSimulationController() {
       }
 
       bestPrompt = preferStoryTalkPrompt(bestPrompt, storyTalk, storyTalkDist);
+      state.tickIslandGruntAggro();
 
       const nextStatuses: Record<string, CompanionBehavior> = {};
       for (const [cid, comp] of Object.entries(simWorld.companions)) {
@@ -4999,6 +5062,7 @@ export const OceanWorld = React.memo(function OceanWorld() {
         <PlacedStructuresLayer />
         <WorldSimulationController />
         {phase === 'playing' && <OpenSeaNavalLayer />}
+        {phase === 'playing' && <IdleIslandGruntLayer />}
         {(phase === 'playing' || phase === 'escape') && openWorldFight && <OpenWorldFightLayer />}
         {phase === 'playing' && openWorldFight?.boardingMeta && openWorldFight.arenaCenter && (
           <group position={[openWorldFight.arenaCenter.x, 0, openWorldFight.arenaCenter.z]}>

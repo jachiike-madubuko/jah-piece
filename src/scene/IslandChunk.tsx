@@ -30,6 +30,7 @@ import {
 } from './ProceduralModels';
 import { getWoodBumpTexture } from './textures';
 import { PoneglyphWorldPlacement, Saga2BiomeId } from '../game/variations';
+import { isGruntIslandEncounter } from '../game/islandGrunts';
 
 interface IslandChunkProps {
   island: IslandData;
@@ -868,7 +869,7 @@ export const IslandChunk = React.memo(function IslandChunk({
       )}
 
       {/* Active Enemy Garrison Encounter Marker */}
-      {island.encounterId && island.enemySpawnOffset && !encounterCleared && (
+      {island.encounterId && island.enemySpawnOffset && !encounterCleared && !isGruntIslandEncounter(island.encounterId) && (
         <group
           position={[
             island.enemySpawnOffset.x,

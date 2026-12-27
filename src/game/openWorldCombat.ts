@@ -241,6 +241,7 @@ export interface OpenWorldEnemy {
   goldDrop: number;
   bountyIncrease: number;
   lootTable: Array<{ itemId: string; qty: number }>;
+  gruntMemberId?: string;
 
   // Multi-phase 3D Boss Silhouette & Ground Telegraph fields
   isBoss?: boolean;
@@ -416,6 +417,7 @@ export interface OpenWorldFightState {
   boardingShipName?: string;
   boardingEnemyShipId?: string;
   boardingMeta?: BoardingDeckMeta;
+  gruntGroupId?: string;
 }
 
 let owSeq = 1;
@@ -505,13 +507,16 @@ export function createOpenWorldFightState(params: {
   entrySource?: BossEntrySource;
   rivalCrewId?: string | null;
   allowFlee?: boolean;
+  gruntGroupId?: string;
+  spawnPositions?: Array<{ x: number; z: number; hp?: number; gruntMemberId?: string }>;
 }): OpenWorldFightState {
   const enemies: OpenWorldEnemy[] = params.encounter.enemyIds.map((enemyId, idx) => {
     const tpl = params.enemiesDb.find((e) => e.id === enemyId) ?? params.enemiesDb[0];
+    const spawned = params.spawnPositions?.[idx];
     const angle = (idx / Math.max(1, params.encounter.enemyIds.length)) * Math.PI * 1.4 - 0.7;
     const dist = tpl.archetype === 'ranged' ? 9.5 : 7.0;
-    const ex = params.centerPos.x + Math.sin(angle) * dist;
-    const ez = params.centerPos.z - Math.cos(angle) * dist;
+    const ex = spawned ? spawned.x : params.centerPos.x + Math.sin(angle) * dist;
+    const ez = spawned ? spawned.z : params.centerPos.z - Math.cos(angle) * dist;
     const ey = Math.max(0.35, params.getGroundHeight(ex, ez));
     const inferredBossArchetype: BossArchetypeId | undefined = inferBossArchetypeId({
       encounterId: params.encounter.id,
@@ -526,7 +531,7 @@ export function createOpenWorldFightState(params: {
       sourceId: tpl.id,
       name: params.encounter.enemyIds.length > 2 ? `${tpl.name} #${idx + 1}` : tpl.name,
       archetype: tpl.archetype,
-      hp: tpl.stats.maxHp,
+      hp: spawned?.hp ?? tpl.stats.maxHp,
       maxHp: tpl.stats.maxHp,
       defense: tpl.stats.defense,
       strength: tpl.stats.strength,
@@ -547,6 +552,7 @@ export function createOpenWorldFightState(params: {
       goldDrop: tpl.goldDrop,
       bountyIncrease: tpl.bountyIncrease,
       lootTable: tpl.lootTable,
+      gruntMemberId: spawned?.gruntMemberId,
       isBoss: Boolean(bossSpec),
       bossArchetype: inferredBossArchetype,
       bossPhase: bossSpec ? 1 : undefined,
@@ -637,6 +643,7 @@ export function createOpenWorldFightState(params: {
     vfxPulses: [],
     victoryRewardClaimed: false,
     bossEncounter,
+    gruntGroupId: params.gruntGroupId,
   };
 }
 
