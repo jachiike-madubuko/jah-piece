@@ -78,6 +78,7 @@ import {
   getBuffSpeedMultiplier,
 } from '../game/arenaMechanics';
 import { getActiveStoryBeat } from '../game/storyEngine';
+import { resolveStorySpeaker } from '../game/storySpeaker';
 import { placeEscapeForkMarkers } from '../game/escapeEngine';
 import {
   GEAR_PROFILES,
@@ -1523,6 +1524,14 @@ function WorldSimulationController() {
     const beat = getActiveStoryBeat(db, story);
     return beat ? getBeatWorldAnchor(db, beat) : null;
   }, [db, story]);
+  const storySpeakerPresence = useMemo(() => {
+    const beat = getActiveStoryBeat(db, story);
+    return beat ? resolveStorySpeaker(beat, db.crew, activeCrewId) : { kind: 'nobody' as const };
+  }, [db, story, activeCrewId]);
+  const storyStandInCrew = useMemo(() => {
+    if (storySpeakerPresence.kind !== 'stand-in' || !storySpeakerPresence.crewId) return null;
+    return db.crew.find((c) => c.id === storySpeakerPresence.crewId) ?? null;
+  }, [db.crew, storySpeakerPresence]);
   const tutorialIslandMemo = useMemo(() => createTutorialIsland(), []);
   const allIslandsMemo = useMemo(
     () => [
@@ -2774,6 +2783,13 @@ function WorldSimulationController() {
     const livingEnemies = latestState.openWorldFight
       ? latestState.openWorldFight.enemies.filter((e) => e.hp > 0)
       : [];
+    const activeBeatForSpeaker = getActiveStoryBeat(latestState.db, latestState.story);
+    const speakerPresence = activeBeatForSpeaker
+      ? resolveStorySpeaker(activeBeatForSpeaker, latestState.db.crew, latestState.activeCrewId)
+      : { kind: 'nobody' as const };
+    const speakerAnchor = activeBeatForSpeaker
+      ? getBeatWorldAnchor(latestState.db, activeBeatForSpeaker)
+      : null;
 
     recruitedAllies.forEach((ally, idx) => {
       let comp = simWorld.companions[ally.id];
@@ -2807,6 +2823,23 @@ function WorldSimulationController() {
       if (ally.stats.hp <= 0) {
         comp.behavior = 'ko';
         comp.gatherTargetNodeId = null;
+      } else if (
+        speakerPresence.kind === 'crewmate' &&
+        speakerPresence.crewId === ally.id &&
+        speakerAnchor &&
+        !latestState.isSailing &&
+        !latestState.openWorldFight
+      ) {
+        comp.behavior = 'roam';
+        comp.gatherTargetNodeId = null;
+        comp.x = speakerAnchor.x;
+        comp.z = speakerAnchor.z;
+        comp.y = Math.max(0.35, getWorldTerrainHeight(islands, speakerAnchor.x, speakerAnchor.z).height);
+        const faceX = simWorld.playerPos.x - speakerAnchor.x;
+        const faceZ = simWorld.playerPos.z - speakerAnchor.z;
+        if (faceX * faceX + faceZ * faceZ > 0.04) {
+          comp.yaw = Math.atan2(faceX, faceZ);
+        }
       } else if (latestState.isSailing) {
         comp.behavior = 'deck';
         comp.gatherTargetNodeId = null;
@@ -4400,11 +4433,14 @@ function WorldSimulationController() {
             accentColor={activeStoryAnchor.accentColor}
             triggerRadius={STORY_TALK_RADIUS}
           />
-          {activeStoryAnchor.anchorKind === 'npc' && (
+          {storySpeakerPresence.kind === 'stand-in' && (
             <PirateCharacterMesh
-              coatColor={activeStoryAnchor.coatColor}
-              accentColor={activeStoryAnchor.accentColor}
-              hatStyle={activeStoryAnchor.phaseKind === 'captain_fight' ? 'navy' : 'tricorn'}
+              coatColor={storyStandInCrew?.appearance.coatColor ?? activeStoryAnchor.coatColor}
+              accentColor={storyStandInCrew?.appearance.accentColor ?? activeStoryAnchor.accentColor}
+              hatStyle={
+                storyStandInCrew?.appearance.hatStyle ??
+                (activeStoryAnchor.phaseKind === 'captain_fight' ? 'navy' : 'tricorn')
+              }
               scale={1.12 * CHARACTER_SCALE}
             />
           )}

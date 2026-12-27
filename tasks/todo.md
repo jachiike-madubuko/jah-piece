@@ -188,17 +188,17 @@ Show the story prompt within 4 m and let it win over closer prompts.
 
 **Files:** `src/game/variations.ts`, `src/scene/OceanWorld.tsx`, `src/game/store.ts`, `src/game/rules.test.ts`
 
-### [ ] 3.3 Draw exactly one speaker
+### [x] 3.3 Draw exactly one speaker
 
 Use the rule from 3.1 to draw or hold the right body.
 
 **Acceptance criteria:**
-- [ ] The six beats that have no speaker body today now have one.
-- [ ] A recruited speaker waits at the marker while the scene is available, then goes back to following.
-- [ ] The speaker is never drawn twice at the scene.
+- [x] The six beats that have no speaker body today now have one.
+- [x] A recruited speaker waits at the marker while the scene is available, then goes back to following.
+- [x] The speaker is never drawn twice at the scene.
 
 **Verification:**
-- [ ] Browser: screenshot each of the six beats, plus the Kaelen beat after recruiting Kaelen
+- [x] Browser: screenshot each of the six beats, plus the Kaelen beat after recruiting Kaelen
 
 **Depends on:** 3.1, 3.2 | **Size:** M
 
