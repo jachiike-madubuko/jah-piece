@@ -61,6 +61,7 @@ Run on 2026-12-26 with a simulated DualSense. A real controller has not been use
 | REQ-007 | Reach at levels 1, 2, 3, 5, 8, 13 and 20 | Fixed 48 m scenery, 75 m enemies | 18, 18, 20, 24, 30, 40, 40 | Pass | `gomuCombat.test.ts` |
 | REQ-007 | Farthest target at level 2 | 45.3 m | 17.8 m | Pass | `baseline.js` check 8, `item4-range.js` |
 | REQ-007 | R2 with nothing in reach attaches to nothing | Fallback 22 m ahead | Free | Pass | `item4-range.js`, `4-REQ-007.png` |
+| REQ-008 | One press remembers its target and can start only one latch | Hold re-latched after jumps | Used press cannot start another; empty press stays empty; air latch starts on press; quick air release does not yank; four ground gestures unchanged | Pass | `gomuCombat.test.ts` |
 
 ## Noticed, not fixed
 

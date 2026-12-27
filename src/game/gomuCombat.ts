@@ -436,6 +436,9 @@ export interface GomuR2State {
   lastTapReleaseTime: number;
   isDoubleSequence: boolean;
   twoHandedActive: boolean;
+  pressTarget?: { x: number; y: number; z: number } | null;
+  pressUsed?: boolean;
+  pressLatched?: boolean;
 }
 
 /**
@@ -450,28 +453,46 @@ export function stepGomuR2Gesture(params: {
   held: boolean;
   dt: number;
   elapsedTime: number;
-}): { next: GomuR2State; action: GomuR2Action; releaseLaunch: boolean } {
+  grounded?: boolean;
+  target?: { x: number; y: number; z: number } | null;
+  latched?: boolean;
+}): { next: GomuR2State; action: GomuR2Action; releaseLaunch: boolean; canStartLatch: boolean } {
   const { state, held, dt, elapsedTime } = params;
+  const grounded = params.grounded ?? true;
   const justPressed = held && !state.prevHeld;
   const justReleased = !held && state.prevHeld;
 
   let holdSec = state.holdSec;
   let lastTapReleaseTime = state.lastTapReleaseTime;
   let isDoubleSequence = state.isDoubleSequence;
+  let pressTarget = state.pressTarget ?? null;
+  let pressUsed = Boolean(state.pressUsed);
+  let pressLatched = Boolean(state.pressLatched);
   let action: GomuR2Action = 'none';
   let releaseLaunch = false;
+  let canStartLatch = false;
 
   if (justPressed) {
     holdSec = 0;
     isDoubleSequence = elapsedTime - lastTapReleaseTime <= GOMU_R2_DOUBLE_TAP_WINDOW_SEC;
+    pressTarget = params.target ?? null;
+    pressLatched = false;
+    pressUsed = !pressTarget;
+    if (!grounded && pressTarget && !params.latched) {
+      action = isDoubleSequence ? 'double_slingshot' : 'single_pull';
+      canStartLatch = true;
+    }
   } else if (held) {
     holdSec += dt;
     if (holdSec >= GOMU_R2_HOLD_THRESHOLD_SEC) {
       action = isDoubleSequence ? 'double_slingshot' : 'single_pull';
+      canStartLatch = Boolean(pressTarget) && !pressUsed;
     }
   } else if (justReleased) {
     if (holdSec < GOMU_R2_HOLD_THRESHOLD_SEC) {
-      action = isDoubleSequence ? 'double_yank' : 'single_yank';
+      if (!(pressLatched && !grounded)) {
+        action = isDoubleSequence ? 'double_yank' : 'single_yank';
+      }
       lastTapReleaseTime = isDoubleSequence ? -10 : elapsedTime;
     } else if (isDoubleSequence) {
       // Releasing a double-tap-hold fires the 2-hand slingshot launch!
@@ -480,6 +501,14 @@ export function stepGomuR2Gesture(params: {
     }
     holdSec = 0;
     isDoubleSequence = false;
+    pressUsed = false;
+    pressLatched = false;
+    pressTarget = null;
+  }
+
+  if (params.latched) {
+    pressUsed = true;
+    pressLatched = true;
   }
 
   return {
@@ -489,8 +518,12 @@ export function stepGomuR2Gesture(params: {
       lastTapReleaseTime,
       isDoubleSequence,
       twoHandedActive: isDoubleSequence && held,
+      pressTarget,
+      pressUsed,
+      pressLatched,
     },
     action,
     releaseLaunch,
+    canStartLatch,
   };
 }

@@ -9,6 +9,7 @@ import {
   selectBestGrappleEnemy,
   selectBestWorldAnchor,
   gomuReach,
+  type GomuR2State,
   selectGomuAttachPoint,
   stepElasticSpringPull,
   stepGearStamina,
@@ -188,6 +189,107 @@ assert.equal(gomuReach(5), 24);
 assert.equal(gomuReach(8), 30);
 assert.equal(gomuReach(13), 40);
 assert.equal(gomuReach(20), 40);
+
+// 12. One press, one latch
+const pressTarget = { x: 0, y: 4, z: -10 };
+let latch: GomuR2State = {
+  prevHeld: false,
+  holdSec: 0,
+  lastTapReleaseTime: -10,
+  isDoubleSequence: false,
+  twoHandedActive: false,
+};
+let latchRes = stepGomuR2Gesture({
+  state: latch,
+  held: true,
+  dt: 0.05,
+  elapsedTime: 10,
+  grounded: true,
+  target: pressTarget,
+  latched: false,
+});
+latch = latchRes.next;
+assert.deepEqual(latch.pressTarget, pressTarget);
+latchRes = stepGomuR2Gesture({
+  state: latch,
+  held: true,
+  dt: 0.3,
+  elapsedTime: 10.3,
+  grounded: true,
+  target: pressTarget,
+  latched: false,
+});
+assert.equal(latchRes.action, 'single_pull');
+assert.equal(latchRes.canStartLatch, true);
+latch = { ...latchRes.next, pressUsed: true };
+latchRes = stepGomuR2Gesture({
+  state: latch,
+  held: true,
+  dt: 0.05,
+  elapsedTime: 10.4,
+  grounded: false,
+  target: { x: 4, y: 4, z: -8 },
+  latched: false,
+});
+assert.equal(latchRes.canStartLatch, false, 'A used press cannot start another latch after a jump');
+
+latch = {
+  prevHeld: false,
+  holdSec: 0,
+  lastTapReleaseTime: -10,
+  isDoubleSequence: false,
+  twoHandedActive: false,
+};
+latchRes = stepGomuR2Gesture({
+  state: latch,
+  held: true,
+  dt: 0.05,
+  elapsedTime: 11,
+  grounded: true,
+  target: null,
+  latched: false,
+});
+latch = latchRes.next;
+latchRes = stepGomuR2Gesture({
+  state: latch,
+  held: true,
+  dt: 0.3,
+  elapsedTime: 11.3,
+  grounded: true,
+  target: pressTarget,
+  latched: false,
+});
+assert.equal(latchRes.canStartLatch, false, 'A press with no target cannot grab one that appears later');
+
+latch = {
+  prevHeld: false,
+  holdSec: 0,
+  lastTapReleaseTime: -10,
+  isDoubleSequence: false,
+  twoHandedActive: false,
+};
+latchRes = stepGomuR2Gesture({
+  state: latch,
+  held: true,
+  dt: 0.05,
+  elapsedTime: 12,
+  grounded: false,
+  target: pressTarget,
+  latched: false,
+});
+assert.equal(latchRes.action, 'single_pull');
+assert.equal(latchRes.canStartLatch, true, 'In the air the latch starts on the press');
+latch = { ...latchRes.next, pressUsed: true, pressLatched: true };
+latchRes = stepGomuR2Gesture({
+  state: latch,
+  held: false,
+  dt: 0.05,
+  elapsedTime: 12.08,
+  grounded: false,
+  target: pressTarget,
+  latched: true,
+});
+assert.equal(latchRes.action, 'none', 'A quick air release after a latch does not also yank');
 assert.equal(
   selectGomuAttachPoint({
     origin: { x: 0, y: 1, z: 0 },

@@ -246,17 +246,17 @@ Add the reach rule and pass it everywhere a target is picked.
 
 **Files:** `src/game/gomuCombat.ts`, `src/game/gomuCombat.test.ts`, `src/scene/OceanWorld.tsx`
 
-### [ ] 4.2 Rule: one press, one latch
+### [x] 4.2 Rule: one press, one latch
 
 Extend the R2 gesture so each press remembers its target and can start only one pull.
 
 **Acceptance criteria:**
-- [ ] A hold with jumps gives one latch; a press with no target gives none, even if one appears later.
-- [ ] In the air the latch starts on the press, and a quick release does not also yank.
-- [ ] All four ground gestures work as before.
+- [x] A hold with jumps gives one latch; a press with no target gives none, even if one appears later.
+- [x] In the air the latch starts on the press, and a quick release does not also yank.
+- [x] All four ground gestures work as before.
 
 **Verification:**
-- [ ] Tests pass: `npx tsx --test src/game/gomuCombat.test.ts`
+- [x] Tests pass: `npx tsx --test src/game/gomuCombat.test.ts`
 
 **Depends on:** 4.1 | **Size:** S
 

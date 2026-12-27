@@ -222,6 +222,9 @@ export function createInitialSimState(): SimWorldState {
       lastTapReleaseTime: -10,
       isDoubleSequence: false,
       twoHandedActive: false,
+      pressTarget: null,
+      pressUsed: false,
+      pressLatched: false,
     },
     grappleAnchorsByIsland: {},
 
@@ -274,6 +277,9 @@ export function resetTransientCombatSim(sim: SimWorldState = simWorld): void {
     lastTapReleaseTime: -10,
     isDoubleSequence: false,
     twoHandedActive: false,
+    pressTarget: null,
+    pressUsed: false,
+    pressLatched: false,
   };
 }
 
