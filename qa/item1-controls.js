@@ -2,7 +2,7 @@
 const modalOpen = () => qa.has('controls-remapper-modal');
 const store = (fn, arg) =>
   page.evaluate(async ([src, arg]) => {
-    const { useGameStore } = await import('/src/game/store.ts');
+    const { useGameStore } = await __mod('/src/game/store.ts');
     return (0, eval)(`(${src})`)(useGameStore.getState(), arg);
   }, [fn.toString(), arg]);
 

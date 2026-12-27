@@ -5,9 +5,11 @@ const qa = (() => {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e).slice(0, 200)));
   const wait = (ms) => page.waitForTimeout(ms);
+  // The game reads the controller once per frame, so let a few frames pass or a slow machine misses the press
   const hold = (i, down) =>
-    page.evaluate(([i, down]) => {
+    page.evaluate(async ([i, down]) => {
       window.__pad.buttons[i] = { pressed: down, touched: down, value: down ? 1 : 0 };
+      for (let n = 0; n < 3; n++) await new Promise((r) => requestAnimationFrame(r));
     }, [i, down]);
   return {
     rows,
@@ -40,8 +42,8 @@ const qa = (() => {
     /** Live game state. Works on the dev server only. */
     state: () =>
       page.evaluate(async () => {
-        const { simWorld: w } = await import('/src/game/simState.ts');
-        const { useGameStore } = await import('/src/game/store.ts');
+        const { simWorld: w } = await __mod('/src/game/simState.ts');
+        const { useGameStore } = await __mod('/src/game/store.ts');
         const s = useGameStore.getState();
         return {
           x: w.playerPos.x, y: w.playerPos.y, z: w.playerPos.z,
@@ -56,6 +58,16 @@ const qa = (() => {
     async title({ controller = true } = {}) {
       await page.setViewportSize({ width: 964, height: 720 });
       await page.addInitScript((controller) => {
+        localStorage.clear();
+        // After an edit, Vite serves a module under a new URL. Importing the plain path would then load a
+        // second, blank copy of the game state, so find the URL the page itself loaded.
+        performance.setResourceTimingBufferSize(5000);
+        window.__mod = (path) => {
+          const urls = performance.getEntriesByType('resource').map((r) => r.name);
+          const url = urls.filter((u) => new URL(u).pathname === path).pop();
+          if (!url) throw new Error(`${path} is not loaded by the page`);
+          return import(url);
+        };
         const buttons = Array.from({ length: 18 }, () => ({ pressed: false, touched: false, value: 0 }));
         window.__pad = {
           id: 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)',
@@ -63,33 +75,31 @@ const qa = (() => {
         };
         navigator.getGamepads = () => [controller ? window.__pad : null, null, null, null];
       }, controller);
-      await page.goto(QA_URL);
-      await page.evaluate(() => localStorage.clear());
-      await page.reload();
-      await page.getByTestId('title-controls-btn').waitFor();
+      await page.goto(QA_URL, { waitUntil: 'domcontentloaded' });
+      await page.getByTestId('title-controls-btn').waitFor({ timeout: 20000 });
       await wait(1200);
     },
     async startGame() {
       await page.getByRole('button', { name: 'Set Sail' }).click();
       await wait(1500);
       await page.evaluate(async () => {
-        const { useGameStore } = await import('/src/game/store.ts');
+        const { useGameStore } = await __mod('/src/game/store.ts');
         if (useGameStore.getState().tutorial.active) useGameStore.getState().skipTutorial();
       });
       await wait(300);
     },
     closeScene: () =>
       page.evaluate(async () => {
-        const { useGameStore } = await import('/src/game/store.ts');
+        const { useGameStore } = await __mod('/src/game/store.ts');
         if (useGameStore.getState().activeStoryBeatModalId) useGameStore.getState().closeStoryBeatModal();
       }),
     /** Puts the player `dist` metres from the current story marker. Returns the beat id. */
     standNearStory: (dist) =>
       page.evaluate(async (dist) => {
-        const { simWorld: w } = await import('/src/game/simState.ts');
-        const { useGameStore } = await import('/src/game/store.ts');
-        const { getBeatWorldAnchor } = await import('/src/game/variations.ts');
-        const { getActiveStoryBeat } = await import('/src/game/storyEngine.ts');
+        const { simWorld: w } = await __mod('/src/game/simState.ts');
+        const { useGameStore } = await __mod('/src/game/store.ts');
+        const { getBeatWorldAnchor } = await __mod('/src/game/variations.ts');
+        const { getActiveStoryBeat } = await __mod('/src/game/storyEngine.ts');
         const s = useGameStore.getState();
         const a = getBeatWorldAnchor(s.db, getActiveStoryBeat(s.db, s.story));
         w.playerPos.x = a.x;

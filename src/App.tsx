@@ -127,6 +127,15 @@ export default function App() {
     };
   }, [startGame]);
 
+  // Lets CSS keep the menu highlight visible while a controller is in use
+  useEffect(() => {
+    const sync = () => {
+      document.documentElement.dataset.inputDevice = inputController.getActiveInputDevice();
+    };
+    sync();
+    return inputController.subscribe(sync);
+  }, []);
+
   const uiPrefs = useGameStore((s) => s.uiPrefs);
 
   // Mirror game phase onto document.body.dataset.state for crisp shell hygiene

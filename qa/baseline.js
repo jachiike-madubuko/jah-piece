@@ -22,7 +22,7 @@ qa.check('2 Highlight shows after leaving Controls by mouse, then D-pad', `${f.t
 await qa.startGame();
 await qa.closeScene();
 await page.evaluate(async () => {
-  const { simWorld: w } = await import('/src/game/simState.ts');
+  const { simWorld: w } = await __mod('/src/game/simState.ts');
   w.autoTriggerCooldown = 0;
   w.dismissedBeatAnchorId = null;
 });
@@ -30,7 +30,7 @@ const beat = await qa.standNearStory(6);
 await qa.wait(700);
 let s = await qa.state();
 qa.check('3 No scene opens without a button', s.scene ?? 'none', 'none', !s.scene);
-await page.evaluate(async (id) => (await import('/src/game/store.ts')).useGameStore.getState().openStoryBeatModal(id), beat);
+await page.evaluate(async (id) => (await __mod('/src/game/store.ts')).useGameStore.getState().openStoryBeatModal(id), beat);
 await qa.wait(400);
 const before = await qa.state();
 await qa.stick(0, -1);
@@ -53,7 +53,7 @@ await qa.closeScene();
 
 // --- Item 4: slingshot. Runs inside the page so no frame is missed.
 const sling = await page.evaluate(async () => {
-  const { simWorld: w } = await import('/src/game/simState.ts');
+  const { simWorld: w } = await __mod('/src/game/simState.ts');
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const frame = () => new Promise((r) => requestAnimationFrame(r));
   const btn = (i, v) => (window.__pad.buttons[i] = { pressed: v, touched: v, value: v ? 1 : 0 });

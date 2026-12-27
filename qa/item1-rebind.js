@@ -56,7 +56,7 @@ const souls = await label(dodge);
 await page.getByTestId('controls-invert-y-btn').click();
 await page.getByTestId('controls-deadzone-slider').fill('0.2');
 const saved = await page.evaluate(async () => {
-  const s = (await import('/src/game/input.ts')).inputController.getControlSettings();
+  const s = (await __mod('/src/game/input.ts')).inputController.getControlSettings();
   return { preset: s.presetId, invert: s.invertLookY, dead: s.stickDeadzone };
 });
 qa.check('Presets, invert and sliders still save', JSON.stringify({ souls, ...saved }), 'souls layout, inverted, 0.2', saved.invert && Math.abs(saved.dead - 0.2) < 0.011);
@@ -88,11 +88,15 @@ await qa.closeScene();
 await qa.wait(300);
 await qa.press(BTN.OPTIONS);
 await qa.wait(500);
-await page.mouse.click(5, 700);
-await qa.press(BTN.R1);
+for (let i = 0; i < 4 && !(await qa.has('pause-controls-btn')); i++) await qa.press(BTN.R1);
+await page.getByTestId('zelda-save-btn').click();
 await qa.press(BTN.DOWN);
 const n3 = await rings();
-qa.check('Slate menu: never more than one ring', n3, '0 or 1', n3 <= 1);
+await page.mouse.move(300, 300);
+await page.mouse.move(600, 400);
+await qa.wait(150);
+qa.check('Slate menu: one ring after a mouse click, and moving the mouse adds none', `${n3}, then ${await rings()}`, '1, then 1', n3 === 1 && (await rings()) === 1);
+await qa.shot('1-REQ-003-slate');
 
 // No controller: the pairing button must be offered
 await page.evaluate(() => (navigator.getGamepads = () => [null, null, null, null]));
