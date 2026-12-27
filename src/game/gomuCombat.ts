@@ -832,11 +832,27 @@ export function exportGomuSlingTuning(tuning: GomuSlingTuning = loadGomuSlingTun
   return JSON.stringify(clampGomuSlingTuning(tuning), null, 2);
 }
 
+/** Highest held grab above the captain's feet. A tree or roof grab sits higher than a rock. */
+export function gomuHeldGrabHeight(
+  playerY: number,
+  arms: {
+    left: { grabbed: boolean; target: { y: number } | null };
+    right: { grabbed: boolean; target: { y: number } | null };
+  },
+): number {
+  let highest = playerY;
+  for (const arm of [arms.left, arms.right]) {
+    if (arm.grabbed && arm.target) highest = Math.max(highest, arm.target.y);
+  }
+  return Math.max(0, highest - playerY);
+}
+
 export function computeGomuForwardLaunch(params: {
   yaw: number;
   tension: number;
   charge: number;
   bothArms?: boolean;
+  grabHeight?: number;
   tuning?: GomuSlingTuning;
 }): { vx: number; vy: number; vz: number } {
   const tuning = clampGomuSlingTuning(params.tuning ?? DEFAULT_GOMU_SLING_TUNING);
@@ -844,9 +860,12 @@ export function computeGomuForwardLaunch(params: {
   const arms = params.bothArms ? tuning.bothArmBoost : 1;
   const scale = (0.85 + wind + Math.max(0, params.charge) * 1.15) * arms;
   const speed = tuning.launchStrength * scale;
+  const grabUp = Math.max(0, params.grabHeight ?? 0);
+  // Lift grows with grab height. A harder sling also climbs more so the arc still clears rising ground.
+  const heightLift = grabUp * (1.35 + Math.min(1.6, scale * 0.28));
   return {
     vx: Math.sin(params.yaw) * speed,
-    vy: GOMU_SLINGSHOT_UPWARD_BOOST * Math.min(1.8, scale),
+    vy: GOMU_SLINGSHOT_UPWARD_BOOST * Math.min(1.8, scale) + heightLift,
     vz: Math.cos(params.yaw) * speed,
   };
 }

@@ -11,6 +11,7 @@ import {
   gomuAimSightPoint,
   gomuArmShoulderOffset,
   gomuDrawnArms,
+  gomuHeldGrabHeight,
   gomuLaunchHitsEnemy,
   gomuPointInCameraFov,
   gomuRockGrabKeepsWorldPose,
@@ -164,6 +165,73 @@ test('X launch sends the captain along facing, not toward the held object', () =
   assert.ok(launch.vz > 6, 'facing +Z must carry the launch');
   assert.ok(Math.abs(launch.vx) < 0.01);
   assert.ok(launch.vy > 2);
+});
+
+function landOnUphill(launch: { vx: number; vy: number; vz: number }, slope: number) {
+  const gravity = 24;
+  const dt = 1 / 60;
+  let x = 0;
+  let y = 0;
+  let vy = launch.vy;
+  const speed = Math.hypot(launch.vx, launch.vz);
+  for (let step = 0; step < 360; step += 1) {
+    vy -= gravity * dt;
+    y += vy * dt;
+    x += speed * dt;
+    const ground = slope * x;
+    if (step > 2 && y <= ground) return { x, y, t: (step + 1) * dt };
+  }
+  return { x, y, t: 6 };
+}
+
+test('held grab height uses the higher arm above the captain', () => {
+  const height = gomuHeldGrabHeight(2, {
+    left: { grabbed: true, target: { y: 5.4 } },
+    right: { grabbed: true, target: { y: 6.2 } },
+  });
+  assert.equal(height, 4.2);
+});
+
+test('a higher grab launches the captain higher', () => {
+  const low = computeGomuForwardLaunch({
+    yaw: 0,
+    tension: 8,
+    charge: 0,
+    bothArms: false,
+    grabHeight: 0.55,
+  });
+  const high = computeGomuForwardLaunch({
+    yaw: 0,
+    tension: 8,
+    charge: 0,
+    bothArms: false,
+    grabHeight: 4.2,
+  });
+  assert.ok(high.vy > low.vy + 6, 'a building-height grab must climb harder than a rock grab');
+  assert.ok(high.vz > 6, 'the launch still travels along facing');
+});
+
+test('a high grab clears a slight uphill that a low grab hits', () => {
+  const slope = 0.12;
+  const low = computeGomuForwardLaunch({
+    yaw: 0,
+    tension: 8,
+    charge: 0,
+    bothArms: false,
+    grabHeight: 0.55,
+  });
+  const high = computeGomuForwardLaunch({
+    yaw: 0,
+    tension: 8,
+    charge: 0,
+    bothArms: false,
+    grabHeight: 3.4,
+  });
+  const lowLand = landOnUphill(low, slope);
+  const highLand = landOnUphill(high, slope);
+  assert.ok(lowLand.x < 12, 'a low grab still meets the rising slope early');
+  assert.ok(highLand.x > lowLand.x + 10, 'a tree-height grab must carry farther up the slope');
+  assert.ok(highLand.t > 0.45, 'the high grab stays airborne long enough to clear the rise');
 });
 
 test('the right arm starts on the captain right shoulder at spawn facing', () => {
