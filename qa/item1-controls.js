@@ -97,7 +97,11 @@ qa.check('Slate menu: Options resumes the game', (await qa.state()).phase, 'play
 
 // Battle Arena HUD and its pause screen
 if (QA_PART !== 'menus') {
-if (QA_PART) await qa.startGame();
+if (QA_PART) {
+  await qa.startGame();
+  await qa.closeScene();
+  await qa.wait(400);
+}
 await store((s) => s.startPvpMatch());
 await qa.wait(1200);
 await visit('Arena HUD', 'pvp-hud-controls-btn', false);
