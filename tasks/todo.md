@@ -171,18 +171,18 @@ A pure function that takes a beat and the crew, and returns nobody, a crewmate, 
 
 **Files:** `src/game/storySpeaker.ts`, `src/game/storySpeaker.test.ts`
 
-### [ ] 3.2 Triangle prompt within 4 m
+### [x] 3.2 Triangle prompt within 4 m
 
 Show the story prompt within 4 m and let it win over closer prompts.
 
 **Acceptance criteria:**
-- [ ] At 3.5 m the prompt names the speaker and Triangle opens the scene; at 4.5 m neither happens.
-- [ ] It wins over a crewmate standing closer.
-- [ ] It does not open a scene during a fight.
+- [x] At 3.5 m the prompt names the speaker and Triangle opens the scene; at 4.5 m neither happens.
+- [x] It wins over a crewmate standing closer.
+- [x] It does not open a scene during a fight.
 
 **Verification:**
-- [ ] Tests pass: `npx tsx --test src/game/rules.test.ts`
-- [ ] Browser: test with Kaelen recruited and standing next to the player
+- [x] Tests pass: `npx tsx --test src/game/rules.test.ts`
+- [x] Browser: test with Kaelen recruited and standing next to the player
 
 **Depends on:** 2.2 | **Size:** M
 

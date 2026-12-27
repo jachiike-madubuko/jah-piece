@@ -488,6 +488,18 @@ export function getBeatWorldAnchor(db: GameDatabase, beat: StoryBeatData): World
   };
 }
 
+/** Walk-up talk distance for story scenes. Used by the prompt and the ground ring. */
+export const STORY_TALK_RADIUS = 4;
+
+export function preferStoryTalkPrompt<C, S>(
+  current: C | null,
+  story: S | null,
+  storyDist: number,
+): C | S | null {
+  if (story && storyDist <= STORY_TALK_RADIUS) return story;
+  return current;
+}
+
 export interface PoneglyphWorldPlacement {
   clueId: string;
   title: string;

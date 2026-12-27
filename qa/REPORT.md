@@ -44,6 +44,9 @@ Run on 2026-12-26 with a simulated DualSense. A real controller has not been use
 |---|---|---|---|---|---|
 | REQ-005 | Speaker body for all 17 beats, Kaelen recruited and not | No rule | Captain beats nobody; flashback uses the waiting recruit; others stand-in or crewmate | Pass | `storySpeaker.test.ts` |
 | REQ-005 | Captain, or whoever is being played, returns nobody | No rule | Nobody | Pass | `storySpeaker.test.ts` |
+| REQ-005 | At 3.5 m the prompt names the speaker and Triangle opens; at 4.5 m neither | Prompt at 10.5 m, auto-open first | Prompt "Harbor Keeper Eldon" at 3.5 m; none at 4.5 m | Pass | `item3-prompt.js`, `3-REQ-005-prompt.png` |
+| REQ-005 | Story prompt wins over a closer crewmate | Closer prompt won | Story prompt still shown | Pass | `item3-prompt.js` |
+| REQ-005 | Triangle does not open a scene during a fight | Not tested | Scene stayed closed | Pass | `rules.test.ts`, `item3-prompt.js` |
 
 ## Noticed, not fixed
 

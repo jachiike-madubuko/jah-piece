@@ -2445,7 +2445,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         }
         break;
       case 'story_anchor':
-        if (prompt.targetId) {
+        if (prompt.targetId && !state.openWorldFight) {
           state.openStoryBeatModal(prompt.targetId);
         }
         break;

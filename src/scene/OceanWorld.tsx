@@ -97,8 +97,10 @@ import {
   COMBAT_FEEL_PRESETS,
   SAGA2_BIOMES,
   createSaga2PreviewIsland,
+  STORY_TALK_RADIUS,
   getBeatWorldAnchor,
   getPoneglyphWorldPlacements,
+  preferStoryTalkPrompt,
   getSeaGateWorldBarriers,
   isIslandFeastActive,
 } from '../game/variations';
@@ -3922,6 +3924,8 @@ function WorldSimulationController() {
       // Compute closest contextual interaction prompt
       let bestPrompt: NearbyInteraction | null = null;
       let bestD = Infinity;
+      let storyTalk: NearbyInteraction | null = null;
+      let storyTalkDist = Infinity;
 
       const consider = (dist: number, maxRange: number, prompt: NearbyInteraction) => {
         if (dist <= maxRange && dist < bestD) {
@@ -4138,20 +4142,22 @@ function WorldSimulationController() {
           });
         }
 
-        // Physical 3D Story Beat Anchor interact prompt
-        if (beatAnchor && beatAnchor.islandId === nearestIsland.id) {
-          const bd = Math.hypot(simWorld.playerPos.x - beatAnchor.x, simWorld.playerPos.z - beatAnchor.z);
-          consider(bd, 10.5, {
-            id: `story-${beatAnchor.beatId}`,
-            kind: 'story_anchor',
-            label: `Story Scene: ${beatAnchor.title}`,
-            sublabel: `${beatAnchor.speakerName} · Interact to trigger`,
-            targetId: beatAnchor.beatId,
-            islandId: nearestIsland.id,
-            x: beatAnchor.x,
-            y: 1,
-            z: beatAnchor.z,
-          });
+        // Physical 3D Story Beat Anchor interact prompt. Wins over closer prompts within 4 m.
+        if (beatAnchor && beatAnchor.islandId === nearestIsland.id && !state.openWorldFight) {
+          storyTalkDist = Math.hypot(simWorld.playerPos.x - beatAnchor.x, simWorld.playerPos.z - beatAnchor.z);
+          if (storyTalkDist <= STORY_TALK_RADIUS) {
+            storyTalk = {
+              id: `story-${beatAnchor.beatId}`,
+              kind: 'story_anchor',
+              label: beatAnchor.speakerName,
+              sublabel: 'Triangle to talk',
+              targetId: beatAnchor.beatId,
+              islandId: nearestIsland.id,
+              x: beatAnchor.x,
+              y: 1,
+              z: beatAnchor.z,
+            };
+          }
         }
 
         // Carved Poneglyph Monolith inspection / decipher prompt
@@ -4191,6 +4197,8 @@ function WorldSimulationController() {
           });
         }
       }
+
+      bestPrompt = preferStoryTalkPrompt(bestPrompt, storyTalk, storyTalkDist);
 
       const nextStatuses: Record<string, CompanionBehavior> = {};
       for (const [cid, comp] of Object.entries(simWorld.companions)) {
@@ -4390,7 +4398,7 @@ function WorldSimulationController() {
         <group position={[activeStoryAnchor.x, activeStoryAnchorY, activeStoryAnchor.z]}>
           <StoryAnchorMarkerMesh
             accentColor={activeStoryAnchor.accentColor}
-            triggerRadius={activeStoryAnchor.triggerRadius}
+            triggerRadius={STORY_TALK_RADIUS}
           />
           {activeStoryAnchor.anchorKind === 'npc' && (
             <PirateCharacterMesh
