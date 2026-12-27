@@ -482,6 +482,36 @@ test('right-stick axes stay on the snapshot while a rock can take throw aim', ()
   }
 });
 
+test('holding a grabbed item freezes stick camera look so the stick can flick', () => {
+  const nav = globalThis.navigator as unknown as Record<string, unknown>;
+  const original = Object.getOwnPropertyDescriptor(nav, 'getGamepads');
+  Object.defineProperty(nav, 'getGamepads', {
+    configurable: true,
+    value: () => [
+      {
+        id: 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)',
+        index: 0,
+        connected: true,
+        mapping: 'standard',
+        axes: [0, 0, 0.85, 0.2],
+        buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })),
+      },
+    ],
+  });
+  try {
+    const ctrl = new InputController();
+    ctrl.setControlSettings(createDefaultControlSettings('ps5_action_brawler'));
+    ctrl.setGomuItemHeld(true);
+    const frozen = ctrl.sampleAndConsume(0.016);
+    assert.equal(frozen.orbitDeltaX, 0);
+    assert.equal(frozen.orbitDeltaY, 0);
+    assert.ok(frozen.lookStickX > 0.4);
+  } finally {
+    if (original) Object.defineProperty(nav, 'getGamepads', original);
+    else delete nav.getGamepads;
+  }
+});
+
 test('holding a rock freezes stick camera look and leaves mouse look', () => {
   const nav = globalThis.navigator as unknown as Record<string, unknown>;
   const original = Object.getOwnPropertyDescriptor(nav, 'getGamepads');

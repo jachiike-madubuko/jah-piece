@@ -189,6 +189,11 @@ export class InputController {
     this.gomuRockHeld = held;
   }
 
+  /** While a grabbed item is held, right stick aims the flick and freezes camera look. */
+  public setGomuItemHeld(held: boolean) {
+    this.gomuRockHeld = held;
+  }
+
   /** Test helper for canvas mouse buttons. */
   public setCanvasMouseButton(button: 0 | 2, down: boolean) {
     if (button === 2) {

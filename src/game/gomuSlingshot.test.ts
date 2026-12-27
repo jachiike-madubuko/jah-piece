@@ -3,14 +3,17 @@ import assert from 'node:assert/strict';
 import {
   GOMU_R2_HOLD_THRESHOLD_SEC,
   computeGomuForwardLaunch,
+  computeGomuItemFlick,
   computeGomuRockThrow,
   emptyGomuArmTrigger,
   gomuAimSightPoint,
+  gomuArmShoulderOffset,
   gomuDrawnArms,
   gomuLaunchHitsEnemy,
   gomuPointInCameraFov,
   gomuRockGrabKeepsWorldPose,
   gomuShouldDropArms,
+  gomuSightHudPoint,
   selectGomuAimTarget,
   stepGomuArmTrigger,
   stepGomuLaunchCharge,
@@ -154,10 +157,55 @@ test('X launch sends the captain along facing, not toward the held object', () =
     yaw: 0,
     tension: 8,
     charge: 1,
+    bothArms: false,
   });
   assert.ok(launch.vz > 6, 'facing +Z must carry the launch');
   assert.ok(Math.abs(launch.vx) < 0.01);
   assert.ok(launch.vy > 2);
+});
+
+test('the right arm starts on the captain right shoulder at spawn facing', () => {
+  const right = gomuArmShoulderOffset('right', Math.PI, 0.225);
+  const left = gomuArmShoulderOffset('left', Math.PI, 0.225);
+  assert.ok(right.x > 0.1, 'facing north, the right shoulder sits on +X');
+  assert.ok(left.x < -0.1, 'facing north, the left shoulder sits on -X');
+});
+
+test('launch grows with wind-back tension', () => {
+  const slack = computeGomuForwardLaunch({ yaw: 0, tension: 1, charge: 0, bothArms: false });
+  const taut = computeGomuForwardLaunch({ yaw: 0, tension: 10, charge: 0, bothArms: false });
+  assert.ok(Math.hypot(taut.vx, taut.vy, taut.vz) > Math.hypot(slack.vx, slack.vy, slack.vz) + 4);
+});
+
+test('both arms launch harder than one arm at the same wind-back', () => {
+  const one = computeGomuForwardLaunch({ yaw: 0, tension: 8, charge: 0.4, bothArms: false });
+  const two = computeGomuForwardLaunch({ yaw: 0, tension: 8, charge: 0.4, bothArms: true });
+  assert.ok(Math.hypot(two.vx, two.vy, two.vz) > Math.hypot(one.vx, one.vy, one.vz) + 3);
+});
+
+test('right stick flick sends a grabbed item off facing', () => {
+  const flicked = computeGomuItemFlick({
+    facingYaw: 0,
+    aimYaw: 0.8,
+    aimPitch: 0.2,
+    speed: 18,
+  });
+  assert.ok(flicked.vx > 4, 'flick follows stick aim, not facing');
+});
+
+test('the crosshair moves onto the grab target while an arm is pressed', () => {
+  const idle = gomuSightHudPoint({
+    armHeld: false,
+    targetNdc: { x: 0.4, y: -0.2 },
+  });
+  assert.equal(idle.locked, false);
+  const held = gomuSightHudPoint({
+    armHeld: true,
+    targetNdc: { x: 0.4, y: -0.2 },
+  });
+  assert.equal(held.locked, true);
+  assert.ok(Math.abs(held.leftPct - 70) < 0.01);
+  assert.ok(Math.abs(held.topPct - 60) < 0.01);
 });
 
 test('a fast launch damages a nearby enemy', () => {

@@ -29,7 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { ActivePanel, getActiveCrewMember, getCurrentBountyTier, useGameStore } from '../game/store';
-import { isGomuUser } from '../game/gomuCombat';
+import { gomuSightHudPoint, isGomuUser } from '../game/gomuCombat';
 import { simWorld } from '../game/simState';
 import { inputController } from '../game/input';
 import { ControlActionId, getActionPromptBadge } from '../game/controlBindings';
@@ -377,6 +377,17 @@ export function GameHud() {
     return () => window.clearInterval(id);
   }, []);
   void waypointTick;
+  const [gomuSightTick, setGomuSightTick] = useState(0);
+  useEffect(() => {
+    let frame = 0;
+    const loop = () => {
+      setGomuSightTick((n) => (n + 1) % 1000);
+      frame = window.requestAnimationFrame(loop);
+    };
+    frame = window.requestAnimationFrame(loop);
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+  void gomuSightTick;
 
   const activeFighter = getActiveCrewMember(db, activeCrewId);
   const activeBossRuntime = openWorldFight?.bossEncounter ?? null;
@@ -2007,11 +2018,17 @@ export function GameHud() {
           </div>
         )}
 
-        {!pvpActive && !activePanel && !isSailing && isGomuUser(activeFighter) && (
+        {!pvpActive && !activePanel && !isSailing && isGomuUser(activeFighter) && (() => {
+          const sight = gomuSightHudPoint({
+            armHeld: simWorld.gomuArmHeld,
+            targetNdc: simWorld.gomuSightNdc,
+          });
+          return (
           <div
             data-testid="ow-slingshot-crosshair"
-            className="fixed left-1/2 top-[38%] z-30 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
-            data-gomu-sight="ahead"
+            className="fixed z-30 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+            data-gomu-sight={sight.locked ? 'target' : 'ahead'}
+            style={{ left: `${sight.leftPct}%`, top: `${sight.topPct}%` }}
             aria-hidden="true"
           >
             <div className="relative h-14 w-14 drop-shadow-[0_0_2px_#07111c]">
@@ -2022,7 +2039,8 @@ export function GameHud() {
               <span className="absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#22c55e] bg-[#07111c]/40" />
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* BOTTOM-RIGHT: Exact BOTW Image 3 Environmental Stack (Time, Weather, Season Dial, Stealth Wave) + Circular Minimap */}
         {!pvpActive && !activePanel && hudVis.showMinimap && (

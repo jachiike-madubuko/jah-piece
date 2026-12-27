@@ -781,13 +781,49 @@ export function computeGomuForwardLaunch(params: {
   yaw: number;
   tension: number;
   charge: number;
+  bothArms?: boolean;
 }): { vx: number; vy: number; vz: number } {
-  const scale = 0.55 + Math.min(1.45, Math.max(0, params.tension) / 7) + Math.max(0, params.charge);
-  const speed = GOMU_SLINGSHOT_SPEED_BOOST * scale;
+  const wind = Math.min(2.4, Math.max(0, params.tension) / 5);
+  const arms = params.bothArms ? 1.55 : 1;
+  const scale = (0.85 + wind + Math.max(0, params.charge) * 1.15) * arms;
+  const speed = GOMU_SLINGSHOT_SPEED_BOOST * 1.35 * scale;
   return {
     vx: Math.sin(params.yaw) * speed,
-    vy: GOMU_SLINGSHOT_UPWARD_BOOST * Math.min(1.4, scale),
+    vy: GOMU_SLINGSHOT_UPWARD_BOOST * Math.min(1.8, scale),
     vz: Math.cos(params.yaw) * speed,
+  };
+}
+
+export function gomuArmShoulderOffset(
+  armId: GomuArmId,
+  yaw: number,
+  reach = 0.225,
+): { x: number; z: number } {
+  const rightX = -Math.cos(yaw) * reach;
+  const rightZ = Math.sin(yaw) * reach;
+  switch (armId) {
+    case 'right':
+      return { x: rightX, z: rightZ };
+    case 'left':
+      return { x: -rightX, z: -rightZ };
+    default: {
+      const exhaustive: never = armId;
+      return exhaustive;
+    }
+  }
+}
+
+export function gomuSightHudPoint(params: {
+  armHeld: boolean;
+  targetNdc: { x: number; y: number } | null;
+}): { locked: boolean; leftPct: number; topPct: number } {
+  if (!params.armHeld || !params.targetNdc) {
+    return { locked: false, leftPct: 50, topPct: 38 };
+  }
+  return {
+    locked: true,
+    leftPct: ((params.targetNdc.x + 1) / 2) * 100,
+    topPct: ((1 - params.targetNdc.y) / 2) * 100,
   };
 }
 
@@ -822,6 +858,15 @@ export function computeGomuRockThrow(params: {
     vy: 6 + Math.sin(pitch) * params.speed * 0.45,
     vz: Math.cos(yaw) * horiz,
   };
+}
+
+export function computeGomuItemFlick(params: {
+  facingYaw: number;
+  aimYaw: number;
+  aimPitch: number;
+  speed: number;
+}): { vx: number; vy: number; vz: number } {
+  return computeGomuRockThrow(params);
 }
 
 export function stepGomuAimGesture(params: {

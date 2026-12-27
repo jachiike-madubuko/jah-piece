@@ -107,7 +107,9 @@ import {
   stepGomuLaunchCharge,
   gomuLaunchHitsEnemy,
   computeGomuForwardLaunch,
+  computeGomuItemFlick,
   computeGomuRockThrow,
+  gomuArmShoulderOffset,
   stepGomuThrowAim,
   GOMU_LAUNCH_DAMAGE,
   GOMU_LAUNCH_HIT_SPEED,
@@ -1769,7 +1771,13 @@ function WorldSimulationController() {
         !state.activePanel &&
         isGomuUser(gomuActorPreview),
     );
-    inputController.setGomuRockHeld(Boolean(simWorld.gomuHeldRock?.held));
+    inputController.setGomuItemHeld(
+      Boolean(
+        simWorld.gomuHeldRock?.held ||
+          (simWorld.gomuArms.left.grabbed && simWorld.gomuArms.left.kind === 'enemy') ||
+          (simWorld.gomuArms.right.grabbed && simWorld.gomuArms.right.kind === 'enemy'),
+      ),
+    );
     let inp = inputController.sampleAndConsume(dt);
     if (ownsInput) {
       const dialogueOnScreen = state.phase === 'playing' && Boolean(state.activeStoryBeatModalId);
@@ -2289,6 +2297,13 @@ function WorldSimulationController() {
         });
         simWorld.gomuAimTarget = aimTarget;
         simWorld.gomuSoftLockPos = aimTarget ? { x: aimTarget.x, y: aimTarget.y, z: aimTarget.z } : null;
+        simWorld.gomuArmHeld = Boolean(inp.gomuLeftArmHeld || inp.gomuRightArmHeld);
+        if (simWorld.gomuArmHeld && aimTarget) {
+          const projected = new THREE.Vector3(aimTarget.x, aimTarget.y, aimTarget.z).project(camera);
+          simWorld.gomuSightNdc = { x: projected.x, y: projected.y };
+        } else {
+          simWorld.gomuSightNdc = null;
+        }
         if (inp.gearCycleJustPressed || inp.gearResetJustPressed) {
           const nextGear = cycleGearState(simWorld.gomuGear, inp.gearResetJustPressed);
           simWorld.gomuGear = nextGear;
@@ -2390,6 +2405,9 @@ function WorldSimulationController() {
             simWorld.gomuArmMode = 'rocket';
             simWorld.gomuThrowAimYaw = simWorld.playerYaw;
             simWorld.gomuThrowAimPitch = 0.2;
+          } else if (kind === 'enemy') {
+            simWorld.gomuThrowAimYaw = simWorld.playerYaw;
+            simWorld.gomuThrowAimPitch = 0.2;
           }
         };
         const yankTowardCaptain = (arm: typeof simWorld.gomuArms.left) => {
@@ -2464,6 +2482,19 @@ function WorldSimulationController() {
           if (stepped.event === 'release') {
             const arm = simWorld.gomuArms[armId];
             if (arm.kind === 'rock' && !otherArmHoldsRock(armId)) throwHeldRock();
+            if (arm.kind === 'enemy' && arm.enemyId && state.openWorldFight) {
+              const enemy = state.openWorldFight.enemies.find((e) => e.id === arm.enemyId && e.hp > 0);
+              if (enemy) {
+                const flicked = computeGomuItemFlick({
+                  facingYaw: simWorld.playerYaw,
+                  aimYaw: simWorld.gomuThrowAimYaw,
+                  aimPitch: simWorld.gomuThrowAimPitch,
+                  speed: 18,
+                });
+                enemy.x += flicked.vx * 0.2;
+                enemy.z += flicked.vz * 0.2;
+              }
+            }
             dropArm(armId);
             if (!simWorld.gomuArms.left.grabbed && !simWorld.gomuArms.right.grabbed) {
               simWorld.gomuGrappleActive = false;
@@ -2530,6 +2561,20 @@ function WorldSimulationController() {
             z: simWorld.gomuHeldRock.z,
           };
           simWorld.gomuArmMode = 'rocket';
+        } else if (drawnArm?.target) {
+          simWorld.gomuArmEndPos = { ...drawnArm.target };
+          simWorld.gomuArmMode = 'rocket';
+          simWorld.gomuArmVisualTimer = Math.max(simWorld.gomuArmVisualTimer, 0.12);
+        }
+        const itemHeld = Boolean(
+          simWorld.gomuHeldRock?.held ||
+            (simWorld.gomuArms.left.grabbed && simWorld.gomuArms.left.kind === 'enemy') ||
+            (simWorld.gomuArms.right.grabbed && simWorld.gomuArms.right.kind === 'enemy'),
+        );
+        if (itemHeld) {
+          if (!simWorld.gomuHeldRock?.held) {
+            simWorld.gomuThrowAimYaw = simWorld.gomuThrowAimYaw || simWorld.playerYaw;
+          }
           const aimed = stepGomuThrowAim({
             facingYaw: simWorld.playerYaw,
             aimYaw: simWorld.gomuThrowAimYaw,
@@ -2540,10 +2585,14 @@ function WorldSimulationController() {
           });
           simWorld.gomuThrowAimYaw = aimed.aimYaw;
           simWorld.gomuThrowAimPitch = aimed.aimPitch;
-        } else if (drawnArm?.target) {
-          simWorld.gomuArmEndPos = { ...drawnArm.target };
-          simWorld.gomuArmMode = 'rocket';
-          simWorld.gomuArmVisualTimer = Math.max(simWorld.gomuArmVisualTimer, 0.12);
+        }
+        const heldPoints = [simWorld.gomuArms.left, simWorld.gomuArms.right]
+          .filter((arm) => arm.grabbed && arm.target)
+          .map((arm) => arm.target!);
+        if (heldPoints.length > 0) {
+          simWorld.gomuTension = Math.max(
+            ...heldPoints.map((point) => gomuTetherTension(simWorld.playerPos, point)),
+          );
         }
         const holdingTarget = Boolean(
           simWorld.gomuGrappleActive ||
@@ -2572,6 +2621,7 @@ function WorldSimulationController() {
             yaw: simWorld.playerYaw,
             tension: Math.max(simWorld.gomuTension, charged * 7),
             charge: charged,
+            bothArms: simWorld.gomuArms.left.grabbed && simWorld.gomuArms.right.grabbed,
           });
           simWorld.playerVel.x = launch.vx;
           simWorld.playerVel.y = launch.vy;
@@ -2625,6 +2675,8 @@ function WorldSimulationController() {
         simWorld.gomuSoftLockPos = null;
         simWorld.gomuAimTarget = null;
         simWorld.gomuAiming = false;
+        simWorld.gomuArmHeld = false;
+        simWorld.gomuSightNdc = null;
       }
 
       // Open-World Free-Roam Team Combat Hotkeys (J Strike, K Power 1, L Power 2, I Burst, U/Ctrl Dodge, Q/E Lock Cycle; R handled in App.tsx)
@@ -4585,8 +4637,10 @@ function WorldSimulationController() {
         isGomuUser(activeFighter) &&
         (simWorld.gomuGrappleActive || simWorld.gomuArmVisualTimer > 0 || gomuDrawnArms(simWorld.gomuArms).length > 0) &&
         (simWorld.gomuArmEndPos || gomuDrawnArms(simWorld.gomuArms).length > 0) && (() => {
-          const sx = Math.cos(simWorld.playerYaw) * 0.45 * CHARACTER_SCALE;
-          const sz = -Math.sin(simWorld.playerYaw) * 0.45 * CHARACTER_SCALE;
+          const rightShoulder = gomuArmShoulderOffset('right', simWorld.playerYaw, 0.45 * CHARACTER_SCALE);
+          const leftShoulder = gomuArmShoulderOffset('left', simWorld.playerYaw, 0.45 * CHARACTER_SCALE);
+          const sx = rightShoulder.x;
+          const sz = rightShoulder.z;
           const drawn = gomuDrawnArms(simWorld.gomuArms);
           const twoHand = drawn.length > 1 || simWorld.gomuTwoHanded || simWorld.gomuArmMode === 'bazooka';
           const color = GEAR_PROFILES[simWorld.gomuGear].armColor;
@@ -4599,9 +4653,9 @@ function WorldSimulationController() {
                   <GomuArmMesh
                     key={arm.id}
                     start={{
-                      x: simWorld.playerPos.x + (arm.id === 'right' ? sx : -sx),
+                      x: simWorld.playerPos.x + (arm.id === 'right' ? rightShoulder.x : leftShoulder.x),
                       y: simWorld.playerPos.y + CHARACTER_ARM_Y,
-                      z: simWorld.playerPos.z + (arm.id === 'right' ? sz : -sz),
+                      z: simWorld.playerPos.z + (arm.id === 'right' ? rightShoulder.z : leftShoulder.z),
                     }}
                     end={arm.target}
                     color={color}
