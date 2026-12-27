@@ -84,6 +84,7 @@ import {
   applyEscapeArenaOutcome,
   createEscapeState,
   enterEscapeArenaBattle,
+  placeEscapeForkMarkers,
   evaluateBranchAffinity,
   evaluateEscapeTrigger,
   projectChoiceOnChart,
@@ -916,6 +917,15 @@ test('Escape Mode store lifecycle: departing non-allied island enters Escape, la
   useGameStore.getState().boardOrDisembarkShip();
   assert.equal(useGameStore.getState().phase, 'escape');
   assert.ok(useGameStore.getState().escapeState !== null);
+  const forkMarkers = placeEscapeForkMarkers(
+    { x: 0, y: 1, z: 0 },
+    { x: 0, z: -20 },
+    useGameStore.getState().escapeState!.currentChoices,
+  );
+  assert.deepEqual(
+    forkMarkers.map((m) => m.id),
+    useGameStore.getState().escapeState!.currentChoices.map((c) => c.id),
+  );
 
   // Manual Crew Split via store action
   const units = useGameStore.getState().escapeState!.units;
@@ -930,13 +940,21 @@ test('Escape Mode store lifecycle: departing non-allied island enters Escape, la
   useGameStore.setState({ escapeState: forcedAmbush });
 
   useGameStore.getState().launchEscapeArenaBattle();
+  assert.equal(useGameStore.getState().phase, 'escape');
+  assert.ok(useGameStore.getState().openWorldFight !== null);
+  assert.ok(useGameStore.getState().escapeState?.activeArena !== null);
+
+  useGameStore.getState().setCombatMode('turn-based');
   assert.equal(useGameStore.getState().phase, 'combat');
   assert.ok(useGameStore.getState().combat !== null);
-  assert.ok(useGameStore.getState().escapeState?.activeArena !== null);
+  useGameStore.getState().setCombatMode('open-world');
+  assert.equal(useGameStore.getState().phase, 'escape');
+  assert.ok(useGameStore.getState().openWorldFight !== null);
 
   useGameStore.getState().breakoutFromEscapeArena();
   assert.equal(useGameStore.getState().phase, 'escape');
   assert.equal(useGameStore.getState().combat, null);
+  assert.equal(useGameStore.getState().openWorldFight, null);
   assert.equal(useGameStore.getState().escapeState?.activeArena, null);
 
   // Complete escape with escaped outcome -> returns to 'playing' aboard ship
@@ -1355,15 +1373,12 @@ test('Store launches Ship-to-Ship Naval Battle, transitions into floating 3D Shi
   st.boardEnemyShip();
 
   st = useGameStore.getState();
-  assert.equal(st.phase, 'combat', 'Boarding transitions into person-to-person ship-deck combat');
-  assert.equal(st.combat?.arenaKind, 'ship-deck', 'Boarding combat must use floating ship-deck arena, NOT land');
-  assert.equal(st.combat?.arenaCenter.y, 1.45);
+  assert.equal(st.phase, 'playing', 'Boarding transitions into real-time ship-deck combat');
+  assert.equal(st.openWorldFight?.arenaKind, 'ship-deck', 'Boarding combat must use floating ship-deck arena, NOT land');
+  assert.equal(st.openWorldFight?.arenaCenter?.y, 1.45);
+  assert.equal(st.combat, null);
 
-  // Simulate winning the deck battle and applying result
-  useGameStore.setState((prev) => ({
-    combat: prev.combat ? { ...prev.combat, outcome: 'victory' } : null,
-  }));
-  useGameStore.getState().combatCloseAndApplyResult();
+  useGameStore.getState().finishBoardingOpenWorld(true);
 
   st = useGameStore.getState();
   assert.equal(st.phase, 'naval', 'Winning boarding returns cleanly to Naval Battle');
@@ -1573,42 +1588,30 @@ test('Ship-Deck Boarding skirmish detonates Powder Keg / Swivel Shot hazards and
   useGameStore.getState().boardEnemyShip();
 
   let st = useGameStore.getState();
-  assert.equal(st.phase, 'combat');
-  assert.equal(st.combat?.arenaKind, 'ship-deck');
-  assert.ok((st.combat?.boardingMeta?.enemyHpPenaltyPct ?? 0) > 0, 'Store wires cannon barrage HP softening');
-  assert.equal(st.combat?.boardingMeta?.deckHazards.length, 2);
+  assert.equal(st.phase, 'playing');
+  assert.equal(st.openWorldFight?.arenaKind, 'ship-deck');
+  assert.ok((st.openWorldFight?.boardingMeta?.enemyHpPenaltyPct ?? 0) > 0, 'Store wires cannon barrage HP softening');
+  assert.equal(st.openWorldFight?.boardingMeta?.deckHazards.length, 2);
 
-  // Verify at least one enemy starts softened below maxHp
-  const enemiesBefore = st.combat!.combatants.filter((c) => c.team === 'enemy');
+  const enemiesBefore = st.openWorldFight!.enemies;
   assert.ok(enemiesBefore.some((e) => e.hp < e.maxHp), 'Enemy defenders start softened from prior cannon barrage');
 
-  // Ensure it is a party turn and detonate the Powder Keg hazard
-  const partyIdx = st.combat!.combatants.findIndex((c) => c.team === 'party');
-  useGameStore.setState((prev) => ({
-    combat: prev.combat ? { ...prev.combat, turnIndex: partyIdx } : null,
-  }));
-  const enemyTotalHpBefore = useGameStore
-    .getState()
-    .combat!.combatants.filter((c) => c.team === 'enemy')
-    .reduce((sum, e) => sum + e.hp, 0);
-
+  const enemyTotalHpBefore = enemiesBefore.reduce((sum, e) => sum + e.hp, 0);
   useGameStore.getState().combatTriggerDeckHazard('hazard-powder-keg');
   st = useGameStore.getState();
-  const enemyTotalHpAfter = st.combat!.combatants
-    .filter((c) => c.team === 'enemy')
-    .reduce((sum, e) => sum + e.hp, 0);
+  const enemyTotalHpAfter = st.openWorldFight!.enemies.reduce((sum, e) => sum + e.hp, 0);
   assert.ok(enemyTotalHpAfter < enemyTotalHpBefore, 'Detonating Enemy Powder Keg damages enemy defenders');
   assert.equal(
-    st.combat!.boardingMeta!.deckHazards.find((h) => h.id === 'hazard-powder-keg')?.used,
+    st.openWorldFight!.boardingMeta!.deckHazards.find((h) => h.id === 'hazard-powder-keg')?.used,
     true,
   );
 
-  // Verify tactical retreat cleanly returns to Naval Battle with hull scrape
   const hullBeforeRetreat = st.navalBattle!.playerShip.hull;
   useGameStore.getState().retreatFromBoarding();
   st = useGameStore.getState();
   assert.equal(st.phase, 'naval');
   assert.equal(st.combat, null);
+  assert.equal(st.openWorldFight, null);
   assert.equal(st.navalBattle!.playerShip.hull, Math.max(0, hullBeforeRetreat - 22));
 });
 

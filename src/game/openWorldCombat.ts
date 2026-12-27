@@ -15,6 +15,7 @@ import {
   resolveFightingStyle,
 } from '../data/schema';
 import {
+  BoardingDeckMeta,
   DiceRollEntry,
   RngFn,
   rollD20,
@@ -411,6 +412,10 @@ export interface OpenWorldFightState {
   fighterBuffs?: Record<string, ActiveArenaBuff[]>;
   /** Boss Encounter Mode overlay runtime (no separate AppPhase) */
   bossEncounter?: BossEncounterRuntime | null;
+  arenaKind?: 'island' | 'ship-deck';
+  boardingShipName?: string;
+  boardingEnemyShipId?: string;
+  boardingMeta?: BoardingDeckMeta;
 }
 
 let owSeq = 1;

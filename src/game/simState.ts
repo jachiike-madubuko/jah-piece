@@ -126,6 +126,9 @@ export interface SimWorldState {
   gomuTwoHanded: boolean;
   gomuR2: GomuR2State;
   gomuSoftLockPos: { x: number; y: number; z: number } | null;
+  escapeForkKey: string;
+  escapeForks: Array<{ id: string; x: number; y: number; z: number }>;
+  escapeForkLock: boolean;
   grappleAnchorsByIsland: Record<string, WorldGrappleAnchor[]>;
 
   // Live 3D roaming & combat crew companions (keyed by CrewMemberData.id)
@@ -217,6 +220,9 @@ export function createInitialSimState(): SimWorldState {
     gomuGatlingTargetId: null,
     gomuTwoHanded: false,
     gomuSoftLockPos: null,
+    escapeForkKey: '',
+    escapeForks: [],
+    escapeForkLock: false,
     gomuR2: {
       prevHeld: false,
       holdSec: 0,

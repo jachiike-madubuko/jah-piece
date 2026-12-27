@@ -29,6 +29,30 @@ export function escapeStatModifier(score: number): number {
   return Math.floor((score - 10) / 2);
 }
 
+/** Place one world marker per current escape choice, ahead of the player toward the pier. */
+export function placeEscapeForkMarkers(
+  player: { x: number; y: number; z: number },
+  pier: { x: number; z: number },
+  choices: Array<{ id: string }>,
+): Array<{ id: string; x: number; y: number; z: number }> {
+  const dx = pier.x - player.x;
+  const dz = pier.z - player.z;
+  const dist = Math.hypot(dx, dz) || 1;
+  const fx = dx / dist;
+  const fz = dz / dist;
+  const rx = -fz;
+  const rz = fx;
+  return choices.map((choice, idx) => {
+    const side = idx - (choices.length - 1) / 2;
+    return {
+      id: choice.id,
+      x: player.x + fx * 10 + rx * side * 4.5,
+      y: player.y,
+      z: player.z + fz * 10 + rz * side * 4.5,
+    };
+  });
+}
+
 export type EscapeTriggerReason =
   | 'non-allied-departure'
   | 'navy-in-sight'

@@ -47,7 +47,7 @@ import {
   StylizedShipMesh,
 } from './ProceduralModels';
 import { soundFx } from '../game/audio';
-import { getActiveCombatant } from '../game/combatEngine';
+import { clampPointToShipDeck, getActiveCombatant } from '../game/combatEngine';
 import { canBoardEnemyShip } from '../game/navalEngine';
 import {
   CAMPAIGN_PATROL_INTERCEPT_COOLDOWN_SEC,
@@ -77,6 +77,7 @@ import {
   getBuffSpeedMultiplier,
 } from '../game/arenaMechanics';
 import { getActiveStoryBeat } from '../game/storyEngine';
+import { placeEscapeForkMarkers } from '../game/escapeEngine';
 import {
   GEAR_PROFILES,
   GOMU_GATLING_TICK_SEC,
@@ -1671,22 +1672,8 @@ function WorldSimulationController() {
       return;
     }
 
-    // 2B. ESCAPE THE ISLAND CAMERA: Dramatic high-angle orbit overlooking island & getaway pier
-    if (state.phase === 'escape' && state.escapeState) {
-      const isl =
-        state.db.islands.find((i) => i.id === state.escapeState!.islandId) ??
-        state.db.islands[0];
-      const t = simWorld.elapsedTime * 0.24;
-      const orbitR = isl.radius + 26;
-      const cx = isl.travelPosition.x + Math.sin(t) * orbitR;
-      const cz = isl.travelPosition.z + Math.cos(t) * orbitR;
-      camera.position.set(cx, 26 + Math.sin(t * 1.3) * 2.4, cz);
-      camera.lookAt(isl.travelPosition.x, 4, isl.travelPosition.z + 6);
-      return;
-    }
-
     // 3. PAUSED / GAMEOVER: Freeze physics
-    if (state.phase !== 'playing') return;
+    if (state.phase !== 'playing' && state.phase !== 'escape') return;
 
     // Sample unified input
     const inp = inputController.sampleAndConsume(dt);
@@ -2522,7 +2509,17 @@ function WorldSimulationController() {
           simWorld.bossOutsideHardRingTimer = clamped.nextOutsideHardTimer;
         }
 
-        let nextTerrainH = getWorldTerrainHeight(islands, nextX, nextZ).height;
+        const boardingDeck = state.openWorldFight?.boardingMeta
+          ? state.openWorldFight.arenaCenter
+          : null;
+        if (boardingDeck) {
+          const clamped = clampPointToShipDeck(nextX, nextZ, boardingDeck);
+          nextX = clamped.x;
+          nextZ = clamped.z;
+        }
+        let nextTerrainH = boardingDeck
+          ? clampPointToShipDeck(nextX, nextZ, boardingDeck).y
+          : getWorldTerrainHeight(islands, nextX, nextZ).height;
         if ((Math.abs(kbStepX) > 0.01 || Math.abs(kbStepZ) > 0.01) && nextTerrainH <= 0.25) {
           nextX = simWorld.playerPos.x + moveDx;
           nextZ = simWorld.playerPos.z + moveDz;
@@ -2549,6 +2546,29 @@ function WorldSimulationController() {
         simWorld.playerPos.z = nextZ;
         const stepDist = Math.hypot(wishX, wishZ) * speed * dt;
         simWorld.walkDistance += stepDist;
+
+        if (state.phase === 'escape' && state.escapeState && !state.escapeState.outcome && !state.escapeState.pendingArena) {
+          const island = islands.find((i) => i.id === state.escapeState!.islandId) ?? islands[0];
+          const pier = getIslandDockWorldPos(island);
+          const forkKey = `${state.escapeState.turn}:${state.escapeState.activeSquadIndex}:${state.escapeState.currentChoices.map((c) => c.id).join(',')}`;
+          if (simWorld.escapeForkKey !== forkKey) {
+            simWorld.escapeForkKey = forkKey;
+            simWorld.escapeForks = placeEscapeForkMarkers(simWorld.playerPos, pier, state.escapeState.currentChoices);
+            simWorld.escapeForkLock = false;
+          }
+          if (!simWorld.escapeForkLock) {
+            const hit = simWorld.escapeForks.find(
+              (fork) => Math.hypot(fork.x - simWorld.playerPos.x, fork.z - simWorld.playerPos.z) <= 2.4,
+            );
+            if (hit) {
+              simWorld.escapeForkLock = true;
+              state.chooseEscapeAction(hit.id);
+            }
+          }
+        } else if (state.phase !== 'escape') {
+          simWorld.escapeForks = [];
+          simWorld.escapeForkKey = '';
+        }
 
         // Track Tutorial Mission 1 signals (walk, camera look/turn, jump/sprint) with throttled dispatch
         if (state.tutorial.active) {
@@ -4299,7 +4319,7 @@ function WorldSimulationController() {
       <group
         ref={shipRef}
         position={[simWorld.shipPos.x, simWorld.shipPos.y, simWorld.shipPos.z]}
-        visible={phase !== 'naval' && combat?.arenaKind !== 'ship-deck'}
+        visible={phase !== 'naval' && combat?.arenaKind !== 'ship-deck' && !openWorldFight?.boardingMeta}
       >
         <StylizedShipMesh
           variant="player"
@@ -4316,7 +4336,7 @@ function WorldSimulationController() {
       <group
         ref={patrolRef}
         position={[simWorld.patrolPos.x, simWorld.patrolPos.y, simWorld.patrolPos.z]}
-        visible={phase !== 'naval' && combat?.arenaKind !== 'ship-deck'}
+        visible={phase !== 'naval' && combat?.arenaKind !== 'ship-deck' && !openWorldFight?.boardingMeta}
       >
         <StylizedShipMesh variant="navy" sailOpen />
       </group>
@@ -4325,7 +4345,7 @@ function WorldSimulationController() {
       <group
         ref={rivalRef}
         position={[simWorld.rivalPos.x, simWorld.rivalPos.y, simWorld.rivalPos.z]}
-        visible={phase !== 'naval' && combat?.arenaKind !== 'ship-deck'}
+        visible={phase !== 'naval' && combat?.arenaKind !== 'ship-deck' && !openWorldFight?.boardingMeta}
       >
         <RivalShipMesh
           hullColor={saga2Spec.rivalHullColor}
@@ -4660,7 +4680,22 @@ export const OceanWorld = React.memo(function OceanWorld() {
         <PlacedStructuresLayer />
         <WorldSimulationController />
         {phase === 'playing' && <OpenSeaNavalLayer />}
-        {phase === 'playing' && openWorldFight && <OpenWorldFightLayer />}
+        {(phase === 'playing' || phase === 'escape') && openWorldFight && <OpenWorldFightLayer />}
+        {phase === 'playing' && openWorldFight?.boardingMeta && openWorldFight.arenaCenter && (
+          <group position={[openWorldFight.arenaCenter.x, 0, openWorldFight.arenaCenter.z]}>
+            <ShipDeckBoardingArenaMesh
+              enemyFaction={openWorldFight.boardingMeta.enemyFaction === 'navy' ? 'navy' : 'rival'}
+              barrageDamageRatio={openWorldFight.boardingMeta.barrageDamageRatio}
+            />
+          </group>
+        )}
+        {phase === 'escape' &&
+          simWorld.escapeForks.map((fork) => (
+            <mesh key={fork.id} position={[fork.x, fork.y + 1.2, fork.z]} rotation={[0, Math.PI / 4, 0]}>
+              <octahedronGeometry args={[0.55, 0]} />
+              <meshStandardMaterial color="#f4c96b" emissive="#d4a24c" emissiveIntensity={0.7} />
+            </mesh>
+          ))}
         {phase === 'naval' && <NavalBattleArenaLayer />}
         {phase === 'combat' && <TacticalCombatArenaLayer />}
       </Canvas>

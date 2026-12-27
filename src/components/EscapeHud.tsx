@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useMenuFocusNav } from '../hooks/useMenuFocusNav';
 import {
   Anchor,
   Clock,
@@ -642,7 +643,6 @@ function EscapeRouteLineChart({
 export function EscapeHud() {
   const phase = useGameStore((s) => s.phase);
   const escapeState = useGameStore((s) => s.escapeState);
-  const chooseEscapeAction = useGameStore((s) => s.chooseEscapeAction);
   const splitEscapeCrewAction = useGameStore((s) => s.splitEscapeCrewAction);
   const setEscapeBranchRoleAction = useGameStore((s) => s.setEscapeBranchRoleAction);
   const regroupEscapeCrewAction = useGameStore((s) => s.regroupEscapeCrewAction);
@@ -656,6 +656,12 @@ export function EscapeHud() {
   const [selectedBranchRole, setSelectedBranchRole] =
     useState<EscapeSelectableBranchRole>('rearguard_stall');
   const [hoveredChoiceId, setHoveredChoiceId] = useState<string | null>(null);
+  const hudRef = useRef<HTMLDivElement | null>(null);
+  useMenuFocusNav({
+    active: phase === 'escape' && Boolean(escapeState),
+    containerRef: hudRef,
+    orientation: 'grid',
+  });
 
   // Live 1Hz escape countdown while in Escape Mode (paused only on terminal outcome or pending ambush modal)
   useEffect(() => {
@@ -726,11 +732,12 @@ export function EscapeHud() {
 
   return (
     <div
+      ref={hudRef}
       data-testid="escape-mode-hud"
-      className="fixed inset-0 z-30 pointer-events-auto flex flex-col justify-between p-3 sm:p-4 bg-[#07111c]/72 overflow-y-auto nautical-scroll"
+      className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between p-3 sm:p-4"
     >
       {/* TOP BAR: ESCAPE CLOCK, WRONG PATHS GAUGE & DYNAMIC ROUTE + TIME LINE CHART */}
-      <div className="nautical-panel rounded-xl p-3 sm:p-4 max-w-[1260px] w-full mx-auto">
+      <div className="nautical-panel rounded-xl p-3 sm:p-4 max-w-[720px] w-full pointer-events-auto">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 mb-3 border-b border-[#d4a24c]/25">
           {/* Title & Trigger Reason */}
           <div className="min-w-0">
@@ -807,9 +814,9 @@ export function EscapeHud() {
       </div>
 
       {/* MIDDLE WORKSPACE: CREW BRANCH FORMATION (5 cols) · TACTICAL D20 CHOICES (7 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch gap-3 max-w-[1260px] w-full mx-auto my-3 flex-1 min-h-0">
+      <div className="grid grid-cols-1 lg:grid-cols-2 items-start gap-3 max-w-[720px] w-full my-3">
         {/* LEFT COLUMN (5 cols): Crew Squads, Multi-Member Branch Planner & Role Stances */}
-        <section className="lg:col-span-5 nautical-panel rounded-xl p-3.5 flex flex-col gap-3 h-full">
+        <section className="nautical-panel rounded-xl p-3.5 flex flex-col gap-3 pointer-events-auto">
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#d4a24c]/25">
             <div className="flex items-center gap-2 font-display font-bold text-sm text-[#f7eed9]">
               <Users className="w-4 h-4 text-[#f4c96b]" />
@@ -1086,7 +1093,7 @@ export function EscapeHud() {
         </section>
 
         {/* RIGHT COLUMN (7 cols): Active Turn D&D Path Choices + Latest d20 Roll Banner */}
-        <section className="lg:col-span-7 nautical-panel rounded-xl p-3.5 flex flex-col gap-3 h-full">
+        <section className="nautical-panel rounded-xl p-3.5 flex flex-col gap-3 pointer-events-auto">
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#d4a24c]/25">
             <div className="flex items-center gap-2 font-display font-bold text-sm text-[#f7eed9] min-w-0">
               <Dices className="w-4 h-4 text-[#f4c96b] shrink-0" />
@@ -1145,79 +1152,14 @@ export function EscapeHud() {
             </div>
           )}
 
-          {/* 3 Tactical Path & Branch Mission Choice Cards */}
-          <div className="space-y-2.5 flex-1">
-            {escapeState.currentChoices.map((choice, idx) => {
-              const proj = projectChoiceOnChart(escapeState, choice.id);
-              const totalMod = proj?.totalModifier ?? getSquadStatModifier(
-                escapeState.units,
-                activeSquad.memberIds,
-                choice.statKey,
-              );
-              const disabled = Boolean(escapeState.pendingArena || escapeState.outcome);
-              const isHovered = hoveredChoiceId === choice.id;
-
-              return (
-                <button
-                  key={choice.id}
-                  type="button"
-                  disabled={disabled}
-                  data-testid={`escape-choice-${idx}`}
-                  onMouseEnter={() => setHoveredChoiceId(choice.id)}
-                  onMouseLeave={() => setHoveredChoiceId((prev) => (prev === choice.id ? null : prev))}
-                  onFocus={() => setHoveredChoiceId(choice.id)}
-                  onBlur={() => setHoveredChoiceId((prev) => (prev === choice.id ? null : prev))}
-                  onClick={() => chooseEscapeAction(choice.id)}
-                  className={`w-full text-left rounded-lg p-3 border transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                    isHovered
-                      ? 'bg-[#1a344c] border-[#4fd1c5]'
-                      : idx === 0
-                        ? 'bg-[#152a3f] hover:bg-[#1c3752] border-[#f4c96b]/60'
-                        : 'bg-[#102233] hover:bg-[#173047] border-[#d4a24c]/30'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="font-display font-bold text-sm text-[#f7eed9] leading-snug">
-                      {choice.title}
-                    </div>
-                    <div className="font-mono-num text-xs font-bold text-[#f4c96b] shrink-0 whitespace-nowrap">
-                      1d20 {totalMod >= 0 ? `+${totalMod}` : totalMod} vs DC {choice.dc}
-                    </div>
-                  </div>
-                  <p className="text-xs text-[#c7d7e5] mt-1 leading-relaxed">{choice.subtitle}</p>
-                  {choice.synergyTag && (
-                    <div className="mt-1 text-[11px] font-mono-num font-semibold text-[#4fd1c5]">
-                      {choice.synergyTag}
-                    </div>
-                  )}
-                  <div className="mt-2 pt-2 border-t border-[#d4a24c]/15 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-mono-num">
-                    {proj && (
-                      <>
-                        <span className="text-[#f7eed9] font-semibold">
-                          {proj.passChancePct}% Pass
-                        </span>
-                        <span aria-hidden="true" className="text-[#5e7488]">·</span>
-                      </>
-                    )}
-                    <span className="text-[#4fd1c5]">
-                      Pass: +{choice.progressOnSuccess}% route
-                      {choice.bonusTimeOnSuccess ? `, +${choice.bonusTimeOnSuccess}s clock` : ''}
-                      {choice.clearsWrongPathOnSuccess ? ', -1 wrong path' : ''}
-                    </span>
-                    <span aria-hidden="true" className="text-[#5e7488]">·</span>
-                    <span className="text-[#f4c96b]">Cost: -{choice.timeCostSeconds}s</span>
-                    <span aria-hidden="true" className="text-[#5e7488]">·</span>
-                    <span className="text-[#f28479]">{choice.riskTag}</span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+          <p className="text-xs text-[#c7d7e5] px-1">
+            Walk into a gold fork marker to commit a path. The d20 still decides success.
+          </p>
         </section>
       </div>
 
       {/* FOLDABLE PURSUIT LOG BAR (concise latest line; expands on demand without stealing column width) */}
-      <div className="max-w-[1260px] w-full mx-auto">
+      <div className="max-w-[720px] w-full">
         <CompactFoldableLog
           title={`Pursuit Log · ${escapeState.arenasFought} Arenas`}
           testId="escape-pursuit-log"
@@ -1245,7 +1187,7 @@ export function EscapeHud() {
           data-testid="escape-ambush-modal"
           className="fixed inset-0 z-40 bg-[#050d16]/85 flex items-center justify-center p-4"
         >
-          <div className="nautical-panel rounded-xl p-6 max-w-lg w-full text-center border-[#e05246]">
+          <div className="nautical-panel rounded-xl p-6 max-w-lg w-full text-center border-[#e05246] pointer-events-auto">
             {escapeState.pendingArena.kind === 'vice_admiral' ? (
               <Skull className="w-12 h-12 text-[#ff6b5e] mx-auto mb-2" />
             ) : (
@@ -1276,7 +1218,7 @@ export function EscapeHud() {
               className="mt-5 w-full py-3 px-6 rounded-lg font-bold text-sm cursor-pointer bg-[#c84236] hover:bg-[#db5043] text-[#fff6e5] border border-[#f4c96b] transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
             >
               <Swords className="w-4 h-4" />
-              <span>Enter 3D Tactical Arena</span>
+              <span>Fight the Intercept</span>
             </button>
           </div>
         </div>
@@ -1288,7 +1230,7 @@ export function EscapeHud() {
           data-testid="escape-outcome-modal"
           className="fixed inset-0 z-40 bg-[#050d16]/86 flex items-center justify-center p-4"
         >
-          <div className="nautical-panel rounded-xl p-6 max-w-lg w-full text-center">
+          <div className="nautical-panel rounded-xl p-6 max-w-lg w-full text-center pointer-events-auto">
             {escapeState.outcome.status === 'escaped' ? (
               <Trophy className="w-12 h-12 text-[#f4c96b] mx-auto mb-2" />
             ) : (

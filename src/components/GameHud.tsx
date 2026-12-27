@@ -322,6 +322,10 @@ export function GameHud() {
   const openWorldTeamCombo = useGameStore((s) => s.openWorldTeamCombo);
   const openWorldDodge = useGameStore((s) => s.openWorldDodge);
   const openWorldFlee = useGameStore((s) => s.openWorldFlee);
+  const combatTriggerDeckHazard = useGameStore((s) => s.combatTriggerDeckHazard);
+  const combatFirePreBoardingSwivel = useGameStore((s) => s.combatFirePreBoardingSwivel);
+  const combatCutEnemyMastFlag = useGameStore((s) => s.combatCutEnemyMastFlag);
+  const retreatFromBoarding = useGameStore((s) => s.retreatFromBoarding);
   const triggerBossUltimate = useGameStore((s) => s.triggerBossUltimate);
   const bossRetryPrompt = useGameStore((s) => s.bossRetryPrompt);
   const retryBossEncounter = useGameStore((s) => s.retryBossEncounter);
@@ -418,7 +422,7 @@ export function GameHud() {
     return () => window.clearTimeout(t);
   }, [hpPct]);
 
-  if (phase !== 'playing' || activePanel) return null;
+  if ((phase !== 'playing' && !(phase === 'escape' && openWorldFight)) || activePanel) return null;
 
   const isGamepad = activeInputDevice === 'gamepad';
   const showStaminaWheel = shouldShowStaminaWheel({
@@ -866,6 +870,29 @@ export function GameHud() {
             size={44}
             visible={showStaminaWheel}
           />
+        </div>
+      )}
+
+      {openWorldFight?.boardingMeta && !activePanel && (
+        <div className="fixed left-1/2 top-16 -translate-x-1/2 z-20 pointer-events-auto flex flex-wrap items-center justify-center gap-1.5">
+          {(openWorldFight.boardingMeta.preBoardingSwivelShots ?? 0) > 0 && (
+            <button type="button" onClick={() => combatFirePreBoardingSwivel()} className="px-2 py-1 rounded text-xs bg-[#193b52] border border-[#4fd1c5]/50 text-[#e1f9ff]">
+              Swivel Shot ({openWorldFight.boardingMeta.preBoardingSwivelShots})
+            </button>
+          )}
+          {openWorldFight.boardingMeta.deckHazards.filter((h) => !h.used).map((hz) => (
+            <button key={hz.id} type="button" onClick={() => combatTriggerDeckHazard(hz.id)} className="px-2 py-1 rounded text-xs bg-[#5c3012] border border-[#f4c96b]/70 text-[#fff0cc]">
+              {hz.label}
+            </button>
+          ))}
+          {openWorldFight.boardingMeta.flagCutRequired && !openWorldFight.boardingMeta.flagCutDone && (
+            <button type="button" onClick={() => combatCutEnemyMastFlag()} className="px-2 py-1 rounded text-xs bg-[#152a3f] border border-[#d4a24c]/40 text-[#e5d8bc]">
+              Cut Flag
+            </button>
+          )}
+          <button type="button" onClick={() => retreatFromBoarding()} className="px-2 py-1 rounded text-xs bg-[#3a1515] border border-[#ff5b49]/50 text-[#ffd0c8]">
+            Cut Lines & Retreat
+          </button>
         </div>
       )}
 

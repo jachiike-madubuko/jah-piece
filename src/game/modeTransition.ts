@@ -173,10 +173,12 @@ export interface PayloadSnapshotInput {
 export function getBoardingParent(
   s: ModeSnapshot,
 ): 'dedicated_naval' | 'open_sea_naval' | null {
-  if (s.combat?.arenaKind !== 'ship-deck') return null;
-  if (s.combat.boardingMeta?.openSeaVesselId) return 'open_sea_naval';
+  const owBoarding = (s.openWorldFight as { boardingMeta?: { openSeaVesselId?: string } } | null)?.boardingMeta;
+  const boardingMeta = s.combat?.arenaKind === 'ship-deck' ? s.combat.boardingMeta : owBoarding;
+  if (!boardingMeta && s.combat?.arenaKind !== 'ship-deck') return null;
+  if (boardingMeta?.openSeaVesselId) return 'open_sea_naval';
   if (s.navalBattle != null) return 'dedicated_naval';
-  return null;
+  return boardingMeta ? 'open_sea_naval' : null;
 }
 
 /**
@@ -191,11 +193,14 @@ export function deriveUnderlyingMode(s: ModeSnapshot): Exclude<GameMode, 'paused
     return 'turn_based_combat';
   }
 
+  if ((s.openWorldFight as { boardingMeta?: unknown } | null)?.boardingMeta) return 'boarding';
+
   if (s.phase === 'naval' || (s.phase === 'paused' && s.navalBattle != null)) {
     return 'dedicated_naval';
   }
 
   if (s.phase === 'escape' || (s.phase === 'paused' && s.escapeState != null)) {
+    if (s.openWorldFight != null) return 'escape_arena';
     return 'escape';
   }
 
@@ -334,6 +339,8 @@ const ALLOWED_EDGES: Record<GameMode, ReadonlySet<GameMode>> = {
     'paused',
     'escape_arena',
     'escape',
+    'turn_based_combat',
+    'open_world_combat',
     'sailing',
     'exploration',
   ]),
@@ -416,12 +423,12 @@ export function checkTransitionAllowed(
     };
   }
 
-  // Hard block 4: Boarding never hands off to open-world combat.
-  if (from === 'boarding' && to === 'open_world_combat') {
+  // Hard block 4: Boarding stays real-time. No turn-based handoff.
+  if (from === 'boarding' && to === 'turn_based_combat') {
     return {
       ok: false,
-      code: 'BLOCKED_BOARDING_TO_OPEN_WORLD',
-      message: 'Ship-deck boarding stays Turn-Based! Complete or retreat from boarding to switch modes.',
+      code: 'BLOCKED_BOARDING_TO_TURN_BASED',
+      message: 'Ship-deck boarding stays real-time. Finish or retreat to leave the deck.',
     };
   }
 
@@ -498,6 +505,7 @@ function getInputScheme(mode: GameMode): 'menu' | 'on_foot' | 'sailing' | 'turn_
       return 'dedicated_naval';
     case 'turn_based_combat':
     case 'boarding':
+      return 'on_foot';
     case 'escape_arena':
       return 'turn_based';
     case 'escape':
@@ -580,8 +588,8 @@ export function planExitCleanup(
     return {
       flushInput: true,
       resetSimTransients: true,
-      clearOpenWorldFight: true,
-      clearCombat: false,
+      clearOpenWorldFight: false,
+      clearCombat: true,
       clearNavalBattle: false,
       clearEscapeState: true,
       clearOpenSeaCombat: true,
@@ -596,8 +604,8 @@ export function planExitCleanup(
     return {
       flushInput: true,
       resetSimTransients: true,
-      clearOpenWorldFight: true,
-      clearCombat: false,
+      clearOpenWorldFight: false,
+      clearCombat: true,
       clearNavalBattle: true,
       clearEscapeState: true,
       clearOpenSeaCombat: false,
@@ -612,8 +620,8 @@ export function planExitCleanup(
     return {
       flushInput: true,
       resetSimTransients: true,
-      clearOpenWorldFight: true,
-      clearCombat: false,
+      clearOpenWorldFight: false,
+      clearCombat: true,
       clearNavalBattle: true,
       clearEscapeState: false,
       clearOpenSeaCombat: true,
@@ -685,7 +693,7 @@ export function planExitCleanup(
       clearOpenWorldFight: true,
       clearCombat: false,
       clearNavalBattle: true,
-      clearEscapeState: true,
+      clearEscapeState: from !== 'escape_arena',
       clearOpenSeaCombat: true,
       clearLockOn: true,
       closePanels: true,
@@ -836,9 +844,9 @@ export function assertModeInvariants(s: ModeSnapshot): InvariantCheckResult {
   }
 
   // Invariant 3: openWorldFight implies playing or paused.
-  if (s.openWorldFight != null && s.phase !== 'playing' && s.phase !== 'paused') {
+  if (s.openWorldFight != null && s.phase !== 'playing' && s.phase !== 'paused' && s.phase !== 'escape') {
     violations.push(
-      `Invariant 3: openWorldFight requires phase 'playing' or 'paused' (found '${s.phase}').`,
+      `Invariant 3: openWorldFight requires phase 'playing', 'paused', or 'escape' (found '${s.phase}').`,
     );
   }
 
@@ -847,7 +855,7 @@ export function assertModeInvariants(s: ModeSnapshot): InvariantCheckResult {
     if (s.combat != null) {
       violations.push("Invariant 1/2: phase 'playing' must not carry a live combat blob.");
     }
-    if (s.navalBattle != null) {
+    if (s.navalBattle != null && !(s.openWorldFight as { boardingMeta?: unknown } | null)?.boardingMeta) {
       violations.push("Invariant 1/2: phase 'playing' must not carry a live navalBattle blob.");
     }
     if (s.escapeState != null) {
@@ -861,10 +869,14 @@ export function assertModeInvariants(s: ModeSnapshot): InvariantCheckResult {
   if (s.openWorldFight != null && s.combat != null) {
     violations.push('Invariant 1: openWorldFight and combat cannot coexist.');
   }
-  if (s.openWorldFight != null && s.navalBattle != null) {
+  if (
+    s.openWorldFight != null &&
+    s.navalBattle != null &&
+    !(s.openWorldFight as { boardingMeta?: unknown }).boardingMeta
+  ) {
     violations.push('Invariant 1: openWorldFight and navalBattle cannot coexist.');
   }
-  if (s.openWorldFight != null && s.escapeState != null) {
+  if (s.openWorldFight != null && s.escapeState != null && s.phase !== 'playing' && s.phase !== 'escape') {
     violations.push('Invariant 1: openWorldFight and escapeState cannot coexist.');
   }
   if (s.navalBattle != null && s.escapeState != null) {
