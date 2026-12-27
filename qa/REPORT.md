@@ -33,6 +33,10 @@ Run on 2026-12-26 with a simulated DualSense. A real controller has not been use
 | REQ-004 | With dialogue open, M, I, B, C, L and Tab do nothing; Escape still closes it | L opened the log over the scene | Shortcuts ignored; Escape closed it | Pass | `item2-panels.js` |
 | REQ-004 | Side panels close with Options, Circle and Escape; map closes with the touchpad | Worked | Worked for map, inventory, build, story, log, crew, craft, cook, quests, islands and data | Pass | `item2-panels.js`, `2-REQ-004-panels.png` |
 | REQ-004 | W, Space and Enter match the controller in dialogue | W already blocked by the loop after 2.2 | 0 m, no jump, next Space jumps | Pass | `item2-panels.js` |
+| Checkpoint | Open inventory, tutorial pop-up and PvP lobby freeze walking | Not tested | 0 m | Pass | `item2-checkpoint.js` |
+| Checkpoint | Sailing, a normal fight and a boss fight still respond | Not tested | Ship steered; fights walked about 5 m | Pass | `item2-checkpoint.js` |
+| Checkpoint | Phone 390x844: stick in dialogue moves 0 m | Not tested | 0.0 m | Pass | `2-REQ-004-phone.png` |
+| REQ-004 | Baseline checks 4 and 5 | 18.9 m and a jump | 0.0 m and 0.0 m/s up | Pass | `baseline.js` |
 
 ## Noticed, not fixed
 

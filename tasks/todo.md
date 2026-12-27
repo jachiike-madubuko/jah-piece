@@ -150,9 +150,9 @@ Cover the input paths outside the loop.
 
 ### Checkpoint after item 2
 
-- [ ] The character never moves behind an open screen.
-- [ ] Sailing, a normal fight and a boss fight still respond normally.
-- [ ] Item 2 is committed on its own local branch. Not pushed.
+- [x] The character never moves behind an open screen.
+- [x] Sailing, a normal fight and a boss fight still respond normally.
+- [x] Item 2 is committed on its own local branch. Not pushed.
 
 ## Item 3: Walk up and press Triangle (REQ-005)
 
