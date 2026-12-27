@@ -2445,7 +2445,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         }
         break;
       case 'story_anchor':
-        if (prompt.targetId && !state.openWorldFight) {
+        if (prompt.targetId && !state.openWorldFight && state.phase === 'playing') {
           state.openStoryBeatModal(prompt.targetId);
         }
         break;
@@ -5783,12 +5783,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
   closeStoryBeatModal: () => {
     const state = get();
-    const current = state.activeStoryBeatModalId;
     const pendingEscapeIsland = state.pendingPostBossEscapeIslandId;
-    if (current) {
-      simWorld.dismissedBeatAnchorId = current;
-      simWorld.autoTriggerCooldown = 2.5;
-    }
     set({ activeStoryBeatModalId: null, pendingPostBossEscapeIslandId: null });
     if (pendingEscapeIsland) {
       triggerPostBossEscapeOrDefer(pendingEscapeIsland, null);
@@ -5833,10 +5828,6 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const nextUnlockedIslands = Array.from(
       new Set([...state.unlockedIslands, ...res.unlockIslands]),
     );
-
-    simWorld.lastAutoTriggeredBeatId = null;
-    simWorld.dismissedBeatAnchorId = null;
-    simWorld.autoTriggerCooldown = 1.6;
 
     set({
       story: res.story,

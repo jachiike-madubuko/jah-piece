@@ -79,10 +79,6 @@ export interface SimWorldState {
   rivalYaw: number;
   rivalPhase: number;
 
-  // Story proximity auto-trigger hysteresis (prevents modal re-open loop when dismissed)
-  lastAutoTriggeredBeatId: string | null;
-  dismissedBeatAnchorId: string | null;
-  autoTriggerCooldown: number;
   seaGatePushToastCooldown: number;
 
   // High-speed DBZ dodge dash state
@@ -169,9 +165,6 @@ export function createInitialSimState(): SimWorldState {
     rivalYaw: 0.45,
     rivalPhase: 1.2,
 
-    lastAutoTriggeredBeatId: null,
-    dismissedBeatAnchorId: null,
-    autoTriggerCooldown: 0,
     seaGatePushToastCooldown: 0,
 
     cameraYaw: 0,

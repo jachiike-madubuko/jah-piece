@@ -204,18 +204,18 @@ Use the rule from 3.1 to draw or hold the right body.
 
 **Files:** `src/scene/OceanWorld.tsx`, `src/scene/IslandChunk.tsx`
 
-### [ ] 3.4 Remove automatic opening
+### [x] 3.4 Remove automatic opening
 
 Delete the distance trigger and the leftover state it used.
 
 **Acceptance criteria:**
-- [ ] No scene opens by itself on foot, while sailing, or after Set Sail.
-- [ ] All 17 beats can be started and finished.
-- [ ] Opening a beat from the campaign drawer still works.
+- [x] No scene opens by itself on foot, while sailing, or after Set Sail.
+- [x] All 17 beats can be started and finished.
+- [x] Opening a beat from the campaign drawer still works.
 
 **Verification:**
-- [ ] Search finds no `autoTriggerCooldown`, `dismissedBeatAnchorId` or `lastAutoTriggeredBeatId`
-- [ ] Browser: walk through all 17 beats
+- [x] Search finds no `autoTriggerCooldown`, `dismissedBeatAnchorId` or `lastAutoTriggeredBeatId`
+- [x] Browser: walk through all 17 beats
 
 **Depends on:** 3.3 | **Size:** S
 

@@ -49,6 +49,10 @@ Run on 2026-12-26 with a simulated DualSense. A real controller has not been use
 | REQ-005 | Triangle does not open a scene during a fight | Not tested | Scene stayed closed | Pass | `rules.test.ts`, `item3-prompt.js` |
 | REQ-005 | Six beats that had no speaker body now have one | Marker only | Eldon, Lyra and Mira stand at the marker | Pass | `3-REQ-005-beat-wc-land.png` and the other five beat shots |
 | REQ-005 | Recruited Kaelen waits at the marker; one body | Followed the player, 2.5 m off | Held at 0.0 m; one Kaelen drawn | Pass | `item3-speaker.js`, `3-REQ-005-kaelen.png` |
+| REQ-005 | No scene opens by itself on foot, sailing, or Set Sail | Set Sail opened beat-wc-land | None opened | Pass | `item3-no-auto.js`, `baseline.js` check 3 |
+| REQ-005 | All 17 beats start with Triangle and finish; drawer still opens a beat | Auto-open started them | All 17 completed; drawer opened beat-wc-land | Pass | `item3-beats.js` |
+| REQ-005 | Triangle during an escape opens no story scene | Triangle opened beat-wc-land | None | Pass | `item3-no-auto.js` |
+| Checkpoint | Recruit, craft, cook, chest and dock prompts still show | Not tested | All five showed | Pass | `item3-checkpoint.js`, `3-REQ-005.png` |
 
 ## Noticed, not fixed
 

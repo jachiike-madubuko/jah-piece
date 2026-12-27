@@ -1559,7 +1559,6 @@ function WorldSimulationController() {
     const state = useGameStore.getState();
     const saga2Isl = createSaga2PreviewIsland(state.saga2Biome);
     const islands = [...state.db.islands, ...TINY_INTERMEDIATE_ISLETS, tutorialIslandMemo, saga2Isl];
-    simWorld.autoTriggerCooldown = Math.max(0, simWorld.autoTriggerCooldown - dt);
     simWorld.seaGatePushToastCooldown = Math.max(0, simWorld.seaGatePushToastCooldown - dt);
 
     // Advance day/night clock smoothly
@@ -3967,32 +3966,8 @@ function WorldSimulationController() {
         }
       };
 
-      // Proximity Auto-Trigger for Active 3D Story Beat Anchor (with exit hysteresis)
       const activeBeatNow = getActiveStoryBeat(state.db, state.story);
       const beatAnchor = activeBeatNow ? getBeatWorldAnchor(state.db, activeBeatNow) : null;
-      if (beatAnchor) {
-        const px = state.isSailing ? simWorld.shipPos.x : simWorld.playerPos.x;
-        const pz = state.isSailing ? simWorld.shipPos.z : simWorld.playerPos.z;
-        const anchorDist = Math.hypot(px - beatAnchor.x, pz - beatAnchor.z);
-        const autoRadius = state.isSailing ? 16.0 : beatAnchor.triggerRadius;
-
-        if (simWorld.dismissedBeatAnchorId === beatAnchor.beatId && anchorDist > autoRadius + 5.5) {
-          simWorld.dismissedBeatAnchorId = null;
-        }
-
-        if (
-          !state.activePanel &&
-          !state.activeStoryBeatModalId &&
-          !state.openWorldFight &&
-          anchorDist <= autoRadius &&
-          simWorld.dismissedBeatAnchorId !== beatAnchor.beatId &&
-          simWorld.autoTriggerCooldown <= 0
-        ) {
-          simWorld.lastAutoTriggeredBeatId = beatAnchor.beatId;
-          simWorld.autoTriggerCooldown = 2.0;
-          state.openStoryBeatModal(beatAnchor.beatId);
-        }
-      }
 
       if (state.isSailing) {
         const dockPos = getIslandDockWorldPos(nearestIsland);
@@ -4176,7 +4151,12 @@ function WorldSimulationController() {
         }
 
         // Physical 3D Story Beat Anchor interact prompt. Wins over closer prompts within 4 m.
-        if (beatAnchor && beatAnchor.islandId === nearestIsland.id && !state.openWorldFight) {
+        if (
+          beatAnchor &&
+          beatAnchor.islandId === nearestIsland.id &&
+          !state.openWorldFight &&
+          state.phase === 'playing'
+        ) {
           storyTalkDist = Math.hypot(simWorld.playerPos.x - beatAnchor.x, simWorld.playerPos.z - beatAnchor.z);
           if (storyTalkDist <= STORY_TALK_RADIUS) {
             storyTalk = {
