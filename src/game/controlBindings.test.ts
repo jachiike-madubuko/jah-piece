@@ -365,3 +365,25 @@ test('Listening for a new button blocks menu navigation too, and ending it keeps
     assert.equal(ctrl.pollMenuNav(), 'cancel', 'Navigation resumes on the next press');
   });
 });
+
+test('L2 aims the slingshot and R2 fires only while aiming', () => {
+  withFakePad((setPressed) => {
+    const ctrl = new InputController();
+    ctrl.setControlSettings(createDefaultControlSettings('ps5_action_brawler'));
+    setPressed(6);
+    const aiming = ctrl.sampleAndConsume(0.016);
+    assert.equal(aiming.gomuAimHeld, true);
+    assert.equal(aiming.targetCycleNextJustPressed, false, 'L2 aim must not cycle lock targets');
+    setPressed(6, 7);
+    const fired = ctrl.sampleAndConsume(0.016);
+    assert.equal(fired.gomuFireJustPressed, true);
+    assert.equal(fired.gomuFireHeld, true);
+    assert.equal(fired.power2JustPressed, false, 'R2 must not fire Power Slot 2 while aiming');
+    setPressed();
+    ctrl.sampleAndConsume(0.016);
+    setPressed(7);
+    const power = ctrl.sampleAndConsume(0.016);
+    assert.equal(power.gomuAimHeld, false);
+    assert.equal(power.power2JustPressed, true, 'R2 still fires Power Slot 2 when L2 is up');
+  });
+});

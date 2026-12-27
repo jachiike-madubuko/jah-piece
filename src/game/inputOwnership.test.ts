@@ -56,6 +56,9 @@ test('the neutral snapshot has no movement, camera, buttons or held R2', () => {
   assert.equal(NEUTRAL_INPUT.bracketRotateX, 0);
   assert.equal(NEUTRAL_INPUT.zoomDelta, 0);
   assert.equal(NEUTRAL_INPUT.gomuGrappleHeld, false);
+  assert.equal(NEUTRAL_INPUT.gomuAimHeld, false);
+  assert.equal(NEUTRAL_INPUT.gomuFireHeld, false);
+  assert.equal(NEUTRAL_INPUT.gomuFireJustPressed, false);
   assert.equal(NEUTRAL_INPUT.gomuGrappleJustPressed, false);
   assert.equal(NEUTRAL_INPUT.jumpJustPressed, false);
   assert.equal(NEUTRAL_INPUT.dodgeJustPressed, false);
