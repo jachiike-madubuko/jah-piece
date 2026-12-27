@@ -223,9 +223,9 @@ Delete the distance trigger and the leftover state it used.
 
 ### Checkpoint after item 3
 
-- [ ] The first arc can be played from start to finish.
-- [ ] Recruiting, crafting, cooking, docking and chests still show their prompts.
-- [ ] Item 3 is committed on its own local branch. Not pushed.
+- [x] The first arc can be played from start to finish.
+- [x] Recruiting, crafting, cooking, docking and chests still show their prompts.
+- [x] Item 3 is committed on its own local branch. Not pushed.
 
 ## Item 4: Slingshot (REQ-007, REQ-008, REQ-009)
 
