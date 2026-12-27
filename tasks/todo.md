@@ -156,16 +156,16 @@ Cover the input paths outside the loop.
 
 ## Item 3: Walk up and press Triangle (REQ-005)
 
-### [ ] 3.1 Rule: who stands at the scene
+### [x] 3.1 Rule: who stands at the scene
 
 A pure function that takes a beat and the crew, and returns nobody, a crewmate, the waiting recruit, or a stand-in.
 
 **Acceptance criteria:**
-- [ ] Gives the expected answer for all 17 beats, with Kaelen both recruited and not.
-- [ ] The captain, or whoever is being played, returns nobody.
+- [x] Gives the expected answer for all 17 beats, with Kaelen both recruited and not.
+- [x] The captain, or whoever is being played, returns nobody.
 
 **Verification:**
-- [ ] Tests pass: `npx tsx --test src/game/storySpeaker.test.ts`
+- [x] Tests pass: `npx tsx --test src/game/storySpeaker.test.ts`
 
 **Depends on:** 0.1 | **Size:** S
 

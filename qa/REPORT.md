@@ -38,6 +38,13 @@ Run on 2026-12-26 with a simulated DualSense. A real controller has not been use
 | Checkpoint | Phone 390x844: stick in dialogue moves 0 m | Not tested | 0.0 m | Pass | `2-REQ-004-phone.png` |
 | REQ-004 | Baseline checks 4 and 5 | 18.9 m and a jump | 0.0 m and 0.0 m/s up | Pass | `baseline.js` |
 
+## Item 3: Walk up and press Triangle
+
+| Requirement | Check | Before | After | Result | Evidence |
+|---|---|---|---|---|---|
+| REQ-005 | Speaker body for all 17 beats, Kaelen recruited and not | No rule | Captain beats nobody; flashback uses the waiting recruit; others stand-in or crewmate | Pass | `storySpeaker.test.ts` |
+| REQ-005 | Captain, or whoever is being played, returns nobody | No rule | Nobody | Pass | `storySpeaker.test.ts` |
+
 ## Noticed, not fixed
 
 - On the arena pause screen, Options pauses but does not resume. Circle does. Same on `main`.
