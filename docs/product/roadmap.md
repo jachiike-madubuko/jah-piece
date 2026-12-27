@@ -186,3 +186,78 @@ The ongoing lore-to-mechanics R&D track runs in parallel and is not itself a cyc
 - **Scope boundary:** Specification only, for one representative boss. No new boss content.
 - **Researcher:** Yes.
 - **Proto:** Optional, for telegraph readability and camera behavior.
+
+## 6. Cycle 1 Status
+
+_Verified on `main` at commit `fc4481c` ("fix(gomu): tone down slingshot, shrink crew, and keep camera behind", December 26, 2026, 5:42 PM MT)._
+
+### Shipped
+
+- **C1-1 Mode-transition audit and contract.** The spec was merged in PR #7 (`docs/product/specs/mode-transition-contract.md`). The centralized mode-transition coordinator was built on `main` in commit `25d1668` (December 13, 2026) as `src/game/modeTransition.ts`, with tests in `src/game/modeTransition.test.ts`.
+- **C1-2 Distinct crew class fighting styles.** The spec and Google AI Studio prompt were merged in PRs #3 and #5, the prototype in PR #4, and the class kits were built on `main` in commit `0fc331a` (December 12, 2026). Issue #2 is closed.
+- **C1-5 Boss encounter mode.** The spec was merged in PR #10 (`docs/product/specs/boss-encounter-mode.md`) and the prototype in PR #11. Boss mode was built on `main` in commit `ca4af3f` (December 18, 2026) as `src/game/bossEncounter.ts`, with tests in `src/game/bossEncounter.test.ts`.
+
+### Open or not started
+
+- **C1-3 Crew swap and active-fighter control feel.** The spec was merged in PR #13 (`docs/product/specs/crew-swap-control.md`). The prototype in PR #15 (`prototypes/c1-3-crew-swap-control/`) is open while Jah reviews its feel. Jah chose manual tag-in: press `K` or `L` within 0.45 seconds after a swap. Crew swap is not yet built in `src/`. Issue #12 is open.
+- **C1-4 Canonical naval system decision.** Not started. It carries forward as backlog (see section 7).
+- Issues #6 (C1-1) and #9 (C1-5) are still open even though both features are built.
+
+### Stale pull requests
+
+- PR #8 (C1-1 Google AI Studio prompt) and PR #14 (C1-5 Google AI Studio prompt) are still open, but both features have since been built directly in Google AI Studio, so the prompts are stale. They are candidates to close without merging, pending Jah's decision.
+
+### Changes built outside the Cycle 1 plan (December 18 to 26, 2026)
+
+- Capt Jahffy, the captain, now uses Gomu (rubber Devil Fruit) combat in place of Gale Oathblade (`src/game/gomuCombat.ts`, commit `8022a24`). The kit in `src/data/classKits.json` is "Gumi no Fruit (Gomu)", and unknown roles now fall back to `gomu`. Later commits added Gears 2 to 5, a 5-hit Gatling, a 4-hit combo, Rocket slingshot, tree and building web-sling, and PS5 R2 tap, hold, and double-tap gestures.
+- PS5 DualSense support over WebHID and customizable control bindings (`src/game/dualSenseHid.ts`, `src/game/controlBindings.ts`, `src/components/ControlsRemapperModal.tsx`), plus PS5 sailing controls.
+- Zelda-style slate menu, tutorial overlay and tutorial engine, and a PS5-style story beat modal.
+- Vercel auto-deploy (`vercel.json`).
+- Open pull requests #16 (crosshair slingshot aim, tension tether, throwable rocks), #17 (open-world grunt groups, solid cover, Bastion dialogue), and #18 (slingshot arm, aim tell, rock grab, and R2/X mapping fixes) were opened on the evening of December 26, 2026 and are not merged. Cycle 2 specs should re-check `main` if any of them land.
+
+## 7. Candidate Cycle 2 Issues
+
+_Planned December 27, 2026 from Jah's Cycle 2 pillars: a polished campaign mode based on the manga and a separate free-roam mode; higher-fidelity (higher poly count) characters and world; custom play styles and controls for different classes such as fighter, swordsman, and mage; and D&D depth._
+
+As in Cycle 1, these are candidates, and only one should enter the cycle workflow at a time. Each issue follows the workflow in section 3. The ongoing lore-to-mechanics R&D track continues in parallel.
+
+**Backlog carried forward:** C1-4, the canonical naval system decision, remains in the backlog. It should be settled before Phase 4 naval depth work, and it may matter to C2-1 if campaign and free roam treat naval play differently.
+
+### C2-1: Campaign mode and free-roam mode split
+
+- **Goal:** Define two top-level play modes in the same world. Campaign mode is an authored, polished story flow through the manga-style arcs of Saga I ("Saga I: The Suncrest Horizon": The Taxman's Tide, Ashes of the Crimson Wake, and Shatter the Iron Sea-Gate). Free-roam mode is a separate sandbox where the player lives in the world, builds a crew, explores, and pursues side activities without the authored story sequence.
+- **Scope boundary:** Mode definition, entry points, save and state separation, and the list of systems each mode unlocks. It covers how the existing `src/data/story.json` content and `src/game/storyEngine.ts` are reused, and how each mode enters and leaves gameplay modes through the `src/game/modeTransition.ts` coordinator. It does not write new story content, change combat or naval rules, or redesign the world.
+- **Researcher:** Yes. Focus on auditing the current title screen (`src/components/TitleOverlay.tsx`, which today offers Set Sail, Battle Arena, and Continue Voyage), story progression and story save state, local and three-slot cloud saves (`/api/saves`), and the transition coordinator. Then specify main-menu entry points, separate save slots or save namespaces for campaign and free roam, which systems each mode unlocks (story beats, boss arenas, escape sequences, naval play, crew recruitment, treasure and gear activities), how free roam handles story-gated content, and reference patterns from games that separate story and sandbox play.
+- **Proto:** No, unless the spec finds that the menu flow or mode entry needs a feel test. This is primarily a structure and state-design question.
+- **Dependencies:** None blocking. Should come first because C2-3 and C2-4 need to know which modes and contexts their controls and tactical rules apply to. C1-3 crew swap and C1-4 naval are related but not blocking.
+
+### C2-2: Visual fidelity upgrade for characters and world
+
+- **Goal:** Raise the visual fidelity of characters and the world, including higher polygon counts, while keeping the game playable in desktop and mobile browsers.
+- **Scope boundary:** Audit, art direction, asset pipeline decision, and performance budgets. The first implementation slice, if approved, should upgrade a limited set of assets (for example the player crew character and one island) rather than the whole world. It does not change gameplay rules.
+- **Researcher:** Yes. Focus on auditing the current procedural models (`src/scene/ProceduralModels.tsx`, `src/scene/OceanWorld.tsx`, `src/scene/IslandChunk.tsx`, `src/scene/textures.ts`), which are built from primitive geometries and canvas-generated textures, with instancing already used for island trees, rocks, and cliffs. Compare asset pipeline options: glTF/GLB models, Draco or meshopt compression, level of detail, instancing, texture budgets and compression, and hosting on S3-compatible Neon Object Storage. Propose performance budgets for desktop and mobile web (frame rate, draw calls, triangles, texture memory, download size) and an art direction consistent with the One Piece-inspired style.
+- **Proto:** Yes. A runnable slice is needed to compare the current look against a higher-fidelity version and to measure performance on desktop and mobile before committing to a pipeline.
+- **Dependencies:** None blocking. Best scheduled after C2-1, C2-3, and C2-4 so the fidelity targets reflect the camera distances and readability needs of campaign, free roam, class combat, and turn-based play. Open PRs #16, #17, and #18 touch `src/scene/` files, so the audit baseline should be re-checked.
+
+### C2-3: Class play styles and controls
+
+- **Goal:** Give each class a custom play style and control scheme, covering move sets and input behavior for fighter, swordsman, mage, marksman, and the other crew styles, so that switching characters changes how the game is played and controlled.
+- **Scope boundary:** Per-class move sets, control mappings, and the relationship between class and Devil Fruit powers. It builds on the C1-2 spec (`docs/product/specs/crew-class-fighting-styles.md`) and uses the Gomu kit (`src/game/gomuCombat.ts`) as the reference for a deeply customized kit. It folds in the C1-3 crew swap outcome, including manual tag-in with `K` or `L` within 0.45 seconds after a swap. It does not add new crew members or change story content.
+- **Researcher:** Yes. Focus on reconciling the C1-2 role-to-style mapping now that Capt Jahffy is a Gomu user instead of Gale Oathblade, and deciding whether Devil Fruit powers are a layer on top of a class or a class of their own. Define per-class control schemes across keyboard, PS5 DualSense, and touch through the existing bindings system (`src/game/controlBindings.ts`, `src/game/dualSenseHid.ts`, `src/components/ControlsRemapperModal.tsx`), including class-specific gestures such as the Gomu R2 tap, hold, and double-tap. Map each class to Jah's categories (fighter, swordsman, mage, marksman, and others).
+- **Proto:** Yes. Control schemes and class feel need a runnable test with keyboard, controller, and touch before Google AI Studio implementation.
+- **Dependencies:** Benefits from C2-1 defining the play contexts. Depends on the C1-3 prototype outcome in PR #15 and Jah's feel tweaks, because crew swap decides how the player moves between class control schemes. Open PRs #16 and #18 change Gomu slingshot aim and R2/X mapping, so the Gomu reference controls should be re-checked if they merge.
+
+### C2-4: D&D tactical depth
+
+- **Goal:** Deepen turn-based tactical combat so it feels like a D&D encounter: meaningful action economy, positioning, terrain and cover, status synergies, and class abilities that matter in turn-based fights.
+- **Scope boundary:** Turn-based rules and readability, building on the existing `src/game/combatEngine.ts` systems (d20 rolls, initiative, movement, opportunity reactions, cover, height advantage, area-of-effect powers, bonus actions, and status effects). Includes making it clear to the player when and why a fight is open-world or turn-based. It does not redesign open-world real-time combat beyond that handoff, and it does not add new story encounters.
+- **Researcher:** Yes. Focus on auditing current turn-based rules and the open-world to turn-based conversion, then specifying action economy, positioning and terrain interactions, status synergies, how each class kit (including Gomu) expresses itself in turn-based play, and the rules and UI cues for when fights use each combat mode.
+- **Proto:** Optional. Useful if the spec proposes a new action economy, terrain interaction, or mode-choice presentation whose readability needs a runnable test.
+- **Dependencies:** Should follow C2-3, because turn-based class abilities depend on the reconciled class list and the Devil Fruit layer decision. Related to Phase 2 of this roadmap. Open PR #17 adds open-world grunt groups and solid cover, which may affect cover and encounter design if merged.
+
+### Recommended order
+
+1. **C2-1 Campaign mode and free-roam mode split.** It defines the top-level structure and play contexts that the other Cycle 2 work plugs into, and it is mainly a design and state question that does not depend on the open prototype or pull requests.
+2. **C2-3 Class play styles and controls.** It builds directly on shipped C1-2 work and the new Gomu kit, and it can start once Jah's C1-3 crew swap feel tweaks are settled.
+3. **C2-4 D&D tactical depth.** Turn-based class abilities depend on the class list and Devil Fruit decision from C2-3.
+4. **C2-2 Visual fidelity upgrade.** It is independent of the rules work, but scheduling it last lets its art direction and camera and readability budgets reflect the final campaign, free-roam, class, and tactical designs.
