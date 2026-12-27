@@ -107,6 +107,7 @@ import {
   stepGomuLaunchCharge,
   gomuLaunchHitsEnemy,
   computeGomuForwardLaunch,
+  loadGomuSlingTuning,
   computeGomuItemFlick,
   computeGomuRockThrow,
   gomuArmShoulderOffset,
@@ -2622,6 +2623,7 @@ function WorldSimulationController() {
             tension: Math.max(simWorld.gomuTension, charged * 7),
             charge: charged,
             bothArms: simWorld.gomuArms.left.grabbed && simWorld.gomuArms.right.grabbed,
+            tuning: loadGomuSlingTuning(),
           });
           simWorld.playerVel.x = launch.vx;
           simWorld.playerVel.y = launch.vy;

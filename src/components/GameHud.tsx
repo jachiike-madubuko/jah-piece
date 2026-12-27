@@ -29,7 +29,15 @@ import {
   X,
 } from 'lucide-react';
 import { ActivePanel, getActiveCrewMember, getCurrentBountyTier, useGameStore } from '../game/store';
-import { gomuSightHudPoint, isGomuUser } from '../game/gomuCombat';
+import {
+  DEFAULT_GOMU_SLING_TUNING,
+  exportGomuSlingTuning,
+  gomuSightHudPoint,
+  isGomuUser,
+  loadGomuSlingTuning,
+  saveGomuSlingTuning,
+  type GomuSlingTuning,
+} from '../game/gomuCombat';
 import { simWorld } from '../game/simState';
 import { inputController } from '../game/input';
 import { ControlActionId, getActionPromptBadge } from '../game/controlBindings';
@@ -388,6 +396,13 @@ export function GameHud() {
     return () => window.cancelAnimationFrame(frame);
   }, []);
   void gomuSightTick;
+  const [slingTuning, setSlingTuning] = useState<GomuSlingTuning>(() => loadGomuSlingTuning());
+  const [slingExport, setSlingExport] = useState('');
+  const updateSlingTuning = (patch: Partial<GomuSlingTuning>) => {
+    const next = { ...slingTuning, ...patch };
+    setSlingTuning(next);
+    saveGomuSlingTuning(next);
+  };
 
   const activeFighter = getActiveCrewMember(db, activeCrewId);
   const activeBossRuntime = openWorldFight?.bossEncounter ?? null;
@@ -2015,6 +2030,88 @@ export function GameHud() {
             className="fixed left-1/2 top-20 z-30 -translate-x-1/2 pointer-events-none px-3 py-1.5 rounded-md bg-[#07111c]/85 border border-[#2dd4bf]/70 text-xs font-bold tracking-wider text-[#99f6e4] shadow"
           >
             L2 LEFT ARM · R2 RIGHT ARM · TAP YANK · HOLD GRAB · X LAUNCH
+          </div>
+        )}
+
+        {!pvpActive && !activePanel && !isSailing && isGomuUser(activeFighter) && (
+          <div
+            data-testid="ow-slingshot-tuning"
+            className="fixed left-4 top-28 z-30 w-56 pointer-events-auto px-3 py-2 rounded-md bg-[#07111c]/90 border border-[#2dd4bf]/50 text-[11px] text-[#f5ebd6] shadow"
+          >
+            <div className="font-bold tracking-wider text-[#99f6e4] mb-1">SLING POWER</div>
+            <label className="flex items-center justify-between gap-2 mb-1">
+              <span>Launch {slingTuning.launchStrength.toFixed(1)}</span>
+              <input
+                data-testid="ow-sling-launch-strength"
+                type="range"
+                min={4}
+                max={40}
+                step={0.5}
+                value={slingTuning.launchStrength}
+                onChange={(e) => updateSlingTuning({ launchStrength: Number(e.target.value) })}
+              />
+            </label>
+            <label className="flex items-center justify-between gap-2 mb-1">
+              <span>Wind {slingTuning.windBackScale.toFixed(2)}</span>
+              <input
+                data-testid="ow-sling-wind-back"
+                type="range"
+                min={0}
+                max={1.2}
+                step={0.02}
+                value={slingTuning.windBackScale}
+                onChange={(e) => updateSlingTuning({ windBackScale: Number(e.target.value) })}
+              />
+            </label>
+            <label className="flex items-center justify-between gap-2 mb-2">
+              <span>Both arms {slingTuning.bothArmBoost.toFixed(2)}</span>
+              <input
+                data-testid="ow-sling-both-arms"
+                type="range"
+                min={1}
+                max={3.5}
+                step={0.05}
+                value={slingTuning.bothArmBoost}
+                onChange={(e) => updateSlingTuning({ bothArmBoost: Number(e.target.value) })}
+              />
+            </label>
+            <div className="flex gap-1">
+              <button
+                type="button"
+                data-testid="ow-sling-export"
+                className="px-2 py-0.5 rounded bg-[#134e4a] text-[#99f6e4]"
+                onClick={async () => {
+                  const json = exportGomuSlingTuning(slingTuning);
+                  setSlingExport(json);
+                  try {
+                    await navigator.clipboard.writeText(json);
+                  } catch {
+                    // Clipboard can fail in insecure contexts; the text box still shows the numbers.
+                  }
+                }}
+              >
+                Copy numbers
+              </button>
+              <button
+                type="button"
+                className="px-2 py-0.5 rounded bg-white/10"
+                onClick={() => {
+                  setSlingTuning({ ...DEFAULT_GOMU_SLING_TUNING });
+                  saveGomuSlingTuning(DEFAULT_GOMU_SLING_TUNING);
+                  setSlingExport('');
+                }}
+              >
+                Reset
+              </button>
+            </div>
+            {slingExport && (
+              <textarea
+                data-testid="ow-sling-export-text"
+                readOnly
+                className="mt-2 w-full h-20 bg-black/40 text-[10px] p-1 rounded"
+                value={slingExport}
+              />
+            )}
           </div>
         )}
 

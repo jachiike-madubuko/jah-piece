@@ -777,16 +777,73 @@ export function stepGomuArmTrigger(params: {
   };
 }
 
+export interface GomuSlingTuning {
+  launchStrength: number;
+  windBackScale: number;
+  bothArmBoost: number;
+}
+
+export const GOMU_SLING_TUNING_KEY = 'jahpiece_gomu_sling_tuning_v1';
+
+export const DEFAULT_GOMU_SLING_TUNING: GomuSlingTuning = {
+  launchStrength: 16,
+  windBackScale: 0.28,
+  bothArmBoost: 1.7,
+};
+
+export function clampGomuSlingTuning(raw: Partial<GomuSlingTuning> | null | undefined): GomuSlingTuning {
+  const launchStrength = Number(raw?.launchStrength);
+  const windBackScale = Number(raw?.windBackScale);
+  const bothArmBoost = Number(raw?.bothArmBoost);
+  return {
+    launchStrength: Number.isFinite(launchStrength)
+      ? Math.max(4, Math.min(40, launchStrength))
+      : DEFAULT_GOMU_SLING_TUNING.launchStrength,
+    windBackScale: Number.isFinite(windBackScale)
+      ? Math.max(0, Math.min(1.2, windBackScale))
+      : DEFAULT_GOMU_SLING_TUNING.windBackScale,
+    bothArmBoost: Number.isFinite(bothArmBoost)
+      ? Math.max(1, Math.min(3.5, bothArmBoost))
+      : DEFAULT_GOMU_SLING_TUNING.bothArmBoost,
+  };
+}
+
+export function loadGomuSlingTuning(): GomuSlingTuning {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return { ...DEFAULT_GOMU_SLING_TUNING };
+    const raw = window.localStorage.getItem(GOMU_SLING_TUNING_KEY);
+    if (!raw) return { ...DEFAULT_GOMU_SLING_TUNING };
+    return clampGomuSlingTuning(JSON.parse(raw) as Partial<GomuSlingTuning>);
+  } catch {
+    return { ...DEFAULT_GOMU_SLING_TUNING };
+  }
+}
+
+export function saveGomuSlingTuning(tuning: GomuSlingTuning): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(GOMU_SLING_TUNING_KEY, JSON.stringify(clampGomuSlingTuning(tuning)));
+  } catch {
+    // Ignore storage quota or restricted-iframe errors
+  }
+}
+
+export function exportGomuSlingTuning(tuning: GomuSlingTuning = loadGomuSlingTuning()): string {
+  return JSON.stringify(clampGomuSlingTuning(tuning), null, 2);
+}
+
 export function computeGomuForwardLaunch(params: {
   yaw: number;
   tension: number;
   charge: number;
   bothArms?: boolean;
+  tuning?: GomuSlingTuning;
 }): { vx: number; vy: number; vz: number } {
-  const wind = Math.min(2.4, Math.max(0, params.tension) / 5);
-  const arms = params.bothArms ? 1.55 : 1;
+  const tuning = clampGomuSlingTuning(params.tuning ?? DEFAULT_GOMU_SLING_TUNING);
+  const wind = Math.max(0, params.tension) * tuning.windBackScale;
+  const arms = params.bothArms ? tuning.bothArmBoost : 1;
   const scale = (0.85 + wind + Math.max(0, params.charge) * 1.15) * arms;
-  const speed = GOMU_SLINGSHOT_SPEED_BOOST * 1.35 * scale;
+  const speed = tuning.launchStrength * scale;
   return {
     vx: Math.sin(params.yaw) * speed,
     vy: GOMU_SLINGSHOT_UPWARD_BOOST * Math.min(1.8, scale),

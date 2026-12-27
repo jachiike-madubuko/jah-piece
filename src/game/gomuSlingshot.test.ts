@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   GOMU_R2_HOLD_THRESHOLD_SEC,
   computeGomuForwardLaunch,
+  DEFAULT_GOMU_SLING_TUNING,
+  exportGomuSlingTuning,
   computeGomuItemFlick,
   computeGomuRockThrow,
   emptyGomuArmTrigger,
@@ -181,6 +183,76 @@ test('both arms launch harder than one arm at the same wind-back', () => {
   const one = computeGomuForwardLaunch({ yaw: 0, tension: 8, charge: 0.4, bothArms: false });
   const two = computeGomuForwardLaunch({ yaw: 0, tension: 8, charge: 0.4, bothArms: true });
   assert.ok(Math.hypot(two.vx, two.vy, two.vz) > Math.hypot(one.vx, one.vy, one.vz) + 3);
+});
+
+test('raising launch strength makes the same wind-back launch faster', () => {
+  const base = computeGomuForwardLaunch({
+    yaw: 0,
+    tension: 8,
+    charge: 0,
+    bothArms: false,
+    tuning: DEFAULT_GOMU_SLING_TUNING,
+  });
+  const stronger = computeGomuForwardLaunch({
+    yaw: 0,
+    tension: 8,
+    charge: 0,
+    bothArms: false,
+    tuning: { ...DEFAULT_GOMU_SLING_TUNING, launchStrength: DEFAULT_GOMU_SLING_TUNING.launchStrength + 8 },
+  });
+  assert.ok(stronger.vz > base.vz + 4);
+});
+
+test('raising wind-back scale makes a taut launch faster than a slack one', () => {
+  const slack = computeGomuForwardLaunch({
+    yaw: 0,
+    tension: 2,
+    charge: 0,
+    bothArms: false,
+    tuning: { ...DEFAULT_GOMU_SLING_TUNING, windBackScale: 0.4 },
+  });
+  const taut = computeGomuForwardLaunch({
+    yaw: 0,
+    tension: 12,
+    charge: 0,
+    bothArms: false,
+    tuning: { ...DEFAULT_GOMU_SLING_TUNING, windBackScale: 0.4 },
+  });
+  assert.ok(taut.vz > slack.vz + 6);
+});
+
+test('raising both-arm boost makes two arms launch harder', () => {
+  const mild = computeGomuForwardLaunch({
+    yaw: 0,
+    tension: 8,
+    charge: 0,
+    bothArms: true,
+    tuning: { ...DEFAULT_GOMU_SLING_TUNING, bothArmBoost: 1.2 },
+  });
+  const hard = computeGomuForwardLaunch({
+    yaw: 0,
+    tension: 8,
+    charge: 0,
+    bothArms: true,
+    tuning: { ...DEFAULT_GOMU_SLING_TUNING, bothArmBoost: 2.2 },
+  });
+  assert.ok(hard.vz > mild.vz + 4);
+});
+
+test('export lists the three slingshot power numbers', () => {
+  const json = exportGomuSlingTuning({
+    launchStrength: 18,
+    windBackScale: 0.35,
+    bothArmBoost: 1.8,
+  });
+  const parsed = JSON.parse(json) as {
+    launchStrength: number;
+    windBackScale: number;
+    bothArmBoost: number;
+  };
+  assert.equal(parsed.launchStrength, 18);
+  assert.equal(parsed.windBackScale, 0.35);
+  assert.equal(parsed.bothArmBoost, 1.8);
 });
 
 test('right stick flick sends a grabbed item off facing', () => {
