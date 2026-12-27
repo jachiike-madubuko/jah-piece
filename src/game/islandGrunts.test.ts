@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSeedDatabase } from '../data/database';
+import { useGameStore } from './store';
+import { simWorld } from './simState';
 import { getIslandLocalHeight, sampleIslandRiver } from './worldMath';
 import {
   GRUNT_AGGRO_RADIUS,
@@ -228,4 +230,63 @@ test('open sight within 8.5m starts a group fight; blocked sight does not; strik
     strikeTargetId: living[0].id,
   });
   assert.equal(strike, true);
+});
+
+test('store starts a grunt group without teleport, pays one group, and clears after both groups die', () => {
+  useGameStore.getState().resetNewVoyage();
+  const island = islandById('windward-cay');
+  const group = useGameStore.getState().islandGruntRuntime['windward-cay'][0];
+  simWorld.playerPos.x = island.travelPosition.x + group.openStand.x;
+  simWorld.playerPos.z = island.travelPosition.z + group.openStand.z;
+  const before = { x: simWorld.playerPos.x, z: simWorld.playerPos.z };
+
+  useGameStore.getState().startIslandGruntFight('windward-cay', 'wc-g1');
+  const fight = useGameStore.getState().openWorldFight;
+  assert.ok(fight);
+  assert.equal(fight!.gruntGroupId, 'wc-g1');
+  assert.equal(fight!.enemies.length, 2);
+  assert.equal(simWorld.playerPos.x, before.x);
+  assert.equal(simWorld.playerPos.z, before.z);
+
+  useGameStore.setState((s) => ({
+    openWorldFight: s.openWorldFight
+      ? { ...s.openWorldFight, enemies: s.openWorldFight.enemies.map((e) => ({ ...e, hp: 0 })) }
+      : null,
+  }));
+  useGameStore.getState().openWorldStepSimulation(0.05, useGameStore.getState().openWorldFight!.enemies, []);
+  assert.equal(useGameStore.getState().openWorldFight, null);
+  assert.equal(useGameStore.getState().clearedEncounters.includes('enc-windward-skirmish'), false);
+  assert.equal(
+    useGameStore.getState().islandGruntRuntime['windward-cay'][0].members.every((m) => m.hp <= 0),
+    true,
+  );
+
+  useGameStore.getState().startIslandGruntFight('windward-cay', 'wc-g2');
+  useGameStore.setState((s) => ({
+    openWorldFight: s.openWorldFight
+      ? { ...s.openWorldFight, enemies: s.openWorldFight.enemies.map((e) => ({ ...e, hp: 0 })) }
+      : null,
+  }));
+  useGameStore.getState().openWorldStepSimulation(0.05, useGameStore.getState().openWorldFight!.enemies, []);
+  assert.equal(useGameStore.getState().clearedEncounters.includes('enc-windward-skirmish'), true);
+});
+
+test('grunt startCombatEncounter doors stay closed; bastion still starts', () => {
+  useGameStore.getState().resetNewVoyage();
+  useGameStore.getState().startCombatEncounter('enc-windward-skirmish');
+  assert.equal(useGameStore.getState().openWorldFight, null);
+  useGameStore.getState().startCombatEncounter('enc-bastion-commander');
+  assert.ok(useGameStore.getState().openWorldFight?.bossEncounter);
+});
+
+test('boss dialogue opens first and close without confirm does not start the fight', () => {
+  useGameStore.getState().resetNewVoyage();
+  useGameStore.getState().openBossEncounterDialogue('enc-bastion-commander');
+  assert.equal(useGameStore.getState().activeStoryBeatModalId, 'beat-bs-captain-fight');
+  assert.equal(useGameStore.getState().openWorldFight, null);
+  useGameStore.getState().closeStoryBeatModal();
+  assert.equal(useGameStore.getState().openWorldFight, null);
+  useGameStore.getState().openBossEncounterDialogue('enc-bastion-commander');
+  useGameStore.getState().launchStoryBeatEncounter('beat-bs-captain-fight');
+  assert.ok(useGameStore.getState().openWorldFight?.bossEncounter);
 });

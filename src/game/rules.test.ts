@@ -340,7 +340,7 @@ test('open-world free-roam combat enforces ability cooldowns, executes d20 hit &
   // 5. Store Combat Mode Toggle: Open-World vs Turn-Based
   useGameStore.getState().resetNewVoyage();
   assert.equal(useGameStore.getState().combatMode, 'open-world');
-  useGameStore.getState().startCombatEncounter('enc-windward-skirmish');
+  useGameStore.getState().startCombatEncounter('enc-bastion-commander');
   assert.equal(useGameStore.getState().phase, 'playing');
   assert.ok(useGameStore.getState().openWorldFight !== null);
 
@@ -441,7 +441,7 @@ test('J/K/L/I attack slot mapping, Team Combo scaling, AI ally combat/healing, l
   assert.equal(useGameStore.getState().recruitCrewMember('kaelen-voss'), true);
   assert.ok(simWorld.companions['kaelen-voss'], 'Recruiting Kaelen should spawn him in simWorld.companions');
 
-  useGameStore.getState().startCombatEncounter('enc-windward-skirmish');
+  useGameStore.getState().startIslandGruntFight('windward-cay', 'wc-g1');
   const rowanMaxDodges = useGameStore.getState().openWorldFight!.maxDodgeCharges;
   useGameStore.getState().setActiveCrewMember('kaelen-voss');
   assert.equal(useGameStore.getState().activeCrewId, 'kaelen-voss');
@@ -1650,7 +1650,7 @@ test('story talk prompt wins over a closer crewmate, and only within 4 m', () =>
 
 test('Triangle does not open a story scene during a fight', () => {
   useGameStore.getState().resetNewVoyage();
-  useGameStore.getState().startCombatEncounter('enc-windward-skirmish');
+  useGameStore.getState().startIslandGruntFight('windward-cay', 'wc-g1');
   useGameStore.setState({
     nearbyPrompt: {
       id: 'story-beat-wc-land',

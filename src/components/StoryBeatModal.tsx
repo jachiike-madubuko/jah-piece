@@ -427,7 +427,13 @@ export function StoryBeatModal() {
                 >
                   <span className="inline-flex items-center gap-2">
                     <Swords className="w-4 h-4" />
-                    Launch Showdown ({combatMode === 'open-world' ? 'Open-World' : 'Turn-Based'})
+                    {beat.encounterId === 'enc-bastion-commander'
+                      ? 'Begin Showdown'
+                      : beat.encounterId === 'enc-windward-skirmish' ||
+                          beat.encounterId === 'enc-saltspire-garrison' ||
+                          beat.encounterId === 'enc-cinderwake-raiders'
+                        ? 'Find the Patrol'
+                        : `Launch Showdown (${combatMode === 'open-world' ? 'Open-World' : 'Turn-Based'})`}
                   </span>
                   {focusedIndex === 0 && <Ps5ButtonBadge glyph="✕" tone="cross" />}
                 </button>

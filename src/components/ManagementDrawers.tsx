@@ -107,6 +107,7 @@ export function ManagementDrawers({
   const clearBuiltObjects = useGameStore((s) => s.clearBuiltObjects);
   const fastTravelToIsland = useGameStore((s) => s.fastTravelToIsland);
   const startCombatEncounter = useGameStore((s) => s.startCombatEncounter);
+  const openBossEncounterDialogue = useGameStore((s) => s.openBossEncounterDialogue);
   const acceptQuest = useGameStore((s) => s.acceptQuest);
   const changeIslandControl = useGameStore((s) => s.changeIslandControl);
   const saveGame = useGameStore((s) => s.saveGame);
@@ -1224,13 +1225,13 @@ export function ManagementDrawers({
                           {unlocked ? 'Fast Travel' : 'Sail to Unlock'}
                         </button>
 
-                        {isl.encounterId && !cleared && (
+                        {isl.encounterId && !cleared && isl.encounterId === 'enc-bastion-commander' && (
                           <button
                             type="button"
-                            onClick={() => startCombatEncounter(isl.encounterId!)}
+                            onClick={() => openBossEncounterDialogue(isl.encounterId!)}
                             className="px-3 py-1.5 rounded text-xs font-bold bg-[#c84236] hover:bg-[#dc5144] text-[#fff6e5] flex items-center justify-center gap-1 cursor-pointer"
                           >
-                            <Swords className="w-3.5 h-3.5" /> Engage Combat
+                            <Swords className="w-3.5 h-3.5" /> Challenge Vane
                           </button>
                         )}
                       </div>
@@ -1373,13 +1374,13 @@ export function ManagementDrawers({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        {isl.encounterId && (
+                        {isl.encounterId === 'enc-bastion-commander' && (
                           <button
                             type="button"
-                            onClick={() => startCombatEncounter(isl.encounterId!)}
+                            onClick={() => openBossEncounterDialogue(isl.encounterId!)}
                             className="px-2.5 py-1 rounded text-[11px] font-bold bg-[#1d3e59] hover:bg-[#275375] text-[#f5ebd6] flex items-center gap-1 cursor-pointer"
                           >
-                            <Swords className="w-3 h-3" /> Challenge Garrison
+                            <Swords className="w-3 h-3" /> Challenge Vane
                           </button>
                         )}
                         {/* Quick gather nearby starter resources for testing/convenience */}
@@ -2325,11 +2326,17 @@ export function ManagementDrawers({
                 <div className="pt-2 border-t border-[#d4a24c]/20 space-y-1.5">
                   <div className="text-xs text-[#9ec7d8]">Instant Tactical Combat Test:</div>
                   <div className="flex flex-wrap gap-1.5">
-                    {db.encounters.map((enc) => (
+                    {db.encounters
+                      .filter((enc) => enc.id !== 'enc-windward-skirmish' && enc.id !== 'enc-saltspire-garrison' && enc.id !== 'enc-cinderwake-raiders')
+                      .map((enc) => (
                       <button
                         key={enc.id}
                         type="button"
-                        onClick={() => startCombatEncounter(enc.id)}
+                        onClick={() =>
+                          enc.id === 'enc-bastion-commander'
+                            ? openBossEncounterDialogue(enc.id)
+                            : startCombatEncounter(enc.id)
+                        }
                         className="px-2.5 py-1 rounded text-[11px] font-semibold bg-[#183148] hover:bg-[#254969] text-[#f5ebd6] border border-[#d4a24c]/30 cursor-pointer"
                       >
                         {enc.name}

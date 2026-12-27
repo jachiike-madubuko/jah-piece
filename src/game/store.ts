@@ -109,6 +109,17 @@ import {
   endBossUltimateCutscene,
 } from './bossEncounter';
 import {
+  IslandGruntRuntime,
+  bossDialogueBeatId,
+  createIslandGruntRuntime,
+  findAggroGruntGroup,
+  findStrikeGruntTarget,
+  groupIsAlive,
+  isBossIslandEncounter,
+  isGruntIslandEncounter,
+  livingMembers,
+} from './islandGrunts';
+import {
   convertOpenWorldFightToTurnBased,
   convertTurnBasedToOpenWorldFight,
 } from './modeHandoff';
@@ -449,6 +460,7 @@ export interface GameStoreState {
   navalBattle: NavalBattleState | null;
   openSeaNaval: OpenSeaNavalState;
   openWorldFight: OpenWorldFightState | null;
+  islandGruntRuntime: IslandGruntRuntime;
   escapeState: EscapeState | null;
   pausedFromPhase: AppPhase | null;
   lastOutcome: 'victory' | 'defeat' | null;
@@ -585,6 +597,10 @@ export interface GameStoreState {
     encounterId: string,
     opts?: { entrySource?: BossEntrySource; rivalCrewId?: string | null },
   ) => void;
+  startIslandGruntFight: (islandId: string, groupId: string) => void;
+  tickIslandGruntAggro: () => void;
+  tryStrikeIdleGrunt: () => boolean;
+  openBossEncounterDialogue: (encounterId: string) => void;
   openWorldAttack: (powerId?: string) => void;
   openWorldTeamCombo: () => void;
   openWorldDodge: (
@@ -884,6 +900,48 @@ const INITIAL_SEED_DB = createSeedDatabase();
 const INITIAL_STORY_STATE = createInitialStorySaveState(INITIAL_SEED_DB);
 const INITIAL_CREW_AUTONOMY = createInitialCrewAutonomyMap(INITIAL_SEED_DB, INITIAL_STORY_STATE);
 
+function markClearedGruntGroupsDead(
+  runtime: IslandGruntRuntime,
+  clearedEncounters: string[],
+): IslandGruntRuntime {
+  const next: IslandGruntRuntime = {};
+  for (const [islandId, groups] of Object.entries(runtime)) {
+    next[islandId] = groups.map((group) => {
+      if (!clearedEncounters.includes(group.encounterId)) return group;
+      return {
+        ...group,
+        members: group.members.map((member) => ({ ...member, hp: 0 })),
+      };
+    });
+  }
+  return next;
+}
+
+function syncGruntGroupFromFight(
+  runtime: IslandGruntRuntime,
+  fight: OpenWorldFightState,
+): IslandGruntRuntime {
+  if (!fight.gruntGroupId) return runtime;
+  const next: IslandGruntRuntime = {};
+  for (const [islandId, groups] of Object.entries(runtime)) {
+    next[islandId] = groups.map((group) => {
+      if (group.id !== fight.gruntGroupId) return group;
+      return {
+        ...group,
+        members: group.members.map((member) => {
+          const foe = fight.enemies.find((e) => e.gruntMemberId === member.id);
+          if (!foe) return member;
+          return {
+            ...member,
+            hp: Math.max(0, foe.hp),
+          };
+        }),
+      };
+    });
+  }
+  return next;
+}
+
 function syncDocumentPhaseState(phase: AppPhase): void {
   if (typeof document !== 'undefined') {
     document.body.dataset.state =
@@ -1153,6 +1211,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         navalBattle: null,
         escapeState: null,
         openWorldFight: null,
+        islandGruntRuntime: markClearedGruntGroupsDead(
+          createIslandGruntRuntime(hydratedDb),
+          parsed.clearedEncounters,
+        ),
         openSeaNaval: createInitialOpenSeaNavalState(),
         lockOnEnabled: false,
         lockedTargetId: null,
@@ -1274,9 +1336,21 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         },
       };
     });
-    const cleared = state.clearedEncounters.includes(fight.encounterId)
-      ? state.clearedEncounters
-      : [...state.clearedEncounters, fight.encounterId];
+    const gruntRuntime = fight.gruntGroupId
+      ? syncGruntGroupFromFight(state.islandGruntRuntime, {
+          ...fight,
+          enemies: fight.enemies.map((e) => ({ ...e, hp: 0 })),
+        })
+      : state.islandGruntRuntime;
+    const gruntGroups = fight.gruntGroupId
+      ? Object.values(gruntRuntime).flat().filter((g) => g.encounterId === fight.encounterId)
+      : [];
+    const gruntIslandCleared =
+      !fight.gruntGroupId || gruntGroups.every((g) => !groupIsAlive(g));
+    const cleared =
+      gruntIslandCleared && !state.clearedEncounters.includes(fight.encounterId)
+        ? [...state.clearedEncounters, fight.encounterId]
+        : state.clearedEncounters;
 
     if (fight.encounterId === 'enc-navy-patrol-sea') {
       simWorld.patrolPos.x = 75;
@@ -1294,6 +1368,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       bounty: state.bounty + totalBounty,
       inventory: nextInv,
       clearedEncounters: cleared,
+      islandGruntRuntime: gruntRuntime,
       db: { ...nextDb, crew: rewardedCrew },
     });
     soundFx.playVictory();
@@ -1302,7 +1377,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       'gold',
     );
     recordDeferredRivalBossOutcome(fight.bossEncounter, 'won');
-    if (encounter) {
+    if (encounter && gruntIslandCleared) {
       state.progressQuestObjective('combat', encounter.id, 1);
       if (encounter.victoryControlShift) {
         state.changeIslandControl(encounter.islandId, encounter.victoryControlShift, 'Garrison Defeated');
@@ -1315,7 +1390,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       encounter?.id === 'enc-bastion-commander' ||
       encounter?.id === 'enc-saltspire-garrison' ||
       encounter?.id === 'enc-cinderwake-raiders';
-    if (wasBossClash) {
+    if (wasBossClash && gruntIslandCleared) {
       triggerPostBossEscapeOrDefer(encounter?.islandId ?? fight.islandId, fight.bossEncounter);
     }
   };
@@ -1381,6 +1456,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     navalBattle: null,
     openSeaNaval: createInitialOpenSeaNavalState(),
     openWorldFight: null,
+    islandGruntRuntime: createIslandGruntRuntime(INITIAL_SEED_DB),
     escapeState: null,
     pausedFromPhase: null,
     lastOutcome: null,
@@ -2436,6 +2512,11 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         break;
       case 'encounter':
         if (prompt.targetId) {
+          if (isGruntIslandEncounter(prompt.targetId)) break;
+          if (isBossIslandEncounter(prompt.targetId)) {
+            state.openBossEncounterDialogue(prompt.targetId);
+            break;
+          }
           state.startCombatEncounter(prompt.targetId);
         }
         break;
@@ -3172,6 +3253,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
   startCombatEncounter: (encounterId, opts) => {
     const state = get();
+    if (isGruntIslandEncounter(encounterId)) return;
     const isTutorialSpar = encounterId === TUTORIAL_ENCOUNTER_ID;
     const encounter: EncounterData | undefined = isTutorialSpar
       ? createTutorialSparEncounter()
@@ -3318,9 +3400,100 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     }
   },
 
+  startIslandGruntFight: (islandId, groupId) => {
+    const state = get();
+    if (state.openWorldFight || state.phase !== 'playing' || state.activePanel) return;
+    const island = state.db.islands.find((i) => i.id === islandId);
+    const group = (state.islandGruntRuntime[islandId] ?? []).find((g) => g.id === groupId);
+    if (!island || !group || !groupIsAlive(group)) return;
+    if (state.clearedEncounters.includes(group.encounterId)) return;
+    const encounter = state.db.encounters.find((e) => e.id === group.encounterId);
+    if (!encounter) return;
+    const living = livingMembers(group);
+    const fightEncounter = { ...encounter, enemyIds: living.map((m) => m.enemyId) };
+    const activeFighter = getActiveCrewMember(state.db, state.activeCrewId);
+    const ok = transitionToMode('open_world_combat', 'start_encounter', ({ cleanupPatch }) => {
+      const owFight = createOpenWorldFightState({
+        encounter: fightEncounter,
+        activeFighter,
+        squad: state.db.crew.filter((c) => c.recruited),
+        enemiesDb: state.db.enemies,
+        classKitsDb: state.db.classKits,
+        centerPos: {
+          x: island.travelPosition.x + group.anchorX,
+          y: Math.max(0.5, getWorldTerrainHeight(state.db.islands, island.travelPosition.x + group.anchorX, island.travelPosition.z + group.anchorZ).height),
+          z: island.travelPosition.z + group.anchorZ,
+        },
+        getGroundHeight: (x, z) => getWorldTerrainHeight(state.db.islands, x, z).height,
+        gruntGroupId: group.id,
+        spawnPositions: living.map((m) => ({
+          x: island.travelPosition.x + m.localX,
+          z: island.travelPosition.z + m.localZ,
+          hp: m.hp,
+          gruntMemberId: m.id,
+        })),
+      });
+      set({
+        ...cleanupPatch,
+        phase: 'playing',
+        activePanel: null,
+        activeStoryBeatModalId: null,
+        isSailing: false,
+        hudMode: 'walk',
+        currentIslandId: island.id,
+        openWorldFight: owFight,
+        combat: null,
+        navalBattle: null,
+        escapeState: null,
+      });
+    });
+    if (!ok) return;
+    soundFx.playDiceRoll();
+    state.pushToast(
+      `Team Clash: ${encounter.name}! [J] Strike · [K/L] Powers · [I] Burst · [R] Aim Mode · [U] Dodge`,
+      'crimson',
+    );
+  },
+
+  tickIslandGruntAggro: () => {
+    const state = get();
+    if (state.openWorldFight || state.phase !== 'playing' || state.isSailing || state.activePanel) return;
+    if (state.activeStoryBeatModalId) return;
+    const hit = findAggroGruntGroup({
+      player: { x: simWorld.playerPos.x, z: simWorld.playerPos.z },
+      runtime: state.islandGruntRuntime,
+      islands: state.db.islands,
+      clearedEncounters: state.clearedEncounters,
+    });
+    if (hit) get().startIslandGruntFight(hit.island.id, hit.group.id);
+  },
+
+  tryStrikeIdleGrunt: () => {
+    const state = get();
+    if (state.openWorldFight || state.phase !== 'playing' || state.isSailing) return false;
+    const hit = findStrikeGruntTarget({
+      player: { x: simWorld.playerPos.x, z: simWorld.playerPos.z },
+      runtime: state.islandGruntRuntime,
+      islands: state.db.islands,
+      clearedEncounters: state.clearedEncounters,
+    });
+    if (!hit) return false;
+    get().startIslandGruntFight(hit.island.id, hit.group.id);
+    return true;
+  },
+
+  openBossEncounterDialogue: (encounterId) => {
+    const beatId = bossDialogueBeatId(encounterId);
+    if (!beatId) return;
+    get().openStoryBeatModal(beatId);
+  },
+
   openWorldAttack: (powerId) => {
     const state = get();
-    if (!state.openWorldFight || state.phase !== 'playing') return;
+    if (!state.openWorldFight || state.phase !== 'playing') {
+      if (state.phase === 'playing' && !state.openWorldFight) get().tryStrikeIdleGrunt();
+      return;
+    }
     const actor = getActiveCrewMember(state.db, state.activeCrewId);
     const weapon = state.db.weapons.find((w) => w.id === actor.weaponId) ?? state.db.weapons[0];
     const power = powerId ? state.db.powers.find((p) => p.id === powerId) : undefined;
@@ -3494,83 +3667,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         state.pushToast(`PvP Arena: Team A Victory (${state.pvpConfig.format.toUpperCase()})!`, 'gold');
         return;
       }
-      const encounter = state.db.encounters.find((e) => e.id === res.fight.encounterId);
-      const totalXp = res.fight.enemies.reduce((sum, e) => sum + e.xpReward, 0);
-      const totalGold = res.fight.enemies.reduce((sum, e) => sum + e.goldDrop, 0);
-      const totalBounty = res.fight.enemies.reduce((sum, e) => sum + e.bountyIncrease, 0);
-      const nextInv = { ...state.inventory };
-      for (const e of res.fight.enemies) {
-        for (const l of e.lootTable) {
-          nextInv[l.itemId] = (nextInv[l.itemId] ?? 0) + l.qty;
-        }
-      }
-
-      const nextCrew = nextDb.crew.map((member) => {
-        if (!member.recruited) return member;
-        const newXp = member.xp + totalXp;
-        const newLevel = Math.max(member.level, Math.floor(newXp / 150) + 1);
-        const maxHp = member.stats.maxHp + (newLevel > member.level ? 6 : 0);
-        return {
-          ...member,
-          xp: newXp,
-          level: newLevel,
-          loyalty: Math.min(100, member.loyalty + 4),
-          stats: {
-            ...member.stats,
-            maxHp,
-            hp: Math.max(Math.round(maxHp * 0.35), member.stats.hp),
-            stamina: member.stats.maxStamina,
-          },
-        };
-      });
-
-      const cleared = state.clearedEncounters.includes(res.fight.encounterId)
-        ? state.clearedEncounters
-        : [...state.clearedEncounters, res.fight.encounterId];
-
-      if (res.fight.encounterId === 'enc-navy-patrol-sea') {
-        simWorld.patrolPos.x = 75;
-        simWorld.patrolPos.z = -110;
-        simWorld.patrolChasing = false;
-      }
-
-      set({
-        openWorldFight: null,
-        lockedTargetId: null,
-        lockedTargetLabel: null,
-        lastOutcome: 'victory',
-        gold: state.gold + totalGold,
-        bounty: state.bounty + totalBounty,
-        inventory: nextInv,
-        clearedEncounters: cleared,
-        db: { ...nextDb, crew: nextCrew },
-      });
-      soundFx.playVictory();
-      state.pushToast(
-        `Team Victory! +${totalGold}G, +${totalXp} XP, Bounty +${totalBounty.toLocaleString()}!`,
-        'gold',
-      );
-      if (encounter) {
-        state.progressQuestObjective('combat', encounter.id, 1);
-        if (encounter.victoryControlShift) {
-          state.changeIslandControl(encounter.islandId, encounter.victoryControlShift, 'Garrison Defeated');
-        }
-        get().applyStoryCombatOutcome(encounter.id, 'won');
-      }
-      // Post-Boss Pursuit: if clearing a boss/garrison on a non-allied island or with Navy in sight -> Escape Mode!
-      const afterWinState = get();
-      const battleIsland =
-        afterWinState.db.islands.find((i) => i.id === (encounter?.islandId ?? afterWinState.currentIslandId)) ??
-        afterWinState.db.islands[0];
-      const wasBossClash =
-        res.fight.enemies.some((e) => e.isBoss) ||
-        encounter?.id === 'enc-bastion-commander' ||
-        encounter?.id === 'enc-saltspire-garrison' ||
-        encounter?.id === 'enc-cinderwake-raiders';
-      if (wasBossClash && battleIsland) {
-        recordDeferredRivalBossOutcome(res.fight.bossEncounter, 'won');
-        triggerPostBossEscapeOrDefer(battleIsland.id, res.fight.bossEncounter);
-      }
+      finalizeOpenWorldVictory(res.fight, nextDb);
       return;
     }
 
@@ -3697,74 +3794,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         state.pushToast(`PvP Arena: Team A Combo Finish (${state.pvpConfig.format.toUpperCase()})!`, 'gold');
         return;
       }
-      const encounter = state.db.encounters.find((e) => e.id === res.fight.encounterId);
-      const totalXp = res.fight.enemies.reduce((sum, e) => sum + e.xpReward, 0);
-      const totalGold = res.fight.enemies.reduce((sum, e) => sum + e.goldDrop, 0);
-      const totalBounty = res.fight.enemies.reduce((sum, e) => sum + e.bountyIncrease, 0);
-      const nextInv = { ...state.inventory };
-      for (const e of res.fight.enemies) {
-        for (const l of e.lootTable) {
-          nextInv[l.itemId] = (nextInv[l.itemId] ?? 0) + l.qty;
-        }
-      }
-      const nextCrew = nextDb.crew.map((member) => {
-        if (!member.recruited) return member;
-        const newXp = member.xp + totalXp;
-        const newLevel = Math.max(member.level, Math.floor(newXp / 150) + 1);
-        const maxHp = member.stats.maxHp + (newLevel > member.level ? 6 : 0);
-        return {
-          ...member,
-          xp: newXp,
-          level: newLevel,
-          loyalty: Math.min(100, member.loyalty + 6),
-          stats: {
-            ...member.stats,
-            maxHp,
-            hp: Math.max(Math.round(maxHp * 0.35), member.stats.hp),
-            stamina: member.stats.maxStamina,
-          },
-        };
-      });
-      const cleared = state.clearedEncounters.includes(res.fight.encounterId)
-        ? state.clearedEncounters
-        : [...state.clearedEncounters, res.fight.encounterId];
-
-      set({
-        openWorldFight: null,
-        lockedTargetId: null,
-        lockedTargetLabel: null,
-        lastOutcome: 'victory',
-        gold: state.gold + totalGold,
-        bounty: state.bounty + totalBounty,
-        inventory: nextInv,
-        clearedEncounters: cleared,
-        db: { ...nextDb, crew: nextCrew },
-      });
-      state.pushToast(
-        `TEAM COMBO FINISH! +${totalGold}G, +${totalXp} XP, Bounty +${totalBounty.toLocaleString()}!`,
-        'gold',
-      );
-      if (encounter) {
-        state.progressQuestObjective('combat', encounter.id, 1);
-        if (encounter.victoryControlShift) {
-          state.changeIslandControl(encounter.islandId, encounter.victoryControlShift, 'Garrison Defeated');
-        }
-        get().applyStoryCombatOutcome(encounter.id, 'won');
-      }
-      // Post-Boss Pursuit check
-      const afterWinState = get();
-      const battleIsland =
-        afterWinState.db.islands.find((i) => i.id === (encounter?.islandId ?? afterWinState.currentIslandId)) ??
-        afterWinState.db.islands[0];
-      const wasBossClash =
-        res.fight.enemies.some((e) => e.isBoss) ||
-        encounter?.id === 'enc-bastion-commander' ||
-        encounter?.id === 'enc-saltspire-garrison' ||
-        encounter?.id === 'enc-cinderwake-raiders';
-      if (wasBossClash && battleIsland) {
-        recordDeferredRivalBossOutcome(res.fight.bossEncounter, 'won');
-        triggerPostBossEscapeOrDefer(battleIsland.id, res.fight.bossEncounter);
-      }
+      finalizeOpenWorldVictory(res.fight, nextDb, undefined, 'TEAM COMBO FINISH!');
       return;
     }
 
@@ -4212,75 +4242,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         state.pushToast(`PvP Arena: Team A Victory (${state.pvpConfig.format.toUpperCase()})!`, 'gold');
         return;
       }
-      const encounter = state.db.encounters.find((e) => e.id === fight.encounterId);
-      const totalXp = fight.enemies.reduce((s, e) => s + e.xpReward, 0);
-      const totalGold = fight.enemies.reduce((s, e) => s + e.goldDrop, 0);
-      const totalBounty = fight.enemies.reduce((s, e) => s + e.bountyIncrease, 0);
-      const nextInv = { ...state.inventory };
-      for (const e of fight.enemies) {
-        for (const l of e.lootTable) {
-          nextInv[l.itemId] = (nextInv[l.itemId] ?? 0) + l.qty;
-        }
-      }
-      const rewardedCrew = nextCrew.map((member) => {
-        if (!member.recruited) return member;
-        const newXp = member.xp + totalXp;
-        const newLevel = Math.max(member.level, Math.floor(newXp / 150) + 1);
-        const maxHp = member.stats.maxHp + (newLevel > member.level ? 6 : 0);
-        return {
-          ...member,
-          xp: newXp,
-          level: newLevel,
-          loyalty: Math.min(100, member.loyalty + 4),
-          stats: {
-            ...member.stats,
-            maxHp,
-            hp: Math.max(Math.round(maxHp * 0.35), member.stats.hp),
-            stamina: member.stats.maxStamina,
-          },
-        };
-      });
-      const cleared = state.clearedEncounters.includes(fight.encounterId)
-        ? state.clearedEncounters
-        : [...state.clearedEncounters, fight.encounterId];
-      set({
-        openWorldFight: null,
-        lockedTargetId: null,
-        lockedTargetLabel: null,
-        activeCrewId: nextActiveCrewId,
-        gold: state.gold + totalGold,
-        bounty: state.bounty + totalBounty,
-        inventory: nextInv,
-        clearedEncounters: cleared,
-        lastOutcome: 'victory',
-        db: { ...state.db, crew: rewardedCrew },
-      });
-      soundFx.playVictory();
-      state.pushToast(
-        `Team Victory! +${totalGold}G, +${totalXp} XP, Bounty +${totalBounty.toLocaleString()}!`,
-        'gold',
-      );
-      if (encounter) {
-        state.progressQuestObjective('combat', encounter.id, 1);
-        if (encounter.victoryControlShift) {
-          state.changeIslandControl(encounter.islandId, encounter.victoryControlShift, 'Garrison Defeated');
-        }
-        get().applyStoryCombatOutcome(encounter.id, 'won');
-      }
-      // Post-Boss Pursuit check
-      const afterWinState = get();
-      const battleIsland =
-        afterWinState.db.islands.find((i) => i.id === (encounter?.islandId ?? afterWinState.currentIslandId)) ??
-        afterWinState.db.islands[0];
-      const wasBossClash =
-        fight.enemies.some((e) => e.isBoss) ||
-        encounter?.id === 'enc-bastion-commander' ||
-        encounter?.id === 'enc-saltspire-garrison' ||
-        encounter?.id === 'enc-cinderwake-raiders';
-      if (wasBossClash && battleIsland) {
-        recordDeferredRivalBossOutcome(fight.bossEncounter, 'won');
-        triggerPostBossEscapeOrDefer(battleIsland.id, fight.bossEncounter);
-      }
+      finalizeOpenWorldVictory(fight, { ...state.db, crew: nextCrew }, nextActiveCrewId);
       return;
     }
 
@@ -4323,10 +4285,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       return;
     }
     const targetMode: GameMode = state.isSailing ? 'sailing' : 'exploration';
+    const fledFight = state.openWorldFight;
     const ok = transitionToMode(targetMode, 'open_world_flee', ({ cleanupPatch }) => {
       set({
         ...cleanupPatch,
         openWorldFight: null,
+        islandGruntRuntime: fledFight
+          ? syncGruntGroupFromFight(state.islandGruntRuntime, fledFight)
+          : state.islandGruntRuntime,
         lockOnEnabled: false,
         lockedTargetId: null,
         lockedTargetLabel: null,
@@ -5893,6 +5859,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const state = get();
     const beat = state.db.story?.beats.find((b) => b.id === beatId);
     if (!beat || !beat.encounterId) return;
+    if (isGruntIslandEncounter(beat.encounterId)) {
+      state.pushToast('Find the patrol on the island. No battle gate.', 'navy');
+      return;
+    }
     // Routed through startCombatEncounter's coordinator guard so active naval/escape
     // cannot be clobbered and story modal/panel close atomically on entry.
     state.startCombatEncounter(beat.encounterId, { entrySource: 'story' });
@@ -6017,6 +5987,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         navalBattle: null,
         openSeaNaval: createInitialOpenSeaNavalState(),
         openWorldFight: null,
+        islandGruntRuntime: createIslandGruntRuntime(freshDb),
         escapeState: null,
         pausedFromPhase: null,
         pvpActive: false,
