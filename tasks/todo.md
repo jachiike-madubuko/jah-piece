@@ -262,17 +262,17 @@ Extend the R2 gesture so each press remembers its target and can start only one 
 
 **Files:** `src/game/gomuCombat.ts`, `src/game/gomuCombat.test.ts`, `src/game/simState.ts`
 
-### [ ] 4.3 The game uses the new latch rule
+### [x] 4.3 The game uses the new latch rule
 
 Start pulls from the press's saved target instead of whatever is nearby.
 
 **Acceptance criteria:**
-- [ ] Holding R2 and tapping X four times gives one latch.
-- [ ] Release and press again latches the target marked at that press.
-- [ ] R2 held through the end of a scene does not latch.
+- [x] Holding R2 and tapping X four times gives one latch.
+- [x] Release and press again latches the target marked at that press.
+- [x] R2 held through the end of a scene does not latch.
 
 **Verification:**
-- [ ] Browser: baseline check "hold R2, tap X four times" now gives 1
+- [x] Browser: baseline check "hold R2, tap X four times" now gives 1
 
 **Depends on:** 4.2 | **Size:** S
 

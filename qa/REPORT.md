@@ -62,6 +62,8 @@ Run on 2026-12-26 with a simulated DualSense. A real controller has not been use
 | REQ-007 | Farthest target at level 2 | 45.3 m | 17.8 m | Pass | `baseline.js` check 8, `item4-range.js` |
 | REQ-007 | R2 with nothing in reach attaches to nothing | Fallback 22 m ahead | Free | Pass | `item4-range.js`, `4-REQ-007.png` |
 | REQ-008 | One press remembers its target and can start only one latch | Hold re-latched after jumps | Used press cannot start another; empty press stays empty; air latch starts on press; quick air release does not yank; four ground gestures unchanged | Pass | `gomuCombat.test.ts` |
+| REQ-008 | Hold R2 and tap X four times | 5 latches, 4 targets | 1 latch | Pass | `baseline.js` check 6, `item4-latch.js` |
+| REQ-008 | Release and press again latches the marked target; R2 held through a scene does not latch | Not tested | Same marked target; held R2 after dialogue stays free | Pass | `item4-latch.js`, `4-REQ-008.png` |
 
 ## Noticed, not fixed
 

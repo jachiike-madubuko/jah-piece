@@ -2257,6 +2257,9 @@ function WorldSimulationController() {
           held: inp.gomuGrappleHeld && !inBossCutscene,
           dt,
           elapsedTime: simWorld.elapsedTime,
+          grounded: simWorld.playerGrounded,
+          target: simWorld.gomuSoftLockPos,
+          latched: simWorld.gomuGrappleActive,
         });
         simWorld.gomuR2 = r2Res.next;
         simWorld.gomuTwoHanded = r2Res.next.twoHandedActive || r2Res.action === 'double_yank';
@@ -2315,9 +2318,11 @@ function WorldSimulationController() {
         if (r2Res.action === 'single_pull' || r2Res.action === 'double_slingshot') {
           const isSlingshot = r2Res.action === 'double_slingshot';
           if (!simWorld.gomuGrappleActive) {
-            if (simWorld.gomuSoftLockPos) {
-              simWorld.gomuGrappleAnchor = simWorld.gomuSoftLockPos;
+            const saved = simWorld.gomuR2.pressTarget;
+            if (r2Res.canStartLatch && saved) {
+              simWorld.gomuGrappleAnchor = saved;
               simWorld.gomuGrappleActive = true;
+              simWorld.gomuR2 = { ...simWorld.gomuR2, pressUsed: true, pressLatched: true };
               simWorld.gomuArmMode = 'rocket';
               if (isSlingshot) {
                 state.pushToast('2-Hand Slingshot Charging!', 'gold');
