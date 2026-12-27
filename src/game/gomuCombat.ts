@@ -553,6 +553,27 @@ export function stepGomuR2Gesture(params: {
   };
 }
 
+export type GomuGrabKind = 'scenery' | 'enemy';
+
+export function gomuGrabEffect(kind: GomuGrabKind): 'move-character' | 'move-target' {
+  return kind === 'enemy' ? 'move-target' : 'move-character';
+}
+
+export function launchGrabbedEnemy(params: {
+  enemy: { x: number; z: number };
+  aimX: number;
+  aimZ: number;
+  speed: number;
+}): { x: number; z: number; vx: number; vz: number } {
+  const len = Math.hypot(params.aimX, params.aimZ) || 1;
+  return {
+    x: params.enemy.x,
+    z: params.enemy.z,
+    vx: (params.aimX / len) * params.speed,
+    vz: (params.aimZ / len) * params.speed,
+  };
+}
+
 export type GomuArmId = 'right' | 'left';
 
 export interface GomuArmGrab {

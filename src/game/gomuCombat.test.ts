@@ -14,6 +14,8 @@ import {
   stepElasticSpringPull,
   stepGearStamina,
   stepGomuCarryMomentum,
+  gomuGrabEffect,
+  launchGrabbedEnemy,
   stepGomuAimGesture,
   stepGomuR2Gesture,
 } from './gomuCombat';
@@ -377,5 +379,10 @@ const released = stepGomuAimGesture({
   arms: second.next.arms,
 });
 assert.equal(released.releaseAll, true);
+
+assert.equal(gomuGrabEffect('scenery'), 'move-character');
+assert.equal(gomuGrabEffect('enemy'), 'move-target');
+const launched = launchGrabbedEnemy({ enemy: { x: 0, z: 0 }, aimX: 0, aimZ: -1, speed: 18 });
+assert.ok(launched.vz < 0);
 
 console.log('gomuCombat.test.ts PASSED');
