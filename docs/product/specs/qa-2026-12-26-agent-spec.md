@@ -11,7 +11,7 @@ You are a coding agent working in the `jah-piece` repository. This file tells yo
 
 If this file and `prd.md` disagree, `prd.md` wins. Say so in your report.
 
-**Status:** waiting for Jah to approve the scope. Do not start until Jah says which task to begin.
+**Status:** scope approved by Jah on 2026-12-26. Task 1 is built.
 **Baseline:** `main` at `fc4481c`. Line numbers are from that commit and will drift, so search by name.
 
 ## Rules for every task
@@ -52,8 +52,8 @@ await page.addInitScript(() => {
 - Press a button by replacing `window.__pad.buttons[i]`, waiting about 120 ms, then releasing it.
 - Button numbers: X 0, Circle 1, Square 2, Triangle 3, L1 4, R1 5, L2 6, R2 7, Options 9, D-pad up/down/left/right 12 to 15.
 - `axes` is left stick X, Y, then right stick X, Y. Up is negative.
-- Read live state inside the page with `await import('/src/game/simState.ts')` for `simWorld`, and `/src/game/store.ts` for `useGameStore`. This works on the dev server only.
-- Run it with `playwright-cli run-code "$(cat script.js)"`.
+- Read live state inside the page with `await __mod('/src/game/simState.ts')` for `simWorld`, and `/src/game/store.ts` for `useGameStore`. Do not use a plain `import()`: after an edit it can load a second, blank copy of the state.
+- All of this is ready to use in `qa/harness.js`. Run a check file with `node qa/run.mjs qa/<file>.js`, one at a time.
 
 **Reproduced on the baseline.** Run the matching check before you change anything, so you know your test can fail.
 

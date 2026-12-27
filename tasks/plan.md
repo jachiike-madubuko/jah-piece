@@ -1,6 +1,6 @@
 # Implementation Plan: QA pass 2026-12-26
 
-**Status:** waiting for Jah's approval. No code has been written.
+**Status:** approved by Jah on 2026-12-26. Items 0 and 1 are built.
 
 ## Overview
 
@@ -55,7 +55,7 @@ Items 1 and 2 come first because every later check depends on trusting the contr
 
 **Approach:** split the one "capture" switch into "screen is open" and "listening for a button". 1.1 fixes the trap by itself, so it ships value even if the rest waits.
 **Decision:** do 1.2 before 1.3. Both edit the same file, and it is safer to fix behavior before deleting code around it.
-**Main risk:** with the screen no longer blocking everything, a press could leak to the menu below. 1.1 tests all five buttons that open the screen.
+**Main risk:** with the screen no longer blocking everything, a press could leak to the menu below. 1.1 tests all four places that open the screen.
 
 ## Item 2: Dialogue owns the controls
 

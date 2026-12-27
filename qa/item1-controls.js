@@ -1,4 +1,5 @@
 // REQ-001: the controller can operate and leave the Controls screen from every place that opens it.
+// Parts: menus, arena. Runs both when no part is named.
 const modalOpen = () => qa.has('controls-remapper-modal');
 const store = (fn, arg) =>
   page.evaluate(async ([src, arg]) => {
@@ -47,6 +48,7 @@ async function visit(label, opener, expectFocusBack) {
 }
 
 await qa.title();
+if (QA_PART !== 'arena') {
 await visit('Title', 'title-controls-btn', true);
 
 // X works on a control: leave with the Done button
@@ -91,11 +93,15 @@ await visit('Slate menu', 'pause-controls-btn', true);
 await qa.press(BTN.OPTIONS);
 await qa.wait(300);
 qa.check('Slate menu: Options resumes the game', (await qa.state()).phase, 'playing', (await qa.state()).phase === 'playing');
+}
 
 // Battle Arena HUD and its pause screen
+if (QA_PART !== 'menus') {
+if (QA_PART) await qa.startGame();
 await store((s) => s.startPvpMatch());
 await qa.wait(1200);
 await visit('Arena HUD', 'pvp-hud-controls-btn', false);
 await store((s) => s.pauseGame());
 await qa.wait(400);
 await visit('Arena pause', 'pause-controls-btn', true);
+}

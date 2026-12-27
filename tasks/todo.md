@@ -26,68 +26,68 @@ Turn the spec's snippet into a script that starts the game, presses buttons and 
 
 ## Item 1: Controller menus (REQ-001, REQ-002, REQ-003)
 
-### [ ] 1.1 Controller works on the Controls screen
+### [x] 1.1 Controller works on the Controls screen
 
 Separate "screen is open" from "listening for a button", so menu navigation works while the game stays blocked.
 
 **Acceptance criteria:**
-- [ ] Circle closes the screen; D-pad, left stick and X work on it.
-- [ ] The game and the menu below ignore every press, including the one that closes it.
-- [ ] Works from all five buttons that open it: title, HUD, slate menu, and two in the pause screen.
+- [x] Circle closes the screen; D-pad, left stick and X work on it.
+- [x] The game and the menu below ignore every press, including the one that closes it.
+- [x] Works from all four places that open it: title, slate menu, arena HUD and arena pause.
 
 **Verification:**
-- [ ] Tests pass: `npx tsx --test src/game/controlBindings.test.ts`
-- [ ] Browser: baseline check "Circle on the Controls screen" now closes it
+- [x] Tests pass: `npx tsx --test src/game/controlBindings.test.ts`
+- [x] Browser: baseline check "Circle on the Controls screen" now closes it
 
 **Depends on:** 0.1 | **Size:** M
 
 **Files:** `src/game/input.ts`, `src/components/ControlsRemapperModal.tsx`, `src/game/controlBindings.test.ts`
 
-### [ ] 1.2 Recording a new button behaves cleanly
+### [x] 1.2 Recording a new button behaves cleanly
 
 Handle the edges of rebinding now that navigation is live.
 
 **Acceptance criteria:**
-- [ ] The X press that starts recording is not recorded.
-- [ ] The recorded press does not also navigate or close the screen.
-- [ ] Afterwards the highlight is on the row that was rebound.
+- [x] The X press that starts recording is not recorded.
+- [x] The recorded press does not also navigate or close the screen.
+- [x] Afterwards the highlight is on the row that was rebound.
 
 **Verification:**
-- [ ] Tests pass: `npx tsx --test src/game/controlBindings.test.ts`
-- [ ] Browser: rebind Dodge to L1, then back to Circle
+- [x] Tests pass: `npx tsx --test src/game/controlBindings.test.ts`
+- [x] Browser: rebind Dodge to L1, then back to Circle
 
 **Depends on:** 1.1 | **Size:** S
 
 **Files:** `src/components/ControlsRemapperModal.tsx`, `src/hooks/useMenuFocusNav.ts`, `src/game/controlBindings.test.ts`
 
-### [ ] 1.3 Remove the debugging UI
+### [x] 1.3 Remove the debugging UI
 
 Delete the tester strip's debug parts and any code only they used.
 
 **Acceptance criteria:**
-- [ ] Debug button, diagnostics panel, Copy Debug, stick readouts and "Press buttons to test" are gone.
-- [ ] The controller name shows when connected; Connect PS5 shows when not.
-- [ ] Presets, sliders, rebinding and Copy/Import JSON still work.
+- [x] Debug button, diagnostics panel, Copy Debug, stick readouts and "Press buttons to test" are gone.
+- [x] The controller name shows when connected; Connect PS5 shows when not.
+- [ ] Presets, sliders, rebinding and Copy/Import JSON still work. (All but Copy/Import contents checked.)
 
 **Verification:**
-- [ ] Search finds no leftover diagnostics state, handlers or imports in the file
-- [ ] Browser: screenshot with and without a controller
+- [x] Search finds no leftover diagnostics state, handlers or imports in the file
+- [x] Browser: screenshot with and without a controller
 
 **Depends on:** 1.2 | **Size:** S
 
 **Files:** `src/components/ControlsRemapperModal.tsx`
 
-### [ ] 1.4 Highlight stays visible after using the mouse
+### [x] 1.4 Highlight stays visible after using the mouse
 
 Show the ring whenever the controller is the active device.
 
 **Acceptance criteria:**
-- [ ] After closing Controls with the mouse, one D-pad press shows a ring on exactly one button.
-- [ ] Moving the mouse alone does not add stray rings.
+- [x] After closing Controls with the mouse, one D-pad press shows a ring on exactly one button.
+- [x] Moving the mouse alone does not add stray rings.
 
 **Verification:**
-- [ ] Browser: baseline check "highlight after mouse" now shows a ring
-- [ ] Check the title, pause and slate menus
+- [x] Browser: baseline check "highlight after mouse" now shows a ring
+- [x] Check the title, pause and slate menus
 
 **Depends on:** 1.1 | **Size:** S
 
@@ -95,8 +95,8 @@ Show the ring whenever the controller is the active device.
 
 ### Checkpoint after item 1
 
-- [ ] Open, use and leave every menu with no mouse.
-- [ ] Pause and resume still work in exploration, sailing and a fight.
+- [x] Open, use and leave every menu with no mouse.
+- [x] Pause and resume still work in exploration, sailing and a fight.
 - [ ] Pull request for item 1 is ready for Jah.
 
 ## Item 2: Dialogue owns the controls (REQ-004)

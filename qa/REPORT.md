@@ -1,0 +1,31 @@
+# QA report
+
+Run on 2026-12-26 with a simulated DualSense. A real controller has not been used yet.
+
+## Item 1: Controller menus
+
+| Requirement | Check | Before | After | Result | Evidence |
+|---|---|---|---|---|---|
+| REQ-001 | Circle closes Controls, from title, slate menu, arena HUD and arena pause | Stays open | Closes | Pass | `item1-controls.js` |
+| REQ-001 | Highlight returns to the button that opened it | Not possible | Returns (the arena HUD button never holds a highlight) | Pass | `item1-controls.js` |
+| REQ-001 | D-pad, left stick and X work on the screen | Ignored | Work | Pass | `item1-controls.js` |
+| REQ-001 | Nothing underneath reacts, including to the closing press | Not tested | No walk, dodge or pause | Pass | `item1-controls.js` |
+| REQ-001 | Recording a button takes only the next press | X recorded itself once navigation worked | Records the right button, highlight stays on the row | Pass | `item1-rebind.js` |
+| REQ-002 | Debugging UI is gone | Shown | Gone | Pass | `1-REQ-002-connected.png`, `1-REQ-002-phone.png` |
+| REQ-002 | Controller name shows; Connect PS5 shows with no controller | Shown | Shown | Pass | `1-REQ-002-no-controller.png` |
+| REQ-002 | Presets, sliders, invert and rebinding still save | Worked | Work | Pass | `item1-rebind.js` |
+| REQ-003 | Highlight shows after using the mouse | No ring | One ring | Pass | `1-REQ-003-ring.png`, `1-REQ-003-slate.png` |
+| Checkpoint | Pause and resume while exploring, sailing and fighting | Not tested | Work | Pass | `item1-checkpoint.js` |
+
+**Not verified:** a real DualSense, the Connect PS5 pairing itself, and Copy/Import JSON contents. The import box was only opened and closed.
+
+## Noticed, not fixed
+
+- On the arena pause screen, Options pauses but does not resume. Circle does. Same on `main`.
+- On the Controls screen, the D-pad moves off the Deadzone and Camera sliders instead of changing them, so they still need a mouse or keyboard.
+- The second half of `PauseModal.tsx` can never show, because the file returns early outside the arena.
+
+## Running the checks
+
+`node qa/run.mjs qa/<file>.js`. Run them one at a time. Several 3D scenes at once slow each other down enough to fail.
+`baseline.js` holds the eight original bugs. It passes in full only when items 1 to 4 are done.

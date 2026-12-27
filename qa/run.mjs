@@ -1,5 +1,6 @@
 // Runs a QA check file in a real browser with a fake DualSense.
 //   node qa/run.mjs qa/baseline.js
+//   node qa/run.mjs qa/item1-controls.js arena     (only that part, for files that have parts)
 // Starts a front-end-only dev server on port 5199 if one is not already running, and stops it after.
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -31,6 +32,7 @@ try {
   cli('open', 'about:blank');
   const code = `async page => {
     const QA_URL = ${JSON.stringify(url)};
+    const QA_PART = ${JSON.stringify(process.argv[3] ?? '')};
     const QA_DIR = ${JSON.stringify(here)};
     ${readFileSync(path.join(here, 'harness.js'), 'utf8')}
     page.setDefaultTimeout(8000);
