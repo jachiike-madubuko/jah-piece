@@ -94,6 +94,9 @@ import {
   stepElasticSpringPull,
   stepGearStamina,
   stepGomuR2Gesture,
+  stepGomuAimGesture,
+  gomuGrabEffect,
+  launchGrabbedEnemy,
 } from '../game/gomuCombat';
 import {
   BOSS_ARCHETYPES,
@@ -2253,6 +2256,71 @@ function WorldSimulationController() {
           }
         }
 
+        const aimRes = stepGomuAimGesture({
+          aimHeld: inp.gomuAimHeld && !inBossCutscene,
+          fireHeld: inp.gomuFireHeld && !inBossCutscene,
+          fireJustPressed: inp.gomuFireJustPressed && !inBossCutscene,
+          arms: simWorld.gomuAim.arms,
+          firePrevHeld: simWorld.gomuAim.firePrevHeld,
+        });
+        simWorld.gomuAim = aimRes.next;
+        if (aimRes.fireArm) {
+          const lock = simWorld.gomuSoftLockPos;
+          const enemies = state.openWorldFight?.enemies ?? [];
+          const enemy = lock
+            ? enemies.find((e) => e.hp > 0 && Math.hypot(e.x - lock.x, e.z - lock.z) < 1.2)
+            : undefined;
+          if (lock) {
+            const kind = enemy ? 'enemy' : 'scenery';
+            simWorld.gomuArms[aimRes.fireArm] = {
+              grabbed: true,
+              kind,
+              enemyId: enemy?.id ?? null,
+              target: { ...lock },
+            };
+            if (gomuGrabEffect(kind) === 'move-character') {
+              simWorld.gomuGrappleAnchor = { ...lock };
+              simWorld.gomuGrappleActive = true;
+              simWorld.gomuArmMode = 'rocket';
+            }
+          } else {
+            simWorld.gomuAim.arms[aimRes.fireArm].grabbed = false;
+          }
+        }
+        if (aimRes.releaseAll) {
+          for (const arm of [simWorld.gomuArms.right, simWorld.gomuArms.left]) {
+            if (arm.kind === 'enemy' && arm.enemyId && state.openWorldFight) {
+              const enemy = state.openWorldFight.enemies.find((e) => e.id === arm.enemyId);
+              if (enemy) {
+                const launched = launchGrabbedEnemy({
+                  enemy,
+                  aimX: Math.sin(simWorld.playerYaw),
+                  aimZ: Math.cos(simWorld.playerYaw),
+                  speed: 18,
+                });
+                enemy.x += launched.vx * 0.2;
+                enemy.z += launched.vz * 0.2;
+              }
+            }
+          }
+          simWorld.gomuArms.right = { grabbed: false, kind: null, enemyId: null, target: null };
+          simWorld.gomuArms.left = { grabbed: false, kind: null, enemyId: null, target: null };
+          simWorld.gomuGrappleActive = false;
+          simWorld.gomuGrappleAnchor = null;
+        } else if (state.openWorldFight) {
+          for (const arm of [simWorld.gomuArms.right, simWorld.gomuArms.left]) {
+            if (arm.kind !== 'enemy' || !arm.enemyId) continue;
+            const enemy = state.openWorldFight.enemies.find((e) => e.id === arm.enemyId && e.hp > 0);
+            if (!enemy) continue;
+            const dx = simWorld.playerPos.x - enemy.x;
+            const dz = simWorld.playerPos.z - enemy.z;
+            const dist = Math.hypot(dx, dz) || 1;
+            enemy.x += (dx / dist) * Math.min(dist, 10 * dt);
+            enemy.z += (dz / dist) * Math.min(dist, 10 * dt);
+            arm.target = { x: enemy.x, y: enemy.y, z: enemy.z };
+          }
+        }
+
         const r2Res = stepGomuR2Gesture({
           state: simWorld.gomuR2,
           held: inp.gomuGrappleHeld && !inBossCutscene,
@@ -2379,7 +2447,7 @@ function WorldSimulationController() {
           simWorld.gomuGrappleAnchor = null;
           simWorld.gomuTwoHanded = false;
           soundFx.playJump();
-        } else if (simWorld.gomuGrappleActive && !inp.gomuGrappleHeld) {
+        } else if (simWorld.gomuGrappleActive && !inp.gomuGrappleHeld && !inp.gomuAimHeld) {
           simWorld.gomuGrappleActive = false;
           simWorld.gomuGrappleAnchor = null;
           simWorld.gomuTwoHanded = false;

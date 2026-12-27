@@ -7,7 +7,7 @@ import {
   HydrodynamicsBody,
   createInitialHydrodynamicsBody,
 } from './openSeaNavalEngine';
-import type { GearState, GomuR2State, WorldGrappleAnchor } from './gomuCombat';
+import type { GearState, GomuAimState, GomuR2State, WorldGrappleAnchor } from './gomuCombat';
 
 export type MovementMode = 'walk' | 'run' | 'jump' | 'climb' | 'glide' | 'swim' | 'sail';
 
@@ -122,6 +122,11 @@ export interface SimWorldState {
   gomuTwoHanded: boolean;
   gomuR2: GomuR2State;
   gomuSoftLockPos: { x: number; y: number; z: number } | null;
+  gomuAim: GomuAimState;
+  gomuArms: {
+    right: { grabbed: boolean; kind: 'scenery' | 'enemy' | null; enemyId: string | null; target: { x: number; y: number; z: number } | null };
+    left: { grabbed: boolean; kind: 'scenery' | 'enemy' | null; enemyId: string | null; target: { x: number; y: number; z: number } | null };
+  };
   escapeForkKey: string;
   escapeForks: Array<{ id: string; x: number; y: number; z: number }>;
   escapeForkLock: boolean;
@@ -213,6 +218,14 @@ export function createInitialSimState(): SimWorldState {
     gomuGatlingTargetId: null,
     gomuTwoHanded: false,
     gomuSoftLockPos: null,
+    gomuAim: {
+      arms: { right: { grabbed: false }, left: { grabbed: false } },
+      firePrevHeld: false,
+    },
+    gomuArms: {
+      right: { grabbed: false, kind: null, enemyId: null, target: null },
+      left: { grabbed: false, kind: null, enemyId: null, target: null },
+    },
     escapeForkKey: '',
     escapeForks: [],
     escapeForkLock: false,
@@ -271,6 +284,14 @@ export function resetTransientCombatSim(sim: SimWorldState = simWorld): void {
   sim.gomuGatlingTargetId = null;
   sim.gomuTwoHanded = false;
   sim.gomuSoftLockPos = null;
+  sim.gomuAim = {
+    arms: { right: { grabbed: false }, left: { grabbed: false } },
+    firePrevHeld: false,
+  };
+  sim.gomuArms = {
+    right: { grabbed: false, kind: null, enemyId: null, target: null },
+    left: { grabbed: false, kind: null, enemyId: null, target: null },
+  };
   sim.gomuR2 = {
     prevHeld: false,
     holdSec: 0,
