@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { simWorld } from '../game/simState';
+import { CHARACTER_SCALE, simWorld } from '../game/simState';
 import * as THREE from 'three';
 import { CrewMemberData, IslandData } from '../data/schema';
 import {
@@ -817,7 +817,7 @@ export const IslandChunk = React.memo(function IslandChunk({
             accentColor={recruitableCrew.appearance.accentColor}
             hatStyle={recruitableCrew.appearance.hatStyle}
             highlightRingColor="#f2cf72"
-            scale={1.08}
+            scale={1.08 * CHARACTER_SCALE}
           />
         </group>
       )}
@@ -836,7 +836,7 @@ export const IslandChunk = React.memo(function IslandChunk({
             accentColor={island.controllingFactionId === 'crimson-wake' ? '#d97b2b' : '#1e4f8a'}
             hatStyle={island.controllingFactionId === 'crimson-wake' ? 'bandana' : 'navy'}
             highlightRingColor="#e04f3e"
-            scale={1.12}
+            scale={1.12 * CHARACTER_SCALE}
           />
         </group>
       )}

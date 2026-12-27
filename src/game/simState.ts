@@ -11,6 +11,13 @@ import type { GearState, GomuR2State, WorldGrappleAnchor } from './gomuCombat';
 
 export type MovementMode = 'walk' | 'run' | 'jump' | 'climb' | 'glide' | 'swim' | 'sail';
 
+/** Crew meshes render at half world scale so islands, trees, and buildings read 2x larger. */
+export const CHARACTER_SCALE = 0.5;
+export const CHARACTER_FOCUS_Y = 1.85 * CHARACTER_SCALE;
+export const CHARACTER_ARM_Y = 1.25 * CHARACTER_SCALE;
+export const CHARACTER_ATTACH_Y = 1.4 * CHARACTER_SCALE;
+export const CHARACTER_HIT_Y = 1.2 * CHARACTER_SCALE;
+
 export type CompanionBehavior = 'roam' | 'gather' | 'combat' | 'deck' | 'ko' | 'split_mission' | 'returning';
 
 export interface CompanionSimState {
@@ -118,6 +125,7 @@ export interface SimWorldState {
   gomuGatlingTargetId: string | null;
   gomuTwoHanded: boolean;
   gomuR2: GomuR2State;
+  gomuSoftLockPos: { x: number; y: number; z: number } | null;
   grappleAnchorsByIsland: Record<string, WorldGrappleAnchor[]>;
 
   // Live 3D roaming & combat crew companions (keyed by CrewMemberData.id)
@@ -166,7 +174,7 @@ export function createInitialSimState(): SimWorldState {
     cameraYaw: 0,
     manualCameraYawOffset: 0,
     cameraPitch: 0.28,
-    cameraZoom: 12.0,
+    cameraZoom: 8.0,
     cameraShake: 0,
 
     staminaLive: 100,
@@ -208,6 +216,7 @@ export function createInitialSimState(): SimWorldState {
     gomuGatlingTickTimer: 0,
     gomuGatlingTargetId: null,
     gomuTwoHanded: false,
+    gomuSoftLockPos: null,
     gomuR2: {
       prevHeld: false,
       holdSec: 0,
@@ -259,6 +268,7 @@ export function resetTransientCombatSim(sim: SimWorldState = simWorld): void {
   sim.gomuGatlingTickTimer = 0;
   sim.gomuGatlingTargetId = null;
   sim.gomuTwoHanded = false;
+  sim.gomuSoftLockPos = null;
   sim.gomuR2 = {
     prevHeld: false,
     holdSec: 0,

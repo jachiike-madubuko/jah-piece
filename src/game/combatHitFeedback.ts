@@ -235,7 +235,7 @@ export function createCombatHitPopup(params: {
   return {
     id: `hitpop-${nowMs}-${hitPopupSeq++}`,
     x: Number(pos.x.toFixed(2)),
-    y: Number((pos.y + 1.45).toFixed(2)),
+    y: Number((pos.y + 0.725).toFixed(2)),
     z: Number(pos.z.toFixed(2)),
     amount: rounded,
     text,

@@ -8,6 +8,7 @@ import {
   isGomuUser,
   selectBestGrappleEnemy,
   selectBestWorldAnchor,
+  selectGomuAttachPoint,
   stepElasticSpringPull,
   stepGearStamina,
   stepGomuR2Gesture,
@@ -63,8 +64,10 @@ const launch = computeApexSlingshotImpulse({
   anchorPos: { x: 0, y: 2, z: -10 },
   profile: GEAR_PROFILES.BASE,
 });
-assert.ok(launch.vz < -15);
-assert.ok(launch.vy > 7);
+assert.ok(launch.vz < -8);
+assert.ok(launch.vz > -10);
+assert.ok(launch.vy > 3.5);
+assert.ok(launch.vy < 5);
 
 // 5. Camera FOV stays clamped and shifts per Gear
 const g2Cam = computeGomuCameraAdjust({ speed: 30, gear: 'GEAR_2', isAnchored: true, lateralVelX: 10 });
@@ -113,6 +116,36 @@ const pickedAnchor = selectBestWorldAnchor({
   ],
 });
 assert.equal(pickedAnchor?.kind, 'building');
+
+const attachEnemy = selectGomuAttachPoint({
+  origin: { x: 0, y: 1, z: 0 },
+  forwardX: 0,
+  forwardZ: -1,
+  enemies,
+  anchors: [{ x: 2, y: 6, z: -18, kind: 'building' }],
+  enemyAttachY: 0.7,
+});
+assert.equal(attachEnemy?.z, -12);
+const attachWorld = selectGomuAttachPoint({
+  origin: { x: 0, y: 1, z: 0 },
+  forwardX: 0,
+  forwardZ: -1,
+  enemies: [],
+  anchors: [{ x: 2, y: 6, z: -18, kind: 'building' }],
+  enemyAttachY: 0.7,
+});
+assert.equal(attachWorld?.y, 6);
+assert.equal(
+  selectGomuAttachPoint({
+    origin: { x: 0, y: 1, z: 0 },
+    forwardX: 0,
+    forwardZ: -1,
+    enemies: [],
+    anchors: [],
+    enemyAttachY: 0.7,
+  }),
+  null,
+);
 
 // 9. Basic combo advances 0 -> 1 -> 2 -> 3 -> 0 inside window, resets outside
 assert.equal(advanceGomuComboStep(0, 0.4).step, 1);

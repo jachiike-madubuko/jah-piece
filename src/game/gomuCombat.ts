@@ -164,8 +164,8 @@ export const GEAR_PROFILES: Record<GearState, GearPhysicsProfile> = {
 export const GOMU_STAMINA_RECOVERY_PER_SEC = 12.0;
 export const GOMU_REST_LENGTH = 2.2;
 export const GOMU_MAX_LOCK_DISTANCE = 75.0;
-export const GOMU_SLINGSHOT_SPEED_BOOST = 18.0;
-export const GOMU_SLINGSHOT_UPWARD_BOOST = 8.5;
+export const GOMU_SLINGSHOT_SPEED_BOOST = 9.0;
+export const GOMU_SLINGSHOT_UPWARD_BOOST = 4.25;
 
 export function isGomuUser(fighter?: { id?: string; fightingStyle?: string } | null): boolean {
   if (!fighter) return false;
@@ -357,6 +357,22 @@ export function selectBestWorldAnchor(params: {
     }
   }
   return best;
+}
+
+/** Same pick order as attach: living enemy first, then tree/building/landmark. No phantom fallback. */
+export function selectGomuAttachPoint<T extends { id: string; x: number; y: number; z: number; hp: number }>(params: {
+  origin: Vec3Like;
+  forwardX: number;
+  forwardZ: number;
+  enemies: readonly T[];
+  lockedTargetId?: string | null;
+  anchors: readonly WorldGrappleAnchor[];
+  enemyAttachY: number;
+}): Vec3Like | null {
+  const enemy = selectBestGrappleEnemy(params);
+  if (enemy) return { x: enemy.x, y: enemy.y + params.enemyAttachY, z: enemy.z };
+  const anchor = selectBestWorldAnchor(params);
+  return anchor ? { x: anchor.x, y: anchor.y, z: anchor.z } : null;
 }
 
 export interface GomuComboStepSpec {

@@ -161,6 +161,14 @@ export function computeDesiredCameraYaw(
   return normalizeAngle(playerYaw + Math.PI);
 }
 
+/** Follow-mode peek: Q/E offsets yaw; idle damps the offset back behind the character. Mouse look must not write this offset. */
+export function stepFollowCameraYawOffset(offset: number, cameraRotateX: number, dt: number): number {
+  if (Math.abs(cameraRotateX) > 0.001) {
+    return normalizeAngle(offset - cameraRotateX * 2.15 * dt);
+  }
+  return dampAngle(offset, 0, 3.8, dt);
+}
+
 export function getClassKitByStyle(
   styleId: FightingStyleId,
   classKitsDb?: ClassKitData[],

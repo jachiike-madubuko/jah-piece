@@ -48,6 +48,7 @@ import {
   isTinyIntermediateIslet,
 } from './worldMath';
 import {
+  CHARACTER_HIT_Y,
   CompanionBehavior,
   MovementMode,
   createInitialSimState,
@@ -3353,7 +3354,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const endX = locked
         ? locked.x
         : simWorld.playerPos.x + Math.sin(simWorld.playerYaw) * reach;
-      const endY = locked ? locked.y + 1.2 : simWorld.playerPos.y + 1.2;
+      const endY = locked ? locked.y + CHARACTER_HIT_Y : simWorld.playerPos.y + CHARACTER_HIT_Y;
       const endZ = locked
         ? locked.z
         : simWorld.playerPos.z + Math.cos(simWorld.playerYaw) * reach;

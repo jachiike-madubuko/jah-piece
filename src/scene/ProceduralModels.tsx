@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { IslandControlState } from '../data/schema';
+import { CHARACTER_SCALE } from '../game/simState';
 import { ArenaPowerUp } from '../game/arenaMechanics';
 import {
   evaluateAuraParticlePosition,
@@ -104,7 +105,7 @@ export function PirateCharacterMesh({
   woundRatio = 0,
   showDamageVisuals = true,
   buffAuraColor,
-  scale = 1,
+  scale = CHARACTER_SCALE,
 }: {
   coatColor?: string;
   accentColor?: string;
@@ -1255,7 +1256,7 @@ export function BossCharacterMesh({
 }) {
   const isTitan = archetype === 'vane_titan';
   const isDuelist = archetype === 'redwake_duelist';
-  const bodyScale = isTitan ? 1.48 : isDuelist ? 1.28 : 1.38;
+  const bodyScale = (isTitan ? 1.48 : isDuelist ? 1.28 : 1.38) * CHARACTER_SCALE;
   const activeCoat = hitFlash ? '#fff6dc' : isBroken ? '#8fd8e8' : coatColor;
   const isEnraged = phase >= 2;
   const isPhase3 = phase === 3;

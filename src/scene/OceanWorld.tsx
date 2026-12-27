@@ -11,7 +11,15 @@ import {
   PlacedBuildObject,
 } from '../game/store';
 import type { IslandData } from '../data/schema';
-import { CompanionBehavior, simWorld } from '../game/simState';
+import {
+  CHARACTER_ARM_Y,
+  CHARACTER_ATTACH_Y,
+  CHARACTER_FOCUS_Y,
+  CHARACTER_HIT_Y,
+  CHARACTER_SCALE,
+  CompanionBehavior,
+  simWorld,
+} from '../game/simState';
 import { inputController } from '../game/input';
 import {
   SUNCREST_WORLD_BOUNDS,
@@ -56,6 +64,7 @@ import { OpenSeaNavalLayer } from './OpenSeaNavalLayer';
 import {
   computeDesiredCameraYaw,
   dampAngle,
+  stepFollowCameraYawOffset,
   getClassKitForFighter,
   getFighterAttackSlots,
   isPositionInsideBossTelegraph,
@@ -76,7 +85,7 @@ import {
   cycleGearState,
   isGomuUser,
   selectBestGrappleEnemy,
-  selectBestWorldAnchor,
+  selectGomuAttachPoint,
   stepElasticSpringPull,
   stepGearStamina,
   stepGomuR2Gesture,
@@ -871,7 +880,7 @@ function TacticalCombatArenaLayer() {
                 woundRatio={1 - c.hp / Math.max(1, c.maxHp)}
                 showDamageVisuals={showDamageVisuals}
                 buffAuraColor={c.activeBuffs?.[0]?.color}
-                scale={isActive || caughtInAoe ? 1.16 : 1.05}
+                scale={(isActive || caughtInAoe ? 1.16 : 1.05) * CHARACTER_SCALE}
               />
             )}
           </group>
@@ -1360,7 +1369,7 @@ function OpenWorldFightLayer() {
                   woundRatio={1 - e.hp / Math.max(1, e.maxHp)}
                   showDamageVisuals={showDamageVisuals}
                   buffAuraColor={e.activeBuffs?.[0]?.color}
-                  scale={e.hitFlashTimer > 0 ? 1.18 : 1.08}
+                  scale={(e.hitFlashTimer > 0 ? 1.18 : 1.08) * CHARACTER_SCALE}
                 />
               )}
 
@@ -1374,8 +1383,8 @@ function OpenWorldFightLayer() {
 
               {/* Floating Lock-On Target Diamond above locked enemy */}
               {isLocked && (
-                <mesh position={[0, e.isBoss ? 4.1 : 2.85, 0]} rotation={[0, Math.PI / 4, 0]}>
-                  <octahedronGeometry args={[0.36, 0]} />
+                <mesh position={[0, (e.isBoss ? 4.1 : 2.85) * CHARACTER_SCALE, 0]} rotation={[0, Math.PI / 4, 0]}>
+                  <octahedronGeometry args={[0.36 * CHARACTER_SCALE, 0]} />
                   <meshStandardMaterial
                     color="#ff5b49"
                     emissive="#ff4136"
@@ -1482,6 +1491,7 @@ function WorldSimulationController() {
   const freeAimPlane = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
   const freeAimNdc = useRef(new THREE.Vector2());
   const freeAimHit = useRef(new THREE.Vector3());
+  const gomuSoftLockRef = useRef<THREE.Mesh>(null);
 
   const phase = useGameStore((s) => s.phase);
   const combat = useGameStore((s) => s.combat);
@@ -2143,6 +2153,17 @@ function WorldSimulationController() {
       simWorld.gomuSpringBackDist = THREE.MathUtils.lerp(simWorld.gomuSpringBackDist, 0, Math.min(1, dt * 3.5));
 
       if (gomuEnabled) {
+        const pickFwdX = Math.sin(simWorld.playerYaw);
+        const pickFwdZ = Math.cos(simWorld.playerYaw);
+        simWorld.gomuSoftLockPos = selectGomuAttachPoint({
+          origin: simWorld.playerPos,
+          forwardX: pickFwdX,
+          forwardZ: pickFwdZ,
+          enemies: state.openWorldFight?.enemies ?? [],
+          lockedTargetId: state.lockOnEnabled ? state.lockedTargetId : null,
+          anchors: Object.values(simWorld.grappleAnchorsByIsland).flat(),
+          enemyAttachY: CHARACTER_ATTACH_Y,
+        });
         if (inp.gearCycleJustPressed || inp.gearResetJustPressed) {
           const nextGear = cycleGearState(simWorld.gomuGear, inp.gearResetJustPressed);
           simWorld.gomuGear = nextGear;
@@ -2175,7 +2196,7 @@ function WorldSimulationController() {
               const flurryDmg = Math.max(2, Math.round(3 * gomuProfile.damageMult));
               const jitterX = (Math.random() - 0.5) * 0.9;
               const jitterY = (Math.random() - 0.5) * 0.7;
-              simWorld.gomuArmEndPos = { x: tgt.x + jitterX, y: tgt.y + 1.2 + jitterY, z: tgt.z };
+              simWorld.gomuArmEndPos = { x: tgt.x + jitterX, y: tgt.y + CHARACTER_HIT_Y + jitterY, z: tgt.z };
               simWorld.gomuArmVisualTimer = 0.16;
               simWorld.gomuArmMode = 'gatling';
               simWorld.cameraShake = Math.max(simWorld.cameraShake, 0.16);
@@ -2228,7 +2249,7 @@ function WorldSimulationController() {
             const dist = Math.hypot(dx, dz) || 1;
             const pullFrac = isHeavy ? 0.68 : 0.45;
             const pullDmg = Math.max(2, Math.round((isHeavy ? 8 : 4) * gomuProfile.damageMult));
-            simWorld.gomuArmEndPos = { x: targetEnemy.x, y: targetEnemy.y + 1.2, z: targetEnemy.z };
+            simWorld.gomuArmEndPos = { x: targetEnemy.x, y: targetEnemy.y + CHARACTER_HIT_Y, z: targetEnemy.z };
             simWorld.gomuArmVisualTimer = isHeavy ? 0.34 : 0.24;
             simWorld.gomuArmMode = 'rocket';
             simWorld.gomuTwoHanded = isHeavy;
@@ -2262,34 +2283,13 @@ function WorldSimulationController() {
         if (r2Res.action === 'single_pull' || r2Res.action === 'double_slingshot') {
           const isSlingshot = r2Res.action === 'double_slingshot';
           if (!simWorld.gomuGrappleActive) {
-            const enemies = state.openWorldFight?.enemies ?? [];
             const fwdX = Math.sin(simWorld.playerYaw);
             const fwdZ = Math.cos(simWorld.playerYaw);
-            const targetEnemy = selectBestGrappleEnemy({
-              origin: simWorld.playerPos,
-              forwardX: fwdX,
-              forwardZ: fwdZ,
-              enemies,
-              lockedTargetId: state.lockOnEnabled ? state.lockedTargetId : null,
-            });
-            const allWorldAnchors = Object.values(simWorld.grappleAnchorsByIsland).flat();
-            const worldAnchor = !targetEnemy
-              ? selectBestWorldAnchor({
-                  origin: simWorld.playerPos,
-                  forwardX: fwdX,
-                  forwardZ: fwdZ,
-                  anchors: allWorldAnchors,
-                })
-              : null;
-            simWorld.gomuGrappleAnchor = targetEnemy
-              ? { x: targetEnemy.x, y: targetEnemy.y + 1.4, z: targetEnemy.z }
-              : worldAnchor
-                ? { x: worldAnchor.x, y: worldAnchor.y, z: worldAnchor.z }
-                : {
-                    x: simWorld.playerPos.x + fwdX * 22,
-                    y: simWorld.playerPos.y + 6.5,
-                    z: simWorld.playerPos.z + fwdZ * 22,
-                  };
+            simWorld.gomuGrappleAnchor = simWorld.gomuSoftLockPos ?? {
+              x: simWorld.playerPos.x + fwdX * 22,
+              y: simWorld.playerPos.y + 6.5,
+              z: simWorld.playerPos.z + fwdZ * 22,
+            };
             simWorld.gomuGrappleActive = true;
             simWorld.gomuArmMode = 'rocket';
             if (isSlingshot) {
@@ -2338,7 +2338,7 @@ function WorldSimulationController() {
             profile: { ...gomuProfile, zipSpeedMult: gomuProfile.zipSpeedMult * 1.75 },
           });
           simWorld.playerVel.x += launch.vx;
-          simWorld.playerVel.y = launch.vy + 2.5;
+          simWorld.playerVel.y = launch.vy;
           simWorld.playerVel.z += launch.vz;
           simWorld.gomuSpringBackDist = 6.2;
           simWorld.gomuGrappleActive = false;
@@ -2354,6 +2354,7 @@ function WorldSimulationController() {
         simWorld.gomuGrappleActive = false;
         simWorld.gomuGrappleAnchor = null;
       }
+      if (!gomuEnabled) simWorld.gomuSoftLockPos = null;
 
       // Open-World Free-Roam Team Combat Hotkeys (J Strike, K Power 1, L Power 2, I Burst, U/Ctrl Dodge, Q/E Lock Cycle; R handled in App.tsx)
       if (state.openWorldFight && !state.activePanel && !inBossCutscene) {
@@ -3585,10 +3586,19 @@ function WorldSimulationController() {
       playerRef.current.visible = !state.isSailing;
       const bob =
         simWorld.playerGrounded && simWorld.playerMode !== 'sail' && simWorld.dodgeDashTimer <= 0
-          ? Math.abs(Math.sin(simWorld.walkDistance * 2.2)) * 0.11
+          ? Math.abs(Math.sin(simWorld.walkDistance * 2.2)) * 0.11 * CHARACTER_SCALE
           : 0;
       playerRef.current.position.set(simWorld.playerPos.x, simWorld.playerPos.y + bob, simWorld.playerPos.z);
       playerRef.current.rotation.y = simWorld.playerYaw;
+    }
+
+    if (gomuSoftLockRef.current) {
+      const lock = simWorld.gomuSoftLockPos;
+      gomuSoftLockRef.current.visible = Boolean(lock) && !state.isSailing;
+      gomuSoftLockRef.current.scale.setScalar(1);
+      if (lock) {
+        gomuSoftLockRef.current.position.set(lock.x, lock.y + 1.35, lock.z);
+      }
     }
 
     if (shipRef.current) {
@@ -3663,10 +3673,20 @@ function WorldSimulationController() {
         const camRotateInput =
           state.openWorldFight && state.lockOnEnabled ? inp.bracketRotateX : inp.cameraRotateX;
         const userRotating = Math.abs(camRotateInput) > 0.001 || Math.abs(inp.orbitDeltaX) > 0.0001;
-        if (!state.activePanel && userRotating) {
-          simWorld.manualCameraYawOffset = normalizeAngle(
-            simWorld.manualCameraYawOffset - camRotateInput * 2.15 * dt - inp.orbitDeltaX,
-          );
+        if (!state.activePanel) {
+          if (lockTargetPos) {
+            if (userRotating) {
+              simWorld.manualCameraYawOffset = normalizeAngle(
+                simWorld.manualCameraYawOffset - camRotateInput * 2.15 * dt - inp.orbitDeltaX,
+              );
+            }
+          } else {
+            simWorld.manualCameraYawOffset = stepFollowCameraYawOffset(
+              simWorld.manualCameraYawOffset,
+              camRotateInput,
+              dt,
+            );
+          }
         }
         const baseCamYaw = computeDesiredCameraYaw(simWorld.playerYaw, simWorld.playerPos, lockTargetPos);
         let desiredCamYaw = lockTargetPos
@@ -3693,7 +3713,7 @@ function WorldSimulationController() {
       }
 
       const focusX = state.isSailing ? simWorld.shipPos.x : simWorld.playerPos.x;
-      const focusY = state.isSailing ? simWorld.shipPos.y + 3.4 : simWorld.playerPos.y + 1.85;
+      const focusY = state.isSailing ? simWorld.shipPos.y + 3.4 : simWorld.playerPos.y + CHARACTER_FOCUS_Y;
       const focusZ = state.isSailing ? simWorld.shipPos.z : simWorld.playerPos.z;
       const isSpyglass = state.isSailing && state.openSeaNaval.spyglassActive;
       const isMortar = state.isSailing && state.openSeaNaval.mortarAimActive;
@@ -4173,6 +4193,7 @@ function WorldSimulationController() {
           }
           scale={
             1.08 *
+            CHARACTER_SCALE *
             (isGomuUser(activeFighter) ? GEAR_PROFILES[simWorld.gomuGear].bodyScale[0] : 1.0)
           }
         />
@@ -4185,23 +4206,23 @@ function WorldSimulationController() {
         isGomuUser(activeFighter) &&
         (simWorld.gomuGrappleActive || simWorld.gomuArmVisualTimer > 0) &&
         simWorld.gomuArmEndPos && (() => {
-          const sx = Math.cos(simWorld.playerYaw) * 0.45;
-          const sz = -Math.sin(simWorld.playerYaw) * 0.45;
+          const sx = Math.cos(simWorld.playerYaw) * 0.45 * CHARACTER_SCALE;
+          const sz = -Math.sin(simWorld.playerYaw) * 0.45 * CHARACTER_SCALE;
           const twoHand = simWorld.gomuTwoHanded || simWorld.gomuArmMode === 'bazooka';
           const color = GEAR_PROFILES[simWorld.gomuGear].armColor;
-          const fistScale = GEAR_PROFILES[simWorld.gomuGear].bodyScale[0];
+          const fistScale = GEAR_PROFILES[simWorld.gomuGear].bodyScale[0] * CHARACTER_SCALE;
           const mode = simWorld.gomuArmMode ?? 'pistol';
           return twoHand ? (
             <>
               <GomuArmMesh
-                start={{ x: simWorld.playerPos.x + sx, y: simWorld.playerPos.y + 1.25, z: simWorld.playerPos.z + sz }}
+                start={{ x: simWorld.playerPos.x + sx, y: simWorld.playerPos.y + CHARACTER_ARM_Y, z: simWorld.playerPos.z + sz }}
                 end={{ x: simWorld.gomuArmEndPos.x + sx * 0.6, y: simWorld.gomuArmEndPos.y, z: simWorld.gomuArmEndPos.z + sz * 0.6 }}
                 color={color}
                 fistScale={fistScale}
                 mode={mode}
               />
               <GomuArmMesh
-                start={{ x: simWorld.playerPos.x - sx, y: simWorld.playerPos.y + 1.25, z: simWorld.playerPos.z - sz }}
+                start={{ x: simWorld.playerPos.x - sx, y: simWorld.playerPos.y + CHARACTER_ARM_Y, z: simWorld.playerPos.z - sz }}
                 end={{ x: simWorld.gomuArmEndPos.x - sx * 0.6, y: simWorld.gomuArmEndPos.y, z: simWorld.gomuArmEndPos.z - sz * 0.6 }}
                 color={color}
                 fistScale={fistScale}
@@ -4210,7 +4231,7 @@ function WorldSimulationController() {
             </>
           ) : (
             <GomuArmMesh
-              start={{ x: simWorld.playerPos.x, y: simWorld.playerPos.y + 1.25, z: simWorld.playerPos.z }}
+              start={{ x: simWorld.playerPos.x, y: simWorld.playerPos.y + CHARACTER_ARM_Y, z: simWorld.playerPos.z }}
               end={simWorld.gomuArmEndPos}
               color={color}
               fistScale={fistScale}
@@ -4218,6 +4239,16 @@ function WorldSimulationController() {
             />
           );
         })()}
+
+      <mesh ref={gomuSoftLockRef} visible={false} rotation={[0, Math.PI / 4, 0]}>
+        <octahedronGeometry args={[0.48, 0]} />
+        <meshStandardMaterial
+          color="#2dd4bf"
+          emissive="#14b8a6"
+          emissiveIntensity={0.9}
+          roughness={0.2}
+        />
+      </mesh>
 
       {/* Live 3D Recruited Crew Companions (Roam, Auto-Gather, Sail on Deck, Fight Live) */}
       {phase !== 'combat' &&
@@ -4258,7 +4289,7 @@ function WorldSimulationController() {
                 woundRatio={1 - ally.stats.hp / Math.max(1, ally.stats.maxHp)}
                 showDamageVisuals={showDamageVisuals}
                 buffAuraColor={openWorldFight?.fighterBuffs?.[ally.id]?.[0]?.color}
-                scale={1.04}
+                scale={1.04 * CHARACTER_SCALE}
               />
             </group>
           );
@@ -4315,7 +4346,7 @@ function WorldSimulationController() {
               coatColor={activeStoryAnchor.coatColor}
               accentColor={activeStoryAnchor.accentColor}
               hatStyle={activeStoryAnchor.phaseKind === 'captain_fight' ? 'navy' : 'tricorn'}
-              scale={1.12}
+              scale={1.12 * CHARACTER_SCALE}
             />
           )}
         </group>

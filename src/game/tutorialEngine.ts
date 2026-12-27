@@ -672,8 +672,8 @@ export function createTutorialSparEnemy(): EnemyData {
     archetype: 'bruiser',
     dangerTier: 1,
     stats: {
-      hp: 95,
-      maxHp: 95,
+      hp: 190,
+      maxHp: 190,
       stamina: 60,
       maxStamina: 60,
       strength: 8,

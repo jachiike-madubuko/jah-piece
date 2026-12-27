@@ -46,6 +46,7 @@ import { useGameStore } from './store';
 import { simWorld } from './simState';
 import {
   computeDesiredCameraYaw,
+  stepFollowCameraYawOffset,
   computeDodgeProfile,
   createBossTestFightState,
   createOpenWorldFightState,
@@ -248,6 +249,13 @@ test('camera follow aligns behind character when Lock-On is OFF, and faces locke
   // With Lock-On ON targeting an enemy at (+10, 0), camera swings to face +X regardless of prior playerYaw
   const camLocked = computeDesiredCameraYaw(Math.PI, { x: 0, z: 0 }, { x: 10, z: 0 });
   assert.ok(Math.abs(normalizeAngle(camLocked - (-Math.PI / 2))) < 0.001);
+
+  // Follow look turns the character, not a leftover camera offset. Idle peek returns to 0.
+  const peeked = stepFollowCameraYawOffset(0, 1, 0.2);
+  assert.ok(peeked < -0.3, 'Q/E peek should offset camera yaw');
+  const returned = stepFollowCameraYawOffset(peeked, 0, 0.5);
+  assert.ok(Math.abs(returned) < Math.abs(peeked), 'Idle camera offset should damp toward behind the character');
+  assert.equal(stepFollowCameraYawOffset(0, 0, 0.016), 0);
 });
 
 test('faster characters receive more dodge charges and shorter dodge cooldowns in open-world fighting', () => {
