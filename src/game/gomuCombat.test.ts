@@ -16,6 +16,9 @@ import {
   stepGomuCarryMomentum,
   gomuGrabEffect,
   gomuAimSceneryPullTarget,
+  gomuTetherTension,
+  computeTensionLaunch,
+  selectGomuAimTarget,
   launchGrabbedEnemy,
   stepGomuAimGesture,
   stepGomuR2Gesture,
@@ -383,6 +386,32 @@ assert.equal(released.releaseAll, true);
 
 assert.equal(gomuGrabEffect('scenery'), 'move-character');
 assert.equal(gomuGrabEffect('enemy'), 'move-target');
+assert.equal(gomuGrabEffect('rock'), 'move-target');
+assert.equal(
+  selectGomuAimTarget({
+    origin: { x: 0, y: 1, z: 0 },
+    forwardX: 0,
+    forwardZ: -1,
+    enemies: [],
+    anchors: [{ id: 'rock-1', x: 1, y: 1.2, z: -8, kind: 'rock' }],
+    enemyAttachY: 0.7,
+  })?.kind,
+  'rock',
+);
+assert.ok(gomuTetherTension({ x: 0, y: 1, z: 0 }, { x: 0, y: 1, z: -10 }) > gomuTetherTension({ x: 0, y: 1, z: -4 }, { x: 0, y: 1, z: -10 }));
+const slackLaunch = computeTensionLaunch({
+  playerPos: { x: 0, y: 1, z: -8 },
+  anchorPos: { x: 0, y: 4, z: -10 },
+  tension: 1,
+  profile: GEAR_PROFILES.BASE,
+});
+const tautLaunch = computeTensionLaunch({
+  playerPos: { x: 0, y: 1, z: -2 },
+  anchorPos: { x: 0, y: 4, z: -10 },
+  tension: 8,
+  profile: GEAR_PROFILES.BASE,
+});
+assert.ok(Math.hypot(tautLaunch.vx, tautLaunch.vy, tautLaunch.vz) > Math.hypot(slackLaunch.vx, slackLaunch.vy, slackLaunch.vz));
 assert.equal(
   gomuAimSceneryPullTarget({
     right: { grabbed: false, kind: null, target: null },

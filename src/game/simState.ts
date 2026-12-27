@@ -122,11 +122,35 @@ export interface SimWorldState {
   gomuTwoHanded: boolean;
   gomuR2: GomuR2State;
   gomuSoftLockPos: { x: number; y: number; z: number } | null;
+  gomuAimTarget: { x: number; y: number; z: number; kind: 'enemy' | 'scenery' | 'rock'; id: string | null } | null;
   gomuAiming: boolean;
+  gomuTension: number;
+  gomuHeldRock: {
+    id: string;
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    held: boolean;
+  } | null;
   gomuAim: GomuAimState;
   gomuArms: {
-    right: { grabbed: boolean; kind: 'scenery' | 'enemy' | null; enemyId: string | null; target: { x: number; y: number; z: number } | null };
-    left: { grabbed: boolean; kind: 'scenery' | 'enemy' | null; enemyId: string | null; target: { x: number; y: number; z: number } | null };
+    right: {
+      grabbed: boolean;
+      kind: 'scenery' | 'enemy' | 'rock' | null;
+      enemyId: string | null;
+      rockId: string | null;
+      target: { x: number; y: number; z: number } | null;
+    };
+    left: {
+      grabbed: boolean;
+      kind: 'scenery' | 'enemy' | 'rock' | null;
+      enemyId: string | null;
+      rockId: string | null;
+      target: { x: number; y: number; z: number } | null;
+    };
   };
   escapeForkKey: string;
   escapeForks: Array<{ id: string; x: number; y: number; z: number }>;
@@ -219,14 +243,17 @@ export function createInitialSimState(): SimWorldState {
     gomuGatlingTargetId: null,
     gomuTwoHanded: false,
     gomuSoftLockPos: null,
+    gomuAimTarget: null,
     gomuAiming: false,
+    gomuTension: 0,
+    gomuHeldRock: null,
     gomuAim: {
       arms: { right: { grabbed: false }, left: { grabbed: false } },
       firePrevHeld: false,
     },
     gomuArms: {
-      right: { grabbed: false, kind: null, enemyId: null, target: null },
-      left: { grabbed: false, kind: null, enemyId: null, target: null },
+      right: { grabbed: false, kind: null, enemyId: null, rockId: null, target: null },
+      left: { grabbed: false, kind: null, enemyId: null, rockId: null, target: null },
     },
     escapeForkKey: '',
     escapeForks: [],
@@ -286,14 +313,17 @@ export function resetTransientCombatSim(sim: SimWorldState = simWorld): void {
   sim.gomuGatlingTargetId = null;
   sim.gomuTwoHanded = false;
   sim.gomuSoftLockPos = null;
+  sim.gomuAimTarget = null;
   sim.gomuAiming = false;
+  sim.gomuTension = 0;
+  sim.gomuHeldRock = null;
   sim.gomuAim = {
     arms: { right: { grabbed: false }, left: { grabbed: false } },
     firePrevHeld: false,
   };
   sim.gomuArms = {
-    right: { grabbed: false, kind: null, enemyId: null, target: null },
-    left: { grabbed: false, kind: null, enemyId: null, target: null },
+    right: { grabbed: false, kind: null, enemyId: null, rockId: null, target: null },
+    left: { grabbed: false, kind: null, enemyId: null, rockId: null, target: null },
   };
   sim.gomuR2 = {
     prevHeld: false,

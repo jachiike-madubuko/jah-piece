@@ -363,7 +363,8 @@ export function selectBestGrappleEnemy<T extends { id: string; x: number; y: num
 }
 
 export interface WorldGrappleAnchor extends Vec3Like {
-  kind: 'tree' | 'building' | 'landmark';
+  kind: 'tree' | 'building' | 'landmark' | 'rock';
+  id?: string;
 }
 
 /** Pick best real tree/building/landmark anchor for rubber-arm web slinging. */
@@ -387,7 +388,8 @@ export function selectBestWorldAnchor(params: {
     if (dist < minDist || dist > maxDist) continue;
     const align = (dx * params.forwardX + dz * params.forwardZ) / dist;
     if (align < -0.15) continue;
-    const kindBonus = a.kind === 'landmark' ? 0.35 : a.kind === 'building' ? 0.25 : 0.1;
+    const kindBonus =
+      a.kind === 'landmark' ? 0.35 : a.kind === 'building' ? 0.25 : a.kind === 'rock' ? 0.18 : 0.1;
     const score = (align * 1.8 + kindBonus) / Math.max(dist * 0.12, 1.0);
     if (score > bestScore) {
       bestScore = score;
@@ -412,6 +414,57 @@ export function selectGomuAttachPoint<T extends { id: string; x: number; y: numb
   if (enemy) return { x: enemy.x, y: enemy.y + params.enemyAttachY, z: enemy.z };
   const anchor = selectBestWorldAnchor(params);
   return anchor ? { x: anchor.x, y: anchor.y, z: anchor.z } : null;
+}
+
+export interface GomuAimTarget extends Vec3Like {
+  kind: 'enemy' | 'scenery' | 'rock';
+  id: string | null;
+}
+
+/** Aim pick: living enemy, then rock, tree, building, or landmark. */
+export function selectGomuAimTarget<T extends { id: string; x: number; y: number; z: number; hp: number }>(params: {
+  origin: Vec3Like;
+  forwardX: number;
+  forwardZ: number;
+  enemies: readonly T[];
+  lockedTargetId?: string | null;
+  anchors: readonly WorldGrappleAnchor[];
+  enemyAttachY: number;
+  maxDist?: number;
+}): GomuAimTarget | null {
+  const enemy = selectBestGrappleEnemy(params);
+  if (enemy) {
+    return { x: enemy.x, y: enemy.y + params.enemyAttachY, z: enemy.z, kind: 'enemy', id: enemy.id };
+  }
+  const anchor = selectBestWorldAnchor(params);
+  if (!anchor) return null;
+  return {
+    x: anchor.x,
+    y: anchor.y,
+    z: anchor.z,
+    kind: anchor.kind === 'rock' ? 'rock' : 'scenery',
+    id: anchor.id ?? null,
+  };
+}
+
+export function gomuTetherTension(
+  playerPos: Vec3Like,
+  anchorPos: Vec3Like,
+  restLength = GOMU_REST_LENGTH,
+): number {
+  return Math.max(0, Math.hypot(anchorPos.x - playerPos.x, anchorPos.y - playerPos.y, anchorPos.z - playerPos.z) - restLength);
+}
+
+/** Launch speed grows with how far the captain walked the arms taut. */
+export function computeTensionLaunch(params: {
+  playerPos: Vec3Like;
+  anchorPos: Vec3Like;
+  tension: number;
+  profile: GearPhysicsProfile;
+}): { vx: number; vy: number; vz: number } {
+  const base = computeApexSlingshotImpulse(params);
+  const scale = 0.55 + Math.min(1.45, Math.max(0, params.tension) / 7);
+  return { vx: base.vx * scale, vy: base.vy * scale, vz: base.vz * scale };
 }
 
 export interface GomuComboStepSpec {
@@ -553,10 +606,20 @@ export function stepGomuR2Gesture(params: {
   };
 }
 
-export type GomuGrabKind = 'scenery' | 'enemy';
+export type GomuGrabKind = 'scenery' | 'enemy' | 'rock';
 
 export function gomuGrabEffect(kind: GomuGrabKind): 'move-character' | 'move-target' {
-  return kind === 'enemy' ? 'move-target' : 'move-character';
+  switch (kind) {
+    case 'scenery':
+      return 'move-character';
+    case 'enemy':
+    case 'rock':
+      return 'move-target';
+    default: {
+      const exhaustive: never = kind;
+      return exhaustive;
+    }
+  }
 }
 
 export interface GomuArmHold {

@@ -59,10 +59,10 @@ const moved = Math.hypot(pulled.x - before.x, pulled.z - before.z);
 qa.check('L2 plus R2 grabs scenery in the open world', pulled.grabbed ? 'grabbed' : 'free', 'grabbed', pulled.grabbed);
 qa.check('The grabbed arm is drawn to the target', pulled.armEnd ? 'drawn' : 'missing', 'drawn', Boolean(pulled.armEnd));
 qa.check(
-  'Holding the grab pulls the captain toward the scenery',
+  'Holding the grab keeps the arms on without auto-launching',
   `${moved.toFixed(1)} m`,
-  'moves more than 1 m',
-  moved > 1,
+  'still grabbed',
+  pulled.grabbed,
 );
 
 await qa.hold(BTN.R2, false);

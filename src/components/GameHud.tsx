@@ -2000,9 +2000,44 @@ export function GameHud() {
             data-testid="ow-slingshot-aim"
             className="fixed left-1/2 top-20 z-30 -translate-x-1/2 pointer-events-none px-3 py-1.5 rounded-md bg-[#07111c]/85 border border-[#2dd4bf]/70 text-xs font-bold tracking-wider text-[#99f6e4] shadow"
           >
-            SLINGSHOT AIM · R2 SHOOT ARM
+            SLINGSHOT AIM · R2 SHOOT ARM · X LAUNCH
           </div>
         )}
+
+        {!pvpActive && !activePanel && !isSailing && simWorld.gomuAiming && (
+          <div
+            data-testid="ow-slingshot-crosshair"
+            className="fixed left-1/2 top-1/2 z-30 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          >
+            <div className="relative h-14 w-14 drop-shadow-[0_0_2px_#07111c]">
+              <span className="absolute left-1/2 top-0 h-4 w-1 -translate-x-1/2 bg-[#f8fafc] shadow-[0_0_0_1px_#07111c]" />
+              <span className="absolute bottom-0 left-1/2 h-4 w-1 -translate-x-1/2 bg-[#f8fafc] shadow-[0_0_0_1px_#07111c]" />
+              <span className="absolute left-0 top-1/2 h-1 w-4 -translate-y-1/2 bg-[#f8fafc] shadow-[0_0_0_1px_#07111c]" />
+              <span className="absolute right-0 top-1/2 h-1 w-4 -translate-y-1/2 bg-[#f8fafc] shadow-[0_0_0_1px_#07111c]" />
+              <span className="absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#22c55e] bg-[#07111c]/40" />
+            </div>
+          </div>
+        )}
+
+        {!pvpActive && !activePanel && simWorld.gomuAiming &&
+          Object.values(simWorld.grappleAnchorsByIsland)
+            .flat()
+            .filter((anchor) => Math.hypot(anchor.x - simWorld.playerPos.x, anchor.z - simWorld.playerPos.z) <= 28)
+            .slice(0, 48)
+            .map((anchor, idx) => {
+              const targeted =
+                Boolean(simWorld.gomuSoftLockPos) &&
+                Math.hypot(anchor.x - simWorld.gomuSoftLockPos!.x, anchor.z - simWorld.gomuSoftLockPos!.z) < 0.8;
+              return (
+                <span
+                  key={anchor.id ?? idx}
+                  data-gomu-grabbable="true"
+                  data-gomu-targeted={targeted ? 'true' : 'false'}
+                  className="hidden"
+                />
+              );
+            })}
 
         {/* BOTTOM-RIGHT: Exact BOTW Image 3 Environmental Stack (Time, Weather, Season Dial, Stealth Wave) + Circular Minimap */}
         {!pvpActive && !activePanel && hudVis.showMinimap && (
