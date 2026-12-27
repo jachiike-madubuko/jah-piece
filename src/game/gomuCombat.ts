@@ -559,6 +559,29 @@ export function gomuGrabEffect(kind: GomuGrabKind): 'move-character' | 'move-tar
   return kind === 'enemy' ? 'move-target' : 'move-character';
 }
 
+export interface GomuArmHold {
+  grabbed: boolean;
+  kind: GomuGrabKind | null;
+  target: { x: number; y: number; z: number } | null;
+}
+
+/** Scenery grabs pull the captain. One arm pulls to that point. Two arms pull to the midpoint. */
+export function gomuAimSceneryPullTarget(arms: {
+  right: GomuArmHold;
+  left: GomuArmHold;
+}): { x: number; y: number; z: number } | null {
+  const points = [arms.right, arms.left]
+    .filter((arm) => arm.grabbed && arm.kind === 'scenery' && arm.target)
+    .map((arm) => arm.target!);
+  if (points.length === 0) return null;
+  if (points.length === 1) return { ...points[0] };
+  return {
+    x: (points[0].x + points[1].x) / 2,
+    y: (points[0].y + points[1].y) / 2,
+    z: (points[0].z + points[1].z) / 2,
+  };
+}
+
 export function launchGrabbedEnemy(params: {
   enemy: { x: number; z: number };
   aimX: number;

@@ -15,6 +15,7 @@ import {
   stepGearStamina,
   stepGomuCarryMomentum,
   gomuGrabEffect,
+  gomuAimSceneryPullTarget,
   launchGrabbedEnemy,
   stepGomuAimGesture,
   stepGomuR2Gesture,
@@ -382,6 +383,34 @@ assert.equal(released.releaseAll, true);
 
 assert.equal(gomuGrabEffect('scenery'), 'move-character');
 assert.equal(gomuGrabEffect('enemy'), 'move-target');
+assert.equal(
+  gomuAimSceneryPullTarget({
+    right: { grabbed: false, kind: null, target: null },
+    left: { grabbed: false, kind: null, target: null },
+  }),
+  null,
+);
+assert.deepEqual(
+  gomuAimSceneryPullTarget({
+    right: { grabbed: true, kind: 'scenery', target: { x: 4, y: 8, z: 2 } },
+    left: { grabbed: false, kind: null, target: null },
+  }),
+  { x: 4, y: 8, z: 2 },
+);
+assert.deepEqual(
+  gomuAimSceneryPullTarget({
+    right: { grabbed: true, kind: 'scenery', target: { x: 0, y: 4, z: 0 } },
+    left: { grabbed: true, kind: 'scenery', target: { x: 10, y: 6, z: 2 } },
+  }),
+  { x: 5, y: 5, z: 1 },
+);
+assert.equal(
+  gomuAimSceneryPullTarget({
+    right: { grabbed: true, kind: 'enemy', target: { x: 3, y: 1, z: 3 } },
+    left: { grabbed: false, kind: null, target: null },
+  }),
+  null,
+);
 const launched = launchGrabbedEnemy({ enemy: { x: 0, z: 0 }, aimX: 0, aimZ: -1, speed: 18 });
 assert.ok(launched.vz < 0);
 

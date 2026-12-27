@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { ActivePanel, getActiveCrewMember, getCurrentBountyTier, useGameStore } from '../game/store';
+import { isGomuUser } from '../game/gomuCombat';
 import { simWorld } from '../game/simState';
 import { inputController } from '../game/input';
 import { ControlActionId, getActionPromptBadge } from '../game/controlBindings';
@@ -1981,6 +1982,25 @@ export function GameHud() {
             <span aria-hidden="true" className="text-white/35">·</span>
             <ControllerKeyGlyph label={isGamepad ? '○' : 'Shift'} isGamepad={isGamepad} />
             <span>Sprint</span>
+            {!isSailing && isGomuUser(activeFighter) && (
+              <>
+                <span aria-hidden="true" className="text-white/35">·</span>
+                <ControllerKeyGlyph label={isGamepad ? 'L2' : 'RMB'} isGamepad={isGamepad} />
+                <span>Aim</span>
+                <span aria-hidden="true" className="text-white/35">·</span>
+                <ControllerKeyGlyph label={isGamepad ? 'R2' : 'LMB'} isGamepad={isGamepad} />
+                <span>Shoot arm</span>
+              </>
+            )}
+          </div>
+        )}
+
+        {!pvpActive && !activePanel && !isSailing && isGomuUser(activeFighter) && simWorld.gomuAiming && (
+          <div
+            data-testid="ow-slingshot-aim"
+            className="fixed left-1/2 top-20 z-30 -translate-x-1/2 pointer-events-none px-3 py-1.5 rounded-md bg-[#07111c]/85 border border-[#2dd4bf]/70 text-xs font-bold tracking-wider text-[#99f6e4] shadow"
+          >
+            SLINGSHOT AIM · R2 SHOOT ARM
           </div>
         )}
 

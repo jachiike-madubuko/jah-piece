@@ -387,3 +387,32 @@ test('L2 aims the slingshot and R2 fires only while aiming', () => {
     assert.equal(power.power2JustPressed, true, 'R2 still fires Power Slot 2 when L2 is up');
   });
 });
+
+test('analog L2 still aims when the browser reports trigger travel without a pressed flag', () => {
+  const nav = globalThis.navigator as unknown as Record<string, unknown>;
+  const original = Object.getOwnPropertyDescriptor(nav, 'getGamepads');
+  Object.defineProperty(nav, 'getGamepads', {
+    configurable: true,
+    value: () => [
+      {
+        id: 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)',
+        index: 0,
+        connected: true,
+        mapping: 'standard',
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 18 }, (_, i) => ({
+          pressed: false,
+          value: i === 6 ? 0.72 : 0,
+        })),
+      },
+    ],
+  });
+  try {
+    const ctrl = new InputController();
+    ctrl.setControlSettings(createDefaultControlSettings('ps5_action_brawler'));
+    assert.equal(ctrl.sampleAndConsume(0.016).gomuAimHeld, true);
+  } finally {
+    if (original) Object.defineProperty(nav, 'getGamepads', original);
+    else delete nav.getGamepads;
+  }
+});

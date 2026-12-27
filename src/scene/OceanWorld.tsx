@@ -96,6 +96,7 @@ import {
   stepGomuR2Gesture,
   stepGomuAimGesture,
   gomuGrabEffect,
+  gomuAimSceneryPullTarget,
   launchGrabbedEnemy,
 } from '../game/gomuCombat';
 import {
@@ -2256,6 +2257,7 @@ function WorldSimulationController() {
           }
         }
 
+        simWorld.gomuAiming = Boolean(inp.gomuAimHeld && !inBossCutscene);
         const aimRes = stepGomuAimGesture({
           aimHeld: inp.gomuAimHeld && !inBossCutscene,
           fireHeld: inp.gomuFireHeld && !inBossCutscene,
@@ -2307,6 +2309,7 @@ function WorldSimulationController() {
           simWorld.gomuArms.left = { grabbed: false, kind: null, enemyId: null, target: null };
           simWorld.gomuGrappleActive = false;
           simWorld.gomuGrappleAnchor = null;
+          simWorld.gomuArmEndPos = null;
         } else if (state.openWorldFight) {
           for (const arm of [simWorld.gomuArms.right, simWorld.gomuArms.left]) {
             if (arm.kind !== 'enemy' || !arm.enemyId) continue;
@@ -2318,6 +2321,39 @@ function WorldSimulationController() {
             enemy.x += (dx / dist) * Math.min(dist, 10 * dt);
             enemy.z += (dz / dist) * Math.min(dist, 10 * dt);
             arm.target = { x: enemy.x, y: enemy.y, z: enemy.z };
+          }
+        }
+
+        if (simWorld.gomuAiming) {
+          const sceneryPull = gomuAimSceneryPullTarget(simWorld.gomuArms);
+          const drawnArm = simWorld.gomuArms.left.grabbed
+            ? simWorld.gomuArms.left
+            : simWorld.gomuArms.right.grabbed
+              ? simWorld.gomuArms.right
+              : null;
+          if (sceneryPull) {
+            simWorld.gomuGrappleAnchor = sceneryPull;
+            simWorld.gomuGrappleActive = true;
+            simWorld.gomuArmEndPos = { ...sceneryPull };
+            simWorld.gomuArmMode = 'rocket';
+            const pulled = stepElasticSpringPull({
+              playerPos: simWorld.playerPos,
+              playerVel: simWorld.playerVel,
+              anchorPos: sceneryPull,
+              profile: gomuProfile,
+              dt,
+            });
+            simWorld.playerVel.x = pulled.vx;
+            simWorld.playerVel.y = pulled.vy;
+            simWorld.playerVel.z = pulled.vz;
+            simWorld.playerPos.x += pulled.vx * dt;
+            simWorld.playerPos.y = Math.max(0.4, simWorld.playerPos.y + pulled.vy * dt);
+            simWorld.playerPos.z += pulled.vz * dt;
+            simWorld.playerGrounded = false;
+          } else if (drawnArm?.target) {
+            simWorld.gomuArmEndPos = { ...drawnArm.target };
+            simWorld.gomuArmMode = 'rocket';
+            simWorld.gomuArmVisualTimer = Math.max(simWorld.gomuArmVisualTimer, 0.12);
           }
         }
 
@@ -2456,7 +2492,10 @@ function WorldSimulationController() {
         simWorld.gomuGrappleActive = false;
         simWorld.gomuGrappleAnchor = null;
       }
-      if (!gomuEnabled) simWorld.gomuSoftLockPos = null;
+      if (!gomuEnabled) {
+        simWorld.gomuSoftLockPos = null;
+        simWorld.gomuAiming = false;
+      }
 
       // Open-World Free-Roam Team Combat Hotkeys (J Strike, K Power 1, L Power 2, I Burst, U/Ctrl Dodge, Q/E Lock Cycle; R handled in App.tsx)
       if (state.openWorldFight && !state.activePanel && !inBossCutscene) {
@@ -3770,8 +3809,8 @@ function WorldSimulationController() {
 
     if (gomuSoftLockRef.current) {
       const lock = simWorld.gomuSoftLockPos;
-      gomuSoftLockRef.current.visible = Boolean(lock) && !state.isSailing;
-      gomuSoftLockRef.current.scale.setScalar(1);
+      gomuSoftLockRef.current.visible = Boolean(lock) && simWorld.gomuAiming && !state.isSailing;
+      gomuSoftLockRef.current.scale.setScalar(simWorld.gomuAiming ? 1.45 : 1);
       if (lock) {
         gomuSoftLockRef.current.position.set(lock.x, lock.y + 1.35, lock.z);
       }
@@ -4367,7 +4406,7 @@ function WorldSimulationController() {
         phase !== 'combat' &&
         phase !== 'naval' &&
         isGomuUser(activeFighter) &&
-        (simWorld.gomuGrappleActive || simWorld.gomuArmVisualTimer > 0) &&
+        (simWorld.gomuGrappleActive || simWorld.gomuArmVisualTimer > 0 || simWorld.gomuAiming) &&
         simWorld.gomuArmEndPos && (() => {
           const sx = Math.cos(simWorld.playerYaw) * 0.45 * CHARACTER_SCALE;
           const sz = -Math.sin(simWorld.playerYaw) * 0.45 * CHARACTER_SCALE;

@@ -122,6 +122,7 @@ export interface SimWorldState {
   gomuTwoHanded: boolean;
   gomuR2: GomuR2State;
   gomuSoftLockPos: { x: number; y: number; z: number } | null;
+  gomuAiming: boolean;
   gomuAim: GomuAimState;
   gomuArms: {
     right: { grabbed: boolean; kind: 'scenery' | 'enemy' | null; enemyId: string | null; target: { x: number; y: number; z: number } | null };
@@ -218,6 +219,7 @@ export function createInitialSimState(): SimWorldState {
     gomuGatlingTargetId: null,
     gomuTwoHanded: false,
     gomuSoftLockPos: null,
+    gomuAiming: false,
     gomuAim: {
       arms: { right: { grabbed: false }, left: { grabbed: false } },
       firePrevHeld: false,
@@ -284,6 +286,7 @@ export function resetTransientCombatSim(sim: SimWorldState = simWorld): void {
   sim.gomuGatlingTargetId = null;
   sim.gomuTwoHanded = false;
   sim.gomuSoftLockPos = null;
+  sim.gomuAiming = false;
   sim.gomuAim = {
     arms: { right: { grabbed: false }, left: { grabbed: false } },
     firePrevHeld: false,
