@@ -21,6 +21,7 @@ import {
   simWorld,
 } from '../game/simState';
 import { inputController } from '../game/input';
+import { NEUTRAL_INPUT, screenOwnsInput } from '../game/inputOwnership';
 import {
   SUNCREST_WORLD_BOUNDS,
   TINY_INTERMEDIATE_ISLETS,
@@ -1539,6 +1540,8 @@ function WorldSimulationController() {
   const tutMoveAccumRef = useRef(0);
   const tutCamAccumRef = useRef(0);
   const tutSailAccumRef = useRef(0);
+  const screenOwnedInputRef = useRef(false);
+  const suppressGomuUntilReleaseRef = useRef(false);
 
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
@@ -1675,8 +1678,36 @@ function WorldSimulationController() {
     // 3. PAUSED / GAMEOVER: Freeze physics
     if (state.phase !== 'playing' && state.phase !== 'escape') return;
 
-    // Sample unified input
-    const inp = inputController.sampleAndConsume(dt);
+    // Sample unified input. A screen that owns the controls gets a neutral snapshot so gravity still runs.
+    const ownsInput = screenOwnsInput({
+      phase: state.phase,
+      activeStoryBeatModalId: state.activeStoryBeatModalId,
+      tutorialActive: state.tutorial.active,
+      tutorialPopupOpen: state.tutorial.popupOpen,
+      pvpActive: state.pvpActive,
+      activePanel: state.activePanel,
+      pvpLobbyOpen: state.pvpLobbyOpen,
+    });
+    if (screenOwnedInputRef.current && !ownsInput) {
+      inputController.flushForTransition();
+      suppressGomuUntilReleaseRef.current = true;
+    }
+    screenOwnedInputRef.current = ownsInput;
+    let inp = inputController.sampleAndConsume(dt);
+    if (ownsInput) {
+      const dialogueOnScreen = state.phase === 'playing' && Boolean(state.activeStoryBeatModalId);
+      inp =
+        state.activePanel && !dialogueOnScreen
+          ? {
+              ...NEUTRAL_INPUT,
+              pauseJustPressed: inp.pauseJustPressed,
+              menuMapJustPressed: inp.menuMapJustPressed,
+            }
+          : NEUTRAL_INPUT;
+    } else if (suppressGomuUntilReleaseRef.current) {
+      if (!inp.gomuGrappleHeld) suppressGomuUntilReleaseRef.current = false;
+      else inp = { ...inp, gomuGrappleHeld: false, gomuGrappleJustPressed: false };
+    }
     simWorld.cameraPitch = THREE.MathUtils.clamp(simWorld.cameraPitch + inp.orbitDeltaY, 0.16, 1.05);
     simWorld.cameraZoom = THREE.MathUtils.clamp(simWorld.cameraZoom + inp.zoomDelta, 7, 26);
 

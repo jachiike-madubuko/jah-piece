@@ -25,6 +25,11 @@ Run on 2026-12-26 with a simulated DualSense. A real controller has not been use
 |---|---|---|---|---|---|
 | REQ-004 | Story dialogue, tutorial pop-up, side panel and PvP lobby each own the input; none open does not | No rule | Yes for each screen alone; no when none is open. Dialogue and the tutorial count only while drawn | Pass | `inputOwnership.test.ts` |
 | REQ-004 | Neutral input has no movement, camera, buttons or held R2 | No neutral snapshot | All zeros, falses, and no crew swap | Pass | `inputOwnership.test.ts` |
+| REQ-004 | Stick held 3 s in dialogue moves the player 0 m | 18.9 m | 0.0 m | Pass | `baseline.js` check 4, `item2-dialogue.js` |
+| REQ-004 | X, R2 and D-pad do nothing in the world while dialogue is open | X jumped 6.8 m/s; R2 latched | No jump, no latch, crew unchanged | Pass | `item2-dialogue.js` |
+| REQ-004 | X to choose or Circle to close does not jump or dodge, even if held; next fresh X jumps | Held X jumped | Held close stays grounded; next X jumps 7.2 m/s | Pass | `item2-dialogue.js` |
+| REQ-004 | Dialogue opened in mid-air still lets the player land | Landed | Landed | Pass | `item2-dialogue.js` |
+| REQ-004 | A scene marked open during an escape does not freeze the player | Not drawn, loop ran | Walked 5.6 m | Pass | `item2-dialogue.js`, `2-REQ-004.png` |
 
 ## Noticed, not fixed
 

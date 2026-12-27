@@ -116,17 +116,17 @@ A pure function that says yes when story dialogue, a tutorial pop-up, a side pan
 
 **Files:** `src/game/inputOwnership.ts`, `src/game/inputOwnership.test.ts`
 
-### [ ] 2.2 The game loop obeys the rule
+### [x] 2.2 The game loop obeys the rule
 
 Swap in neutral input while a screen owns it, and clear held buttons on the first frame after it closes.
 
 **Acceptance criteria:**
-- [ ] Holding the stick for 3 s in dialogue moves the player 0 m; X, R2 and D-pad do nothing in the world.
-- [ ] Choosing with X or closing with Circle never jumps or dodges, even if held; the next fresh X jumps.
-- [ ] Opening a scene in mid-air still lets the player land.
+- [x] Holding the stick for 3 s in dialogue moves the player 0 m; X, R2 and D-pad do nothing in the world.
+- [x] Choosing with X or closing with Circle never jumps or dodges, even if held; the next fresh X jumps.
+- [x] Opening a scene in mid-air still lets the player land.
 
 **Verification:**
-- [ ] Browser: baseline checks "hold left stick" and "press X in dialogue" now give 0 m and no jump
+- [x] Browser: baseline checks "hold left stick" and "press X in dialogue" now give 0 m and no jump
 
 **Depends on:** 1.1, 2.1 | **Size:** S
 
