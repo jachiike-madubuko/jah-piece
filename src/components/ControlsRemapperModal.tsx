@@ -120,11 +120,16 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
   listeningRef.current = listening;
   const modalRef = useRef<HTMLDivElement | null>(null);
 
+  const closeImport = () => {
+    setImportOpen(false);
+    setImportError(null);
+  };
+
   useMenuFocusNav({
-    active: open && !listening && !importOpen,
+    active: open && !listening,
     containerRef: modalRef,
     orientation: 'grid',
-    onCancel: onClose,
+    onCancel: importOpen ? closeImport : onClose,
   });
 
   const settingsRef = useRef<ControlSettings>(settings);
@@ -140,13 +145,19 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
     return unsub;
   }, [open]);
 
-  // Guard live game input while the Controls & PS5 tester modal is open
+  // The game ignores input while this screen is open. Menu navigation pauses only while recording a button.
   useEffect(() => {
-    inputController.setRebindCaptureActive(open);
-    return () => {
-      inputController.setRebindCaptureActive(false);
-    };
+    if (!open) return;
+    inputController.setControlsScreenOpen(true);
+    return () => inputController.setControlsScreenOpen(false);
   }, [open]);
+
+  const isListening = open && listening !== null;
+  useEffect(() => {
+    if (!isListening) return;
+    inputController.setRebindCaptureActive(true);
+    return () => inputController.setRebindCaptureActive(false);
+  }, [isListening]);
 
   // Reset transient modal UI when closed
   useEffect(() => {
@@ -162,51 +173,41 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
     setStatusNotice(message);
   };
 
-  // Keyboard listener: handles Esc close/cancel and keyboard rebinding
+  // While recording, the keyboard belongs to the recorder. (Escape otherwise closes via useMenuFocusNav.)
   useEffect(() => {
-    if (!open) return;
+    if (!isListening) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = listeningRef.current;
-      if (target) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (e.code === 'Escape') {
-          setListening(null);
-          return;
-        }
-        if (target.kind === 'keyboard') {
-          const result = rebindKeyboardAction(settingsRef.current, target.actionId, e.code);
-          inputController.setControlSettings(result.settings);
-          setListening(null);
-          const actionDef = CONTROL_ACTION_DEFS.find((d) => d.id === target.actionId);
-          if (result.clearedConflicts.length > 0) {
-            const conflictNames = result.clearedConflicts
-              .map((id) => CONTROL_ACTION_DEFS.find((d) => d.id === id)?.label ?? id)
-              .join(', ');
-            showNotice(
-              `Bound ${actionDef?.label ?? target.actionId} to ${formatKeyboardCode(e.code)} (shared key note: ${conflictNames}).`,
-            );
-          } else {
-            showNotice(
-              `Bound ${actionDef?.label ?? target.actionId} to ${formatKeyboardCode(e.code)}.`,
-            );
-          }
-        }
+      if (!target) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === 'Escape') {
+        setListening(null);
         return;
       }
-
-      if (e.code === 'Escape') {
-        const tag = (e.target as HTMLElement | null)?.tagName;
-        if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT') return;
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
+      if (target.kind === 'keyboard') {
+        const result = rebindKeyboardAction(settingsRef.current, target.actionId, e.code);
+        inputController.setControlSettings(result.settings);
+        setListening(null);
+        const actionDef = CONTROL_ACTION_DEFS.find((d) => d.id === target.actionId);
+        if (result.clearedConflicts.length > 0) {
+          const conflictNames = result.clearedConflicts
+            .map((id) => CONTROL_ACTION_DEFS.find((d) => d.id === id)?.label ?? id)
+            .join(', ');
+          showNotice(
+            `Bound ${actionDef?.label ?? target.actionId} to ${formatKeyboardCode(e.code)} (shared key note: ${conflictNames}).`,
+          );
+        } else {
+          showNotice(
+            `Bound ${actionDef?.label ?? target.actionId} to ${formatKeyboardCode(e.code)}.`,
+          );
+        }
       }
     };
 
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [open, onClose]);
+  }, [isListening]);
 
   // Live DualSense / Gamepad + WebHID polling loop for tester + press-to-rebind capture
   useEffect(() => {
@@ -1035,10 +1036,7 @@ export function ControlsRemapperModal({ open, onClose }: ControlsRemapperModalPr
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setImportOpen(false);
-                  setImportError(null);
-                }}
+                onClick={closeImport}
                 className="px-3 py-1 rounded text-xs font-semibold bg-[#122436] text-[#9eb4c7] border border-[#2e4963] cursor-pointer"
               >
                 Cancel

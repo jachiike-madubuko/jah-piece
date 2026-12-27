@@ -287,3 +287,81 @@ test('normalizeBrowserGamepad repairs non-standard raw Sony DualSense layouts an
   assert.equal(norm.axes[3], -0.6, 'Right stick Y should read axis 5');
 });
 
+
+/** Runs `fn` with a fake standard gamepad whose pressed buttons the test controls. */
+function withFakePad(fn: (setPressed: (...indices: number[]) => void) => void) {
+  const pressed = new Set<number>();
+  const nav = globalThis.navigator as unknown as Record<string, unknown>;
+  const original = Object.getOwnPropertyDescriptor(nav, 'getGamepads');
+  Object.defineProperty(nav, 'getGamepads', {
+    configurable: true,
+    value: () => [
+      {
+        id: 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)',
+        index: 0,
+        connected: true,
+        mapping: 'standard',
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 18 }, (_, i) => ({ pressed: pressed.has(i), value: pressed.has(i) ? 1 : 0 })),
+      },
+    ],
+  });
+  try {
+    fn((...indices) => {
+      pressed.clear();
+      indices.forEach((i) => pressed.add(i));
+    });
+  } finally {
+    if (original) Object.defineProperty(nav, 'getGamepads', original);
+    else delete nav.getGamepads;
+  }
+}
+
+test('Controls screen open: menu navigation works while the game ignores the controller and keyboard', () => {
+  withFakePad((setPressed) => {
+    const ctrl = new InputController();
+    ctrl.setControlSettings(createDefaultControlSettings('ps5_action_brawler'));
+    setPressed(7); // R2 already held when the screen opens
+    ctrl.sampleAndConsume(0.016);
+    ctrl.setControlsScreenOpen(true);
+    ctrl.syncMenuNavBaseline();
+    assert.equal(ctrl.sampleAndConsume(0.016).gomuGrappleHeld, false, 'A held R2 must not leak into the game');
+
+    setPressed(1);
+    assert.equal(ctrl.pollMenuNav(), 'cancel', 'Circle must reach the Controls screen');
+    assert.equal(ctrl.sampleAndConsume(0.016).dodgeJustPressed, false, 'Circle must not dodge');
+    setPressed(9);
+    assert.equal(ctrl.pollGamepadPauseEdge(), false, 'Options must not pause the game underneath');
+    ctrl.handleKeyDownCode('KeyJ');
+    assert.equal(ctrl.sampleAndConsume(0.016).attackJustPressed, false, 'Keyboard must not attack');
+
+    // The press that closes the screen must not reach the game, but the next one must
+    setPressed(1);
+    ctrl.setControlsScreenOpen(false);
+    assert.equal(ctrl.sampleAndConsume(0.016).dodgeJustPressed, false, 'Closing press must not dodge');
+    setPressed();
+    ctrl.sampleAndConsume(0.016);
+    setPressed(1);
+    assert.equal(ctrl.sampleAndConsume(0.016).dodgeJustPressed, true, 'A fresh Circle dodges again');
+  });
+});
+
+test('Listening for a new button blocks menu navigation too, and ending it keeps the game blocked', () => {
+  withFakePad((setPressed) => {
+    const ctrl = new InputController();
+    ctrl.setControlSettings(createDefaultControlSettings('ps5_action_brawler'));
+    ctrl.setControlsScreenOpen(true);
+    ctrl.setRebindCaptureActive(true);
+    setPressed(1);
+    assert.equal(ctrl.pollMenuNav(), null, 'Circle is being recorded, so it must not navigate');
+
+    ctrl.setRebindCaptureActive(false);
+    ctrl.syncMenuNavBaseline();
+    assert.equal(ctrl.pollMenuNav(), null, 'The recorded press, still held, must not navigate');
+    assert.equal(ctrl.sampleAndConsume(0.016).dodgeJustPressed, false, 'Screen is still open, so the game stays blocked');
+    setPressed();
+    ctrl.pollMenuNav();
+    setPressed(1);
+    assert.equal(ctrl.pollMenuNav(), 'cancel', 'Navigation resumes on the next press');
+  });
+});

@@ -154,6 +154,7 @@ export class InputController {
   private gamepadApiBlocked = false;
   private gamepadApiError: string | null = null;
   private gamepadEventsSeen = 0;
+  private controlsScreenOpen = false;
   private rebindCaptureActive = false;
   private hidBridge = new DualSenseHidBridge();
   private listeners = new Set<InputListener>();
@@ -273,12 +274,28 @@ export class InputController {
     };
   }
 
+  /** Controls screen is showing: the game ignores all input, but menu navigation still works. */
+  public setControlsScreenOpen(open: boolean) {
+    this.controlsScreenOpen = open;
+    this.syncGameInputBlock();
+  }
+
+  /** Waiting for a new button or key: menu navigation is ignored as well, so the press is only recorded. */
   public setRebindCaptureActive(active: boolean) {
     this.rebindCaptureActive = active;
-    if (active) {
+    this.syncGameInputBlock();
+  }
+
+  private isGameInputBlocked(): boolean {
+    return this.controlsScreenOpen || this.rebindCaptureActive;
+  }
+
+  private syncGameInputBlock() {
+    if (this.isGameInputBlocked()) {
       this.clearHeld();
+      this.prevGamepadButtons = [];
     } else {
-      // Snapshot currently held gamepad buttons so releasing the rebound button never fires in-game
+      // Snapshot currently held gamepad buttons so the closing press never fires in-game
       const ctrl = this.readNormalizedController();
       this.prevGamepadButtons = ctrl ? [...ctrl.buttons] : [];
     }
@@ -499,7 +516,7 @@ export class InputController {
 
   /** Processes a keydown code (shared by DOM events and deterministic tests). */
   public handleKeyDownCode(code: string) {
-    if (this.rebindCaptureActive) return;
+    if (this.isGameInputBlocked()) return;
     if (this.suppressedUntilKeyUp.has(code)) {
       return;
     }
@@ -634,7 +651,7 @@ export class InputController {
    * DualSense Options still resumes/pauses cleanly.
    */
   public pollGamepadPauseEdge(): boolean {
-    if (this.rebindCaptureActive) return false;
+    if (this.isGameInputBlocked()) return false;
     const ctrl = this.readNormalizedController();
     if (!ctrl) return false;
     this.setConnectedGamepadName(ctrl.id);
@@ -653,7 +670,7 @@ export class InputController {
 
   /** Polls Cross (0) or Options (9) on the Title Screen so pressing PS5 buttons starts the voyage */
   public pollTitleStartEdge(): boolean {
-    if (this.rebindCaptureActive) return false;
+    if (this.isGameInputBlocked()) return false;
     const ctrl = this.readNormalizedController();
     if (!ctrl) return false;
     this.setConnectedGamepadName(ctrl.id);
@@ -775,7 +792,7 @@ export class InputController {
     let gpEval: ReturnType<typeof evaluateGamepadFrame> | null = null;
 
     // PS5 DualSense / Standard Gamepad API + WebHID polling with true rising-edge & chord resolution
-    if (!this.rebindCaptureActive) {
+    if (!this.isGameInputBlocked()) {
       const ctrl = this.readNormalizedController();
       if (ctrl) {
         this.setConnectedGamepadName(ctrl.id);

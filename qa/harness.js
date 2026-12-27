@@ -47,6 +47,8 @@ const qa = (() => {
           x: w.playerPos.x, y: w.playerPos.y, z: w.playerPos.z,
           vx: w.playerVel.x, vy: w.playerVel.y, vz: w.playerVel.z,
           grounded: w.playerGrounded, latched: w.gomuGrappleActive, latch: w.gomuGrappleAnchor,
+          // Set only by the player's own input, so enemy knockback does not count
+          walked: w.walkDistance, dashing: w.dodgeDashTimer > 0,
           scene: s.activeStoryBeatModalId, phase: s.phase, panel: s.activePanel, crew: s.activeCrewId,
         };
       }),

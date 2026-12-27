@@ -599,8 +599,18 @@ export function ZeldaSlateMenu() {
   });
 
   // Immediately land PS5 / Keyboard focus on the first actionable option whenever switching non-grid pages/sub-tabs
+  const returningFromDialogRef = useRef(false);
   useEffect(() => {
-    if (!isOpen || isTileGridActive || controlsOpen || confirmResetOpen) return;
+    if (isOpen && (controlsOpen || confirmResetOpen)) {
+      returningFromDialogRef.current = true;
+      return;
+    }
+    if (!isOpen || isTileGridActive) return;
+    if (returningFromDialogRef.current) {
+      // The dialog hands focus back to the button that opened it, so leave it there
+      returningFromDialogRef.current = false;
+      return;
+    }
     const raf = window.requestAnimationFrame(() => {
       const container = shellRef.current;
       if (!container) return;

@@ -156,6 +156,8 @@ export function useMenuFocusNav({
     const focusInitial = () => {
       const items = getFocusableElements(container);
       if (items.length === 0) return;
+      // Returning from a dialog that already handed focus back to its opener: keep the highlight there
+      if (items.includes(document.activeElement as HTMLElement)) return;
       const preferred =
         items.find((el) => el.dataset.autofocus === 'true') ??
         items.find((el) => el.dataset.start === 'true') ??
