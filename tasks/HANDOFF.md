@@ -19,7 +19,7 @@ You are finishing a dev cycle for Jah Piece, a 3D browser game played with a PS5
 - Items 0 and 1 are committed on the local branch `qa/item-1-controller-menus`. It is not pushed or merged.
 - Item 1 passes with a simulated controller. Jah has not tried it on a real one yet.
 - Next step: **2.1**.
-- When this was written, `src/components/CombatHud.tsx` had an uncommitted change that is not part of this plan. It adds controller navigation to turn-based combat. Someone else made it. Run `git status` first. If any change you did not make is there, ask Jah what to do with it before you switch branches. Never discard it or include it in your commits.
+- `src/components/CombatHud.tsx` has an uncommitted change that is Jah's own work: controller navigation for turn-based combat. Jah said to keep it. It is not part of this plan. Do not discard, stash, edit or commit it. `git switch -c <branch>` carries it along safely. Run `git status` first, and if any other change you did not make is there, ask Jah about it.
 
 ## How to work
 
