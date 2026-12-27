@@ -62,6 +62,8 @@ export const NEUTRAL_INPUT: InputSnapshot = {
   gomuAimHeld: false,
   gomuFireHeld: false,
   gomuFireJustPressed: false,
+  gomuFireJustReleased: false,
+  jumpJustReleased: false,
   sailUpJustPressed: false,
   sailDownJustPressed: false,
   navalAimHeld: false,

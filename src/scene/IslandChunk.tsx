@@ -442,7 +442,7 @@ export const IslandChunk = React.memo(function IslandChunk({
   useFrame(() => {
     const mesh = rockInstRef.current;
     if (!mesh) return;
-    const heldId = simWorld.gomuHeldRock?.id ?? null;
+    const heldId = simWorld.gomuHeldRock?.held ? simWorld.gomuHeldRock.id : null;
     const dummy = new THREE.Object3D();
     let changed = false;
     propsData.rocks.forEach((r, idx) => {
