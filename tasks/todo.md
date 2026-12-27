@@ -101,16 +101,16 @@ Show the ring whenever the controller is the active device.
 
 ## Item 2: Dialogue owns the controls (REQ-004)
 
-### [ ] 2.1 Rule: which screens own the input
+### [x] 2.1 Rule: which screens own the input
 
 A pure function that says yes when story dialogue, a tutorial pop-up, a side panel or the PvP lobby is open, plus an all-neutral input value.
 
 **Acceptance criteria:**
-- [ ] Yes for each of the four screens alone; no when none is open.
-- [ ] The neutral value has no movement, camera, buttons or held R2.
+- [x] Yes for each of the four screens alone; no when none is open.
+- [x] The neutral value has no movement, camera, buttons or held R2.
 
 **Verification:**
-- [ ] Tests pass: `npx tsx --test src/game/inputOwnership.test.ts`
+- [x] Tests pass: `npx tsx --test src/game/inputOwnership.test.ts`
 
 **Depends on:** 0.1 | **Size:** S
 

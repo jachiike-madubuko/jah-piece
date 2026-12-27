@@ -19,6 +19,13 @@ Run on 2026-12-26 with a simulated DualSense. A real controller has not been use
 
 **Not verified:** a real DualSense, the Connect PS5 pairing itself, and Copy/Import JSON contents. The import box was only opened and closed.
 
+## Item 2: Dialogue owns the controls
+
+| Requirement | Check | Before | After | Result | Evidence |
+|---|---|---|---|---|---|
+| REQ-004 | Story dialogue, tutorial pop-up, side panel and PvP lobby each own the input; none open does not | No rule | Yes for each screen alone; no when none is open. Dialogue and the tutorial count only while drawn | Pass | `inputOwnership.test.ts` |
+| REQ-004 | Neutral input has no movement, camera, buttons or held R2 | No neutral snapshot | All zeros, falses, and no crew swap | Pass | `inputOwnership.test.ts` |
+
 ## Noticed, not fixed
 
 - On the arena pause screen, Options pauses but does not resume. Circle does. Same on `main`.
