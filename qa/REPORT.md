@@ -64,6 +64,10 @@ Run on 2026-12-26 with a simulated DualSense. A real controller has not been use
 | REQ-008 | One press remembers its target and can start only one latch | Hold re-latched after jumps | Used press cannot start another; empty press stays empty; air latch starts on press; quick air release does not yank; four ground gestures unchanged | Pass | `gomuCombat.test.ts` |
 | REQ-008 | Hold R2 and tap X four times | 5 latches, 4 targets | 1 latch | Pass | `baseline.js` check 6, `item4-latch.js` |
 | REQ-008 | Release and press again latches the marked target; R2 held through a scene does not latch | Not tested | Same marked target; held R2 after dialogue stays free | Pass | `item4-latch.js`, `4-REQ-008.png` |
+| REQ-009 | Mid-air release keeps at least 70% speed after 0.5 s; stick can steer | Speed dropped to 0 | Release 19.4 m/s, 0.5 s later 15.2 m/s; stick moved 3.6 m | Pass | `baseline.js` check 7, `item4-momentum.js`, `4-REQ-009.png` |
+| REQ-009 | Landing clears leftover speed within 0.3 s | Leftover vel stayed stored | 0.00 m/s | Pass | `item4-momentum.js` |
+| REQ-009 | Carry stays in a boss arena and on a boarding deck; three latches chain at level 2 | Not tested | Arena 24.8 m of 28; deck 8.6 m from center; 3 latches | Pass | `item4-checkpoint.js` |
+| Checkpoint | All eight baseline checks | 2 of 8 | 8 of 8 | Pass | `baseline.js` |
 
 ## Noticed, not fixed
 

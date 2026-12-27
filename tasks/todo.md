@@ -278,19 +278,19 @@ Start pulls from the press's saved target instead of whatever is nearby.
 
 **Files:** `src/scene/OceanWorld.tsx`
 
-### [ ] 4.4 Letting go keeps momentum
+### [x] 4.4 Letting go keeps momentum
 
 Carry sideways speed through the air after release, and clear it on landing.
 
 **Acceptance criteria:**
-- [ ] At least 70% of the speed is left 0.5 s after a mid-air release, and the stick can steer.
-- [ ] It stops within 0.3 s of landing, with no leftover speed.
-- [ ] It never leaves the map or a boss arena, and three latches can be chained at level 2.
+- [x] At least 70% of the speed is left 0.5 s after a mid-air release, and the stick can steer.
+- [x] It stops within 0.3 s of landing, with no leftover speed.
+- [x] It never leaves the map or a boss arena, and three latches can be chained at level 2.
 
 **Verification:**
-- [ ] Tests pass: `npx tsx --test src/game/gomuCombat.test.ts`
-- [ ] Browser: baseline check "let go at 20 m/s"
-- [ ] Browser: swing toward the edge of a boss arena
+- [x] Tests pass: `npx tsx --test src/game/gomuCombat.test.ts`
+- [x] Browser: baseline check "let go at 20 m/s"
+- [x] Browser: swing toward the edge of a boss arena
 
 **Depends on:** 4.3 | **Size:** S
 
@@ -300,7 +300,7 @@ Carry sideways speed through the air after release, and clear it on landing.
 
 - [ ] **STOP. Jah plays it on a real DualSense** and approves, or gives new numbers.
 - [ ] Boss fights, gears and the Gatling combo still work.
-- [ ] Item 4 is committed on its own local branch. Not pushed.
+- [x] Item 4 is committed on its own local branch. Not pushed.
 
 ## Item 5: Crosshair (REQ-010)
 

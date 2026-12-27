@@ -13,6 +13,7 @@ import {
   selectGomuAttachPoint,
   stepElasticSpringPull,
   stepGearStamina,
+  stepGomuCarryMomentum,
   stepGomuR2Gesture,
 } from './gomuCombat';
 
@@ -290,6 +291,25 @@ latchRes = stepGomuR2Gesture({
   latched: true,
 });
 assert.equal(latchRes.action, 'none', 'A quick air release after a latch does not also yank');
+
+// 13. Carry momentum: keep about 78% after 0.5 s in the air, clear on the ground within 0.3 s
+let carry = { vx: 20, vz: 0 };
+for (let t = 0; t < 0.5; t += 0.05) {
+  carry = stepGomuCarryMomentum({ vx: carry.vx, vz: carry.vz, dt: 0.05, grounded: false, attached: false });
+}
+assert.ok(Math.hypot(carry.vx, carry.vz) >= 20 * 0.7, 'Air carry keeps at least 70% after 0.5 s');
+assert.ok(Math.abs(Math.hypot(carry.vx, carry.vz) - 20 * 0.78) < 0.6, 'Air carry keeps about 78% after 0.5 s');
+carry = { vx: 20, vz: 0 };
+for (let t = 0; t < 0.3; t += 0.05) {
+  carry = stepGomuCarryMomentum({ vx: carry.vx, vz: carry.vz, dt: 0.05, grounded: true, attached: false });
+}
+assert.ok(Math.hypot(carry.vx, carry.vz) < 0.2, 'Grounded carry is near zero within 0.3 s');
+carry = stepGomuCarryMomentum({ vx: 0.04, vz: 0.03, dt: 0.05, grounded: false, attached: false });
+assert.equal(carry.vx, 0);
+assert.equal(carry.vz, 0);
+carry = stepGomuCarryMomentum({ vx: 20, vz: 0, dt: 0.05, grounded: false, attached: true });
+assert.equal(carry.vx, 20, 'Attached pull already owns horizontal speed');
+
 assert.equal(
   selectGomuAttachPoint({
     origin: { x: 0, y: 1, z: 0 },

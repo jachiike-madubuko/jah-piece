@@ -173,6 +173,31 @@ export const GOMU_REACH_PER_LEVEL_M = 2;
 export const GOMU_REACH_CAP_M = 40;
 export const GOMU_REACH_BASE_LEVEL = 2;
 
+/** Air carry keeps 78% of horizontal speed after 0.5 s. Ground carry is near zero within 0.3 s. */
+export const GOMU_CARRY_AIR_KEEP_PER_HALF_SEC = 0.78;
+export const GOMU_CARRY_GROUND_KEEP_PER_03_SEC = 0.005;
+export const GOMU_CARRY_SNAP_SPEED = 0.12;
+
+export function stepGomuCarryMomentum(params: {
+  vx: number;
+  vz: number;
+  dt: number;
+  grounded: boolean;
+  attached: boolean;
+}): { vx: number; vz: number } {
+  if (params.attached) return { vx: params.vx, vz: params.vz };
+  const keep = params.grounded
+    ? GOMU_CARRY_GROUND_KEEP_PER_03_SEC ** (params.dt / 0.3)
+    : GOMU_CARRY_AIR_KEEP_PER_HALF_SEC ** (params.dt / 0.5);
+  let vx = params.vx * keep;
+  let vz = params.vz * keep;
+  if (Math.hypot(vx, vz) < GOMU_CARRY_SNAP_SPEED) {
+    vx = 0;
+    vz = 0;
+  }
+  return { vx, vz };
+}
+
 export function gomuReach(level: number): number {
   return Math.min(
     GOMU_REACH_CAP_M,

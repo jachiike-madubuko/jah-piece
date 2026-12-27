@@ -88,6 +88,7 @@ import {
   cycleGearState,
   isGomuUser,
   gomuReach,
+  stepGomuCarryMomentum,
   selectBestGrappleEnemy,
   selectGomuAttachPoint,
   stepElasticSpringPull,
@@ -2537,6 +2538,23 @@ function WorldSimulationController() {
           if (tether.outsideSoftTether) {
             moveDx = moveDx * tether.speedMult + tether.inwardDir.x * 1.4 * dt;
             moveDz = moveDz * tether.speedMult + tether.inwardDir.z * 1.4 * dt;
+          }
+        }
+
+        if (!simWorld.gomuGrappleActive) {
+          const airborne = !simWorld.playerGrounded || simWorld.playerPos.y > terrainHere + 0.45;
+          const carried = stepGomuCarryMomentum({
+            vx: simWorld.playerVel.x,
+            vz: simWorld.playerVel.z,
+            dt,
+            grounded: !airborne,
+            attached: false,
+          });
+          simWorld.playerVel.x = carried.vx;
+          simWorld.playerVel.z = carried.vz;
+          if (airborne) {
+            moveDx += carried.vx * dt;
+            moveDz += carried.vz * dt;
           }
         }
 
