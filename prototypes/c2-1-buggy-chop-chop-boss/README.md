@@ -6,7 +6,7 @@ Isolated, zero-build HTML / Three.js slice for **cut-immunity + split-parts read
 
 ## Playable hosted URL
 
-- **Pinned commit (preferred):** https://rawcdn.githack.com/jachiike-madubuko/jah-piece/dc921f3b0c108c0c21a672941212e7842049c6c1/prototypes/c2-1-buggy-chop-chop-boss/index.html
+- **Pinned commit (preferred):** https://rawcdn.githack.com/jachiike-madubuko/jah-piece/e5efed6a6d8ccc42c18d9d0903beb24e1687ab68/prototypes/c2-1-buggy-chop-chop-boss/index.html
 - **Branch tip:** https://raw.githack.com/jachiike-madubuko/jah-piece/cursor/c2-1-buggy-chop-chop-boss-be04/prototypes/c2-1-buggy-chop-chop-boss/index.html
 
 All asset paths are relative (`./css/...`, `./js/...`). Three.js loads from CDN via import map.
