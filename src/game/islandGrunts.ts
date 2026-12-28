@@ -15,6 +15,7 @@ export const BOSS_ISLAND_ENCOUNTER_IDS = ['enc-bastion-commander'] as const;
 
 export const LEAVE_ALONE_ENCOUNTER_IDS = [
   'enc-corsair-cove-spar',
+  'enc-rd-alvida',
   'enc-navy-patrol-sea',
   'enc-escape-marine-squad',
   'enc-escape-vice-admiral',
@@ -208,7 +209,7 @@ export function classifyIslandEncounter(
   if ((LEAVE_ALONE_ENCOUNTER_IDS as readonly string[]).includes(encounterId)) {
     return 'leave-alone';
   }
-  if (encounterId === 'enc-corsair-cove-spar') return 'leave-alone';
+  if (encounterId === 'enc-corsair-cove-spar' || encounterId === 'enc-rd-alvida') return 'leave-alone';
   if ((BOSS_ISLAND_ENCOUNTER_IDS as readonly string[]).includes(encounterId)) {
     return 'boss';
   }

@@ -2,7 +2,7 @@ import type { EncounterData, EnemyData, IslandData } from '../data/schema';
 import type { ControlActionId } from './controlBindings';
 
 export const TUTORIAL_ISLAND_ID = 'corsair-cove';
-export const TUTORIAL_ENCOUNTER_ID = 'enc-corsair-cove-spar';
+export const TUTORIAL_ENCOUNTER_ID = 'enc-rd-alvida';
 export const TUTORIAL_RESOURCE_ID = 'res-tut-supplies';
 export const TUTORIAL_CHEST_ID = 'chest-tut-starter';
 export const TUTORIAL_LANDMARK_ID = 'lm-corsair-cove-beacon';
@@ -78,27 +78,27 @@ export const TUTORIAL_MISSIONS: TutorialMissionSpec[] = [
     id: 'movement_basics',
     order: 1,
     kicker: 'Mission 01 of 04 · First Steps',
-    title: 'Explore Corsair’s Cove',
-    brief: 'Stretch your sea legs around the training beach, look across the cove, and test your leap.',
+    title: "Deck Legs on Alvida's Ship",
+    brief: 'Jahffy wakes on Alvida\'s deck. Walk the planks, look around, and test a jump.',
     popupBody:
-      'Welcome to Corsair’s Cove — your private training atoll just south of Windward Cay. Practice moving, looking around, and jumping before claiming your supplies. You can skip this tutorial anytime.',
+      "Jahffy starts alone on Alvida's ship. Practice moving, looking around, and jumping on the deck. You can skip this tutorial anytime.",
     rewardGold: 40,
     controlHints: [
       {
         label: 'Move Character',
         keyboardFallback: 'W A S D',
         ps5Fallback: 'L-Stick',
-        note: 'Walk around the sunlit beach & courtyard',
+        note: 'Walk the deck planks',
       },
       {
         label: 'Look / Orbit Camera',
         keyboardFallback: 'Mouse / Q E',
         ps5Fallback: 'R-Stick',
-        note: 'Swing the camera to spot the tower & pier',
+        note: 'Swing the camera across the ship',
       },
       {
         actionId: 'jump',
-        label: 'Jump / Glide',
+        label: 'Jump',
         keyboardFallback: 'Space',
         ps5Fallback: '✕ Cross',
         note: 'Tap once to jump; hold Shift / L3 to sprint',
@@ -108,51 +108,51 @@ export const TUTORIAL_MISSIONS: TutorialMissionSpec[] = [
         label: 'Sprint',
         keyboardFallback: 'Shift',
         ps5Fallback: 'L3',
-        note: 'Dash faster across open ground',
+        note: 'Dash faster across the deck',
       },
     ],
     objectives: [
-      { id: 'move_around', label: 'Walk around the training cove' },
+      { id: 'move_around', label: 'Walk around the ship deck' },
       { id: 'rotate_camera', label: 'Pan or rotate the camera view' },
-      { id: 'jump_or_sprint', label: 'Jump or sprint across the sand' },
+      { id: 'jump_or_sprint', label: 'Jump or sprint across the deck' },
     ],
   },
   {
     id: 'gather_interact',
     order: 2,
-    kicker: 'Mission 02 of 04 · Field Supplies',
-    title: 'Gather Training Supplies',
-    brief: 'Approach the lantern-lit supply crate or quartermaster chest and press Interact.',
+    kicker: 'Mission 02 of 04 · Cabin Boy',
+    title: 'Meet Koby',
+    brief: 'Find Koby, held by Alvida, and press Interact.',
     popupBody:
-      'Nearby crates, chests, crewmates, and your ship pier display a glowing prompt as you walk up. Approach the Harbor Supply Crate on the west side of the cove and press Interact to stock your hold.',
+      'Koby is held on this ship by Alvida. Walk up to him and press Interact to talk. Nearby crates still show a prompt, but Koby is the one who matters.',
     rewardGold: 50,
     controlHints: [
       {
         actionId: 'interact',
-        label: 'Interact / Gather',
+        label: 'Interact / Talk',
         keyboardFallback: 'F',
         ps5Fallback: 'Touchpad',
-        note: 'Collect crates, open chests, talk & board ship',
+        note: 'Talk to Koby, open crates, and board a boat',
       },
       {
         label: 'Open Menus / Map',
         keyboardFallback: 'M / Esc',
         ps5Fallback: 'Options',
-        note: 'Inspect the Suncrest Sea map or remap controls',
+        note: 'Inspect the sea map or remap controls',
       },
     ],
     objectives: [
-      { id: 'gather_supply', label: 'Collect the Harbor Supply Crate (Interact)' },
+      { id: 'gather_supply', label: 'Talk to Koby (Interact)' },
     ],
   },
   {
     id: 'combat_sparring',
     order: 3,
-    kicker: 'Mission 03 of 04 · Sparring Ring',
-    title: 'Master Combat & Dodge',
-    brief: 'Start a sparring drill at the east training ring and test strikes, powers, target lock, and dodge.',
+    kicker: 'Mission 03 of 04 · Iron Mace',
+    title: 'Fight Alvida',
+    brief: 'Start the deck skirmish and test strikes, powers, target lock, and dodge. Flee is allowed.',
     popupBody:
-      'Walk up to the Quartermaster Sparring Ring (or press Launch Sparring Drill) to begin a safe live-action bout. Land a basic strike, trigger a signature power, lock on to your sparring partner, and dodge-roll.',
+      'Alvida and her pirates hold the deck. Land a basic strike, trigger a signature power, lock on, and dodge. This is an open-world fight, so you can flee and try again.',
     rewardGold: 75,
     controlHints: [
       {
@@ -160,14 +160,14 @@ export const TUTORIAL_MISSIONS: TutorialMissionSpec[] = [
         label: 'Weapon Strike',
         keyboardFallback: 'J / Click',
         ps5Fallback: '□ Square',
-        note: 'Fast primary blade or melee combo',
+        note: 'Fast primary strike',
       },
       {
         actionId: 'power1',
         label: 'Signature Power',
         keyboardFallback: 'K',
         ps5Fallback: 'R1',
-        note: 'Unleash class or Fruit power (L / R2 for slot 2)',
+        note: 'Unleash Gomu or another Fruit power',
       },
       {
         actionId: 'dodge',
@@ -181,11 +181,11 @@ export const TUTORIAL_MISSIONS: TutorialMissionSpec[] = [
         label: 'Target Lock / Aim',
         keyboardFallback: 'R / Tab',
         ps5Fallback: 'R3',
-        note: 'Snap camera onto your target or toggle free-aim',
+        note: 'Snap camera onto Alvida or toggle free-aim',
       },
     ],
     objectives: [
-      { id: 'start_spar', label: 'Engage the Corsair Sparring Dummy' },
+      { id: 'start_spar', label: 'Engage Alvida and her pirates' },
       { id: 'land_strike', label: 'Land a weapon strike' },
       { id: 'use_power', label: 'Unleash a signature power' },
       { id: 'dodge_roll', label: 'Execute a dodge dash' },
@@ -195,19 +195,19 @@ export const TUTORIAL_MISSIONS: TutorialMissionSpec[] = [
   {
     id: 'board_and_sail',
     order: 4,
-    kicker: 'Mission 04 of 04 · Open Sea Graduation',
-    title: 'Board Ship & Sail North',
-    brief: 'Board the Dawnbreaker at the north pier and sail across the channel to Windward Cay.',
+    kicker: 'Mission 04 of 04 · Found Boat',
+    title: 'Leave on a Found Boat',
+    brief: 'Take the Found Rowboat off Alvida\'s ship and sail toward Windward Cay.',
     popupBody:
-      'You are ready for Suncrest Sea! Walk down to the northern pier and press Interact to board the Dawnbreaker, then raise sails and steer north toward Windward Cay — or use the Sail to Windward Cay helm shortcut once aboard.',
+      'Koby points Jahffy to a Found Rowboat. Board it, raise sails, and steer toward Windward Cay, or use the leave shortcut once you are ready.',
     rewardGold: 100,
     controlHints: [
       {
         actionId: 'interact',
-        label: 'Board / Disembark Ship',
+        label: 'Board / Disembark',
         keyboardFallback: 'F',
         ps5Fallback: 'Touchpad',
-        note: 'Step aboard the Dawnbreaker at the north pier',
+        note: 'Step onto the Found Rowboat',
       },
       {
         actionId: 'sailUp',
@@ -220,19 +220,19 @@ export const TUTORIAL_MISSIONS: TutorialMissionSpec[] = [
         label: 'Steer Rudder',
         keyboardFallback: 'A / D',
         ps5Fallback: 'L-Stick',
-        note: 'Carve north toward Windward Cay Lighthouse',
+        note: 'Carve toward Windward Cay',
       },
       {
         actionId: 'navalFire',
         label: 'Fire Cannons (At Sea)',
         keyboardFallback: 'J / Click',
         ps5Fallback: 'R2',
-        note: 'Broadside enemy raiders once you reach open water',
+        note: 'The Found Rowboat has weak guns; sail first',
       },
     ],
     objectives: [
-      { id: 'board_ship', label: 'Board the Dawnbreaker at the north pier' },
-      { id: 'sail_north', label: 'Raise sails & set course for Windward Cay' },
+      { id: 'board_ship', label: 'Board the Found Rowboat' },
+      { id: 'sail_north', label: 'Raise sails and leave Alvida\'s ship' },
     ],
   },
 ];
@@ -539,27 +539,44 @@ export function saveTutorialCompleted(completed: boolean): void {
   }
 }
 
+export function createFoundRowboatShip(): {
+  name: string;
+  hull: number;
+  maxHull: number;
+  baseSpeed: number;
+  cannonPower: number;
+  upgradesInstalled: string[];
+} {
+  return {
+    name: 'Found Rowboat',
+    hull: 60,
+    maxHull: 60,
+    baseSpeed: 12,
+    cannonPower: 6,
+    upgradesInstalled: [],
+  };
+}
+
 /**
- * Generates the dedicated Tutorial Island ("Corsair's Cove — Training Atoll")
- * located cleanly in the open southern strait directly south of Windward Cay (0, 0, 225).
- * Kept separate from db.islands[0..4] so the 5-island Suncrest Sea campaign schema and
- * all existing seed/save tests remain 100% intact.
+ * Walkable first-run deck for Alvida's ship.
+ * Save id stays `corsair-cove` so terrain, dock, and Escape exemption keep working.
+ * Kept separate from db.islands so existing seed/save tests stay intact.
  */
 export function createTutorialIsland(): IslandData {
   return {
     id: TUTORIAL_ISLAND_ID,
-    name: "Corsair's Cove",
-    seaRegion: 'Suncrest Strait · Training Atoll',
+    name: "Alvida's Ship",
+    seaRegion: 'East Blue · Alvida Waters',
     biome: 'tropical-cove',
     seasonProfile: {
       mode: 'single',
       primarySeason: 'spring',
-      label: 'Sunlit Training Atoll',
+      label: "Alvida's Ship Deck",
     },
     zones: [
       {
         id: 'cc-harbor-beach',
-        name: 'Training Pier & Sandy Quay',
+        name: 'Stern Rail & Escape Skiff',
         offsetX: 0,
         offsetZ: -22,
         radius: 24,
@@ -567,11 +584,11 @@ export function createTutorialIsland(): IslandData {
         stealthRisk: 'low',
         temptationTags: ['gold'],
         description:
-          'Calm northern beach facing straight across the strait toward Windward Cay’s lighthouse.',
+          'The stern rail where a Found Rowboat waits after the fight with Alvida.',
       },
       {
         id: 'cc-sparring-courtyard',
-        name: 'Quartermaster Sparring Ring',
+        name: "Alvida's Main Deck",
         offsetX: 12,
         offsetZ: 4,
         radius: 22,
@@ -579,7 +596,7 @@ export function createTutorialIsland(): IslandData {
         stealthRisk: 'low',
         temptationTags: ['duel', 'gold'],
         description:
-          'Open flat training courtyard ringed with lantern posts, supply crates, and sparring dummies.',
+          'Open deck planks where Alvida holds Koby and drills her pirate crew.',
       },
     ],
     dangerLevel: 1,
@@ -591,7 +608,6 @@ export function createTutorialIsland(): IslandData {
     radius: 44,
     maxElevation: 9.5,
     travelPosition: { ...TUTORIAL_ISLAND_POS },
-    // North-facing dock pointing straight at Windward Cay across the 80m channel
     dockOffset: { x: 0, z: -40, yaw: Math.PI },
     landingZoneOffset: { x: 0, z: -18 },
     hasCraftingBench: false,
@@ -600,20 +616,20 @@ export function createTutorialIsland(): IslandData {
     encounterId: TUTORIAL_ENCOUNTER_ID,
     enemySpawnOffset: { x: 14, z: 4 },
     description:
-      'A peaceful sunlit pirate training atoll south of Windward Cay with a north launch pier, supply beach, and sparring ring.',
+      "Alvida's pirate ship, used as Jahffy's first-run tutorial deck. Koby is held here until the crew escapes on a Found Rowboat.",
     palette: {
-      sand: '#edd7a1',
-      grass: '#58a85e',
-      rock: '#827c72',
-      foliage: '#2f8a52',
-      accent: '#f0be59',
+      sand: '#c4a574',
+      grass: '#8b5a2b',
+      rock: '#6b4a32',
+      foliage: '#5c4030',
+      accent: '#c45c4a',
     },
     landmarks: [
       {
         id: TUTORIAL_LANDMARK_ID,
-        name: "Corsair's Watchtower Beacon",
+        name: "Alvida's Crow's Nest",
         type: 'lighthouse',
-        description: 'A weathered timber watchtower overlooking the southern strait toward Windward Cay.',
+        description: "The lookout above Alvida's deck, facing the channel toward Windward Cay.",
         offsetX: 0,
         offsetZ: 22,
         xpReward: 40,
@@ -622,7 +638,7 @@ export function createTutorialIsland(): IslandData {
     buildings: [
       {
         id: 'b-tut-boathouse',
-        name: 'Quartermaster Boathouse',
+        name: "Alvida's Cabin",
         kind: 'workshop',
         offsetX: -18,
         offsetZ: 10,
@@ -633,7 +649,7 @@ export function createTutorialIsland(): IslandData {
       {
         id: TUTORIAL_RESOURCE_ID,
         itemId: 'driftwood',
-        label: 'Harbor Supply Crate',
+        label: 'Koby, held by Alvida',
         offsetX: -12,
         offsetZ: -6,
         yieldQty: 3,
@@ -641,7 +657,7 @@ export function createTutorialIsland(): IslandData {
       {
         id: 'res-tut-herb',
         itemId: 'sea-herb',
-        label: 'Cove Training Herbs',
+        label: 'Deck Ration Crate',
         offsetX: -6,
         offsetZ: 14,
         yieldQty: 2,
@@ -650,7 +666,7 @@ export function createTutorialIsland(): IslandData {
     chests: [
       {
         id: TUTORIAL_CHEST_ID,
-        name: 'Quartermaster Starter Chest',
+        name: "Alvida's Deck Chest",
         offsetX: -14,
         offsetZ: 2,
         goldReward: 45,
@@ -694,14 +710,100 @@ export function createTutorialSparEnemy(): EnemyData {
   };
 }
 
+export function createTutorialAlvidaEnemies(): EnemyData[] {
+  return [
+    {
+      id: 'enemy-alvida',
+      name: 'Alvida',
+      factionId: 'straw-corsairs',
+      archetype: 'bruiser',
+      dangerTier: 1,
+      stats: {
+        hp: 160,
+        maxHp: 160,
+        stamina: 60,
+        maxStamina: 60,
+        strength: 12,
+        speed: 8,
+        defense: 10,
+        willpower: 8,
+        powerMastery: 6,
+        bounty: 5000000,
+      },
+      attackDice: '1d6+2',
+      attackRange: 2.8,
+      xpReward: 60,
+      goldDrop: 50,
+      bountyIncrease: 5000000,
+      coatColor: '#c45c4a',
+      accentColor: '#f0be59',
+      lootTable: [{ itemId: 'driftwood', qty: 1 }],
+    },
+    {
+      id: 'enemy-alvida-pirate-a',
+      name: 'Alvida Pirate',
+      factionId: 'straw-corsairs',
+      archetype: 'rusher',
+      dangerTier: 1,
+      stats: {
+        hp: 48,
+        maxHp: 48,
+        stamina: 50,
+        maxStamina: 50,
+        strength: 9,
+        speed: 11,
+        defense: 7,
+        willpower: 5,
+        powerMastery: 4,
+        bounty: 10000,
+      },
+      attackDice: '1d4+1',
+      attackRange: 2.5,
+      xpReward: 20,
+      goldDrop: 15,
+      bountyIncrease: 10000,
+      coatColor: '#8d5b32',
+      accentColor: '#e7be5d',
+      lootTable: [{ itemId: 'driftwood', qty: 1 }],
+    },
+    {
+      id: 'enemy-alvida-pirate-b',
+      name: 'Alvida Pirate',
+      factionId: 'straw-corsairs',
+      archetype: 'rusher',
+      dangerTier: 1,
+      stats: {
+        hp: 48,
+        maxHp: 48,
+        stamina: 50,
+        maxStamina: 50,
+        strength: 9,
+        speed: 11,
+        defense: 7,
+        willpower: 5,
+        powerMastery: 4,
+        bounty: 10000,
+      },
+      attackDice: '1d4+1',
+      attackRange: 2.5,
+      xpReward: 20,
+      goldDrop: 15,
+      bountyIncrease: 10000,
+      coatColor: '#7a4a2a',
+      accentColor: '#e7be5d',
+      lootTable: [{ itemId: 'driftwood', qty: 1 }],
+    },
+  ];
+}
+
 export function createTutorialSparEncounter(): EncounterData {
   return {
     id: TUTORIAL_ENCOUNTER_ID,
-    name: "Corsair's Cove Sparring Drill",
+    name: "Alvida's Deck Skirmish",
     islandId: TUTORIAL_ISLAND_ID,
     description:
-      'A safe open-world sparring drill against the wooden Quartermaster Dummy to practice strikes, powers, target lock, and dodging.',
-    enemyIds: ['enemy-tutorial-dummy'],
+      'Open-world fight against Alvida and her pirates. Jahffy can flee. Escape the Island does not start.',
+    enemyIds: ['enemy-alvida', 'enemy-alvida-pirate-a', 'enemy-alvida-pirate-b'],
     victoryReputationGain: 5,
     bountyReward: 10000,
   };

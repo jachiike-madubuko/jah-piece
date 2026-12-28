@@ -90,7 +90,7 @@ export function TutorialMissionTrackerCard() {
               type="button"
               tabIndex={-1}
               data-testid="tutorial-tracker-skip-btn"
-              title="Skip Tutorial Island"
+              title="Skip Alvida ship tutorial"
               onClick={(e) => {
                 e.currentTarget.blur();
                 soundFx.playUiCancel();
@@ -148,7 +148,7 @@ export function TutorialMissionTrackerCard() {
                 className="px-2 py-1 rounded font-bold uppercase tracking-wider text-xs bg-[#c84236] hover:bg-[#dc4e41] text-[#fff6e5] border border-[#f4c96b] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <Swords className="w-3.5 h-3.5" />
-                <span>Spar</span>
+                <span>Fight</span>
               </button>
             )}
 
@@ -165,7 +165,7 @@ export function TutorialMissionTrackerCard() {
                 className="px-2 py-1 rounded font-bold uppercase tracking-wider text-xs bg-[#1f6a64] hover:bg-[#27827b] text-[#e6fffa] border border-[#4fd1c5] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <Anchor className="w-3.5 h-3.5" />
-                <span>{isSailing ? 'Dock Windward' : 'Sail Windward'}</span>
+                <span>{isSailing ? 'Dock Windward' : 'Leave on Found Rowboat'}</span>
               </button>
             )}
           </div>
@@ -259,7 +259,7 @@ export function TutorialOverlay() {
               <span>{mission.kicker}</span>
             </div>
             <span className="font-mono-num text-xs font-bold text-[#64e8dc]">
-              Corsair’s Cove · Training Atoll
+              Alvida's Ship · First Deck
             </span>
           </div>
 
