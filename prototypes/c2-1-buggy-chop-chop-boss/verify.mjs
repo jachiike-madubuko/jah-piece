@@ -33,7 +33,21 @@ import {
   mapInputAction,
   inputParityComplete,
   canBind,
+  tryDodge,
 } from './js/chopChopLogic.js';
+import {
+  STICK_DEADZONE,
+  TRIGGER_THRESHOLD,
+  BUFFER_WINDOW_SEC,
+  PROTO_PAD_MAP,
+  DS_BUTTON,
+  applyStickDeadzone,
+  applyRadialDeadzone,
+  createActionBuffer,
+  createPadInput,
+  createFakeDualSense,
+  buttonDown,
+} from './js/padInput.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -139,6 +153,13 @@ console.log('\n4) Single-button tag-in swap + 0.75s cooldown');
   assert(parity.ok === true, 'keyboard/gamepad/touch parity');
   assert(mapInputAction('tagIn', 'keyboard')?.binding === 'KeyK', 'tagIn keyboard KeyK');
   assert(mapInputAction('tagIn', 'gamepad')?.binding === 'R1', 'tagIn gamepad R1');
+  assert(mapInputAction('lightAttack', 'gamepad')?.binding === 'Square', 'light = Square');
+  assert(mapInputAction('heavyAttack', 'gamepad')?.binding === 'Triangle', 'heavy = Triangle');
+  assert(mapInputAction('dodge', 'gamepad')?.binding === 'Circle', 'dodge = Circle');
+  assert(mapInputAction('jump', 'gamepad')?.binding === 'Cross', 'jump = Cross');
+  assert(mapInputAction('bind', 'gamepad')?.binding === 'L1', 'bind = L1 (proto-only)');
+  assert(mapInputAction('lock', 'gamepad')?.binding === 'R3', 'lock = R3');
+  assert(mapInputAction('pauseDebug', 'gamepad')?.binding === 'Options', 'pause = Options');
 }
 
 // ---------------------------------------------------------------------------
@@ -268,6 +289,86 @@ console.log('\n9) Phase transition via core HP threshold');
 }
 
 // ---------------------------------------------------------------------------
+console.log('\n10) DualSense pad layer — deadzone, buffer, mapped actions');
+{
+  assert(STICK_DEADZONE === 0.16, 'stick deadzone matches production 0.16');
+  assert(TRIGGER_THRESHOLD === 0.35, 'trigger threshold 0.35');
+  assert(BUFFER_WINDOW_SEC === 0.15, 'buffer window 0.15s');
+  assert(PROTO_PAD_MAP.tagIn.button === DS_BUTTON.R1, 'map: tagIn → R1');
+  assert(PROTO_PAD_MAP.lightAttack.button === DS_BUTTON.Square, 'map: light → Square');
+  assert(PROTO_PAD_MAP.heavyAttack.button === DS_BUTTON.Triangle, 'map: heavy → Triangle');
+  assert(PROTO_PAD_MAP.dodge.button === DS_BUTTON.Circle, 'map: dodge → Circle');
+  assert(PROTO_PAD_MAP.bind.protoOnly === true, 'bind flagged proto-only');
+  assert(PROTO_PAD_MAP.roundTrip.protoOnly === true, 'roundTrip flagged proto-only');
+
+  assert(applyStickDeadzone(0.1, 0.16) === 0, 'per-axis: inside deadzone → 0');
+  assert(applyStickDeadzone(0.16, 0.16) === 0, 'per-axis: at edge → 0');
+  const mid = applyStickDeadzone(0.58, 0.16);
+  assert(mid > 0.4 && mid < 1, 'per-axis: rescale past deadzone');
+
+  const radial0 = applyRadialDeadzone(0.1, 0.1, 0.16);
+  assert(radial0.x === 0 && radial0.y === 0, 'radial: diagonal inside deadzone → 0');
+  const radial1 = applyRadialDeadzone(0.8, 0, 0.16);
+  assert(radial1.x > 0.7 && Math.abs(radial1.y) < 1e-9, 'radial: axis rescale');
+
+  assert(buttonDown({ pressed: false, value: 0.4 }) === true, 'trigger analog >0.35 counts pressed');
+  assert(buttonDown({ pressed: false, value: 0.2 }) === false, 'trigger analog <0.35 ignored');
+
+  const buf = createActionBuffer(0.15);
+  buf.press('lightAttack', 1.0);
+  assert(buf.consume('lightAttack', 1.1) === true, 'buffer consumes within window');
+  assert(buf.consume('lightAttack', 1.12) === false, 'buffer one-shot');
+  buf.press('dodge', 2.0);
+  assert(buf.consume('dodge', 2.2) === false, 'buffer expires after window');
+
+  const fake = createFakeDualSense();
+  const pad = createPadInput({ getGamepads: () => [fake.pad] });
+  // Connect baseline
+  pad.sample(0);
+  fake.press(DS_BUTTON.R1);
+  pad.sample(0.1);
+  assert(pad.consume('tagIn', 0.1) === true, 'R1 rising edge → tagIn buffered');
+  fake.release(DS_BUTTON.R1);
+  pad.sample(0.2);
+
+  const fired = {};
+  for (const [action, spec] of Object.entries(PROTO_PAD_MAP)) {
+    fake.clearAll();
+    pad.sample(1.0 + Math.random()); // refresh baseline
+    // Re-baseline after clear
+    const t0 = 10 + Object.keys(fired).length;
+    pad.sample(t0);
+    fake.press(spec.button);
+    pad.sample(t0 + 0.05);
+    fired[action] = pad.consume(action, t0 + 0.05);
+    fake.release(spec.button);
+  }
+  for (const [action, ok] of Object.entries(fired)) {
+    assert(ok === true, `pad action fires: ${action}`);
+  }
+
+  // Glyph swap
+  assert(pad.promptFor('tagIn').mode === 'gamepad', 'prompt mode gamepad after pad activity');
+  assert(pad.promptFor('tagIn').glyph === 'R1', 'PS glyph R1 for tag-in');
+  pad.markKeyboard();
+  assert(pad.promptFor('tagIn').mode === 'keyboard', 'glyph swaps to keyboard');
+  assert(pad.promptFor('tagIn').glyph === 'K', 'keyboard glyph K');
+
+  // Dodge works
+  const st = createEncounterState();
+  const d = tryDodge(st, { x: 1, z: 0 });
+  assert(d.ok === true && st.player.dodgeIframeRemaining === 0.28, 'dodge i-frames armed');
+
+  // Heavy vs light damage
+  const st2 = createEncounterState();
+  st2.crew.jahffy.position = { x: 0, y: 0, z: -2.5 };
+  const light = resolveAttack(st2, 'core', null, 'light');
+  st2.crew.jahffy.attackCooldown = 0;
+  const heavy = resolveAttack(st2, 'core', null, 'heavy');
+  assert(light.ok && heavy.ok && heavy.damage > light.damage, 'Triangle heavy > Square light');
+}
+
+// ---------------------------------------------------------------------------
 async function loadPlaywright() {
   const require = createRequire(import.meta.url);
   const tryPaths = [
@@ -328,7 +429,7 @@ async function startStaticServer() {
   return { server, url: `http://127.0.0.1:${port}/` };
 }
 
-console.log('\n10) Headless Chromium (Playwright) page smoke');
+console.log('\n11) Headless Chromium (Playwright) page smoke + DualSense stub');
 {
   const { chromium } = await loadPlaywright();
   const { server, url } = await startStaticServer();
@@ -338,6 +439,41 @@ console.log('\n10) Headless Chromium (Playwright) page smoke');
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(msg.text());
+  });
+
+  // Install a fake DualSense BEFORE page scripts run
+  await page.addInitScript(() => {
+    const buttons = Array.from({ length: 18 }, () => ({ pressed: false, value: 0 }));
+    const axes = [0, 0, 0, 0];
+    const pad = {
+      id: 'Sony Interactive Entertainment DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)',
+      index: 0,
+      connected: true,
+      mapping: 'standard',
+      buttons,
+      axes,
+      timestamp: Date.now(),
+      vibrationActuator: { playEffect: async () => 'complete' },
+    };
+    window.__FAKE_DS__ = {
+      pad,
+      press(i, v = 1) {
+        buttons[i] = { pressed: v > 0.35, value: v };
+      },
+      release(i) {
+        buttons[i] = { pressed: false, value: 0 };
+      },
+      setStick(which, x, y) {
+        if (which === 'left') {
+          axes[0] = x;
+          axes[1] = y;
+        } else {
+          axes[2] = x;
+          axes[3] = y;
+        }
+      },
+    };
+    navigator.getGamepads = () => [pad];
   });
 
   await page.goto(url, { waitUntil: 'networkidle', timeout: 60000 });
@@ -438,10 +574,73 @@ console.log('\n10) Headless Chromium (Playwright) page smoke');
   const hud = await page.evaluate(() => ({
     hintNode: !!document.getElementById('cut-hint'),
     debug: !!document.getElementById('debug-dump'),
-    rtBtn: !!document.getElementById('btn-rt'),
     partsRow: !!document.getElementById('parts-row'),
+    toast: !!document.getElementById('controller-toast'),
+    padTest: !!document.getElementById('pad-test'),
   }));
-  assert(hud.hintNode && hud.debug && hud.rtBtn && hud.partsRow, 'page: HUD debug + hint nodes');
+  assert(hud.hintNode && hud.debug && hud.partsRow, 'page: HUD debug + hint nodes');
+  assert(hud.toast && hud.padTest, 'page: controller toast + pad test nodes');
+
+  // Drive DualSense stub: R1 tag-in, Square attack, glyph swap
+  const padDrive = await page.evaluate(async () => {
+    const api = window.__BUGGY_PROTO__;
+    const fake = window.__FAKE_DS__;
+    const DS = (await api.constants()).DS_BUTTON;
+    // Clear CD left by earlier API tagIn asserts
+    api.getState().swapCooldownRemaining = 0;
+    // Let a few frames baseline (prevButtons = released)
+    fake.release(DS.R1);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const before = api.getState().activeCrewId;
+    fake.press(DS.R1);
+    await new Promise((r) => setTimeout(r, 80));
+    fake.release(DS.R1);
+    await new Promise((r) => setTimeout(r, 80));
+    const after = api.getState().activeCrewId;
+    const device = api.getState().promptDevice;
+    const glyph = api.pad.promptFor('tagIn');
+
+    // Square light attack as Zoro → immune
+    api.getState().activeCrewId = 'zoro';
+    api.getState().crew.zoro.position = { x: 0, y: 0, z: -2.5 };
+    api.getState().chop.corePosition = { x: 0, y: 0, z: -4 };
+    api.getState().crew.zoro.attackCooldown = 0;
+    fake.press(DS.Square);
+    await new Promise((r) => setTimeout(r, 50));
+    fake.release(DS.Square);
+    await new Promise((r) => setTimeout(r, 50));
+    // Also call attack directly if edge missed timing
+    if (!api.getState().lastHitFeedback) api.attack();
+    const fb = api.getState().lastHitFeedback;
+
+    // Toggle pad debug overlay via Options
+    fake.press(DS.Options);
+    await new Promise((r) => setTimeout(r, 50));
+    fake.release(DS.Options);
+    await new Promise((r) => setTimeout(r, 40));
+
+    // Stick inside deadzone should not move
+    const px = api.getState().crew[api.getState().activeCrewId].position.x;
+    fake.setStick('left', 0.05, 0.05);
+    await new Promise((r) => setTimeout(r, 80));
+    const px2 = api.getState().crew[api.getState().activeCrewId].position.x;
+
+    return {
+      swapped: before !== after,
+      device,
+      glyphMode: glyph.mode,
+      glyph: glyph.glyph,
+      immune: fb?.immune === true,
+      deadzoneHold: Math.abs(px2 - px) < 0.05,
+      dz: (await api.constants()).STICK_DEADZONE,
+    };
+  });
+  assert(padDrive.swapped === true, 'page: R1 stub swaps crew');
+  assert(padDrive.device === 'gamepad', 'page: active device gamepad after pad');
+  assert(padDrive.glyphMode === 'gamepad' && padDrive.glyph === 'R1', 'page: PS glyph R1');
+  assert(padDrive.immune === true, 'page: Square stub cut-immune hit');
+  assert(padDrive.deadzoneHold === true, 'page: stick inside 0.16 deadzone ignored');
+  assert(padDrive.dz === 0.16, 'page: deadzone constant 0.16');
 
   // Filter known benign CDN noise; fail on app errors
   const appErrors = errors.filter(

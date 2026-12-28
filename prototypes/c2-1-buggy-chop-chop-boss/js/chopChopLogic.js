@@ -134,10 +134,17 @@ export function createEncounterState() {
     log: [],
     victory: false,
     defeat: false,
+    lockOn: true,
+    paused: false,
+    debugPanelOpen: true,
     player: {
       grounded: true,
       vy: 0,
       y: 0,
+      dodgeIframeRemaining: 0,
+      dodgeCooldownRemaining: 0,
+      dodgeVx: 0,
+      dodgeVz: 0,
     },
   };
 }
@@ -246,16 +253,25 @@ export function attemptNamiBind(state) {
  * Apply attack from active crew to a target (core or part).
  * Cut (Zoro) → 0 HP on core AND parts; hint + clang feedback.
  * Blunt (Jahffy) → full damage to core; normal damage to parts.
+ * @param {'light'|'heavy'} weight Square=light, Triangle=heavy (Action-Brawler).
  */
-export function resolveAttack(state, targetKind, targetId = null) {
+export function resolveAttack(state, targetKind, targetId = null, weight = 'light') {
   const crew = getActiveCrew(state);
-  if (crew.attackCooldown > 0) return { ok: false, reason: 'cooldown' };
+  // Square/Triangle chain: no basic cooldown gate (PR #31) — only a tiny chain lock
+  // so one edge cannot double-fire the same frame. Heavy may follow light freely.
+  if (crew.attackCooldown > 0 && weight === 'light') {
+    // Allow buffer consume path to retry; still block spam within 0.08s
+    if (crew.attackCooldown > PLAYER.attackCooldown - 0.08) {
+      return { ok: false, reason: 'cooldown' };
+    }
+  }
   if (state.victory || state.defeat) return { ok: false, reason: 'ended' };
 
   const chop = state.chop;
   const isCut = crew.damageType === 'cut';
   const reach = PLAYER.attackReach;
   const pos = crew.position;
+  const dmgMult = weight === 'heavy' ? 1.55 : 1;
 
   let targetPos;
   let targetLabel;
@@ -270,7 +286,7 @@ export function resolveAttack(state, targetKind, targetId = null) {
     if (isCut) {
       applyHp = 0;
     } else {
-      applyHp = crew.attackDamage;
+      applyHp = Math.round(crew.attackDamage * dmgMult);
     }
   } else {
     const part = chop.parts.find((p) => p.id === targetId);
@@ -283,15 +299,17 @@ export function resolveAttack(state, targetKind, targetId = null) {
     const dist = distanceXZ(pos, targetPos);
     if (dist > reach + 0.6) return { ok: false, reason: 'out-of-range' };
     // Swords deal 0 to parts too.
-    applyHp = isCut ? 0 : Math.round(crew.attackDamage * 0.85);
+    applyHp = isCut ? 0 : Math.round(crew.attackDamage * 0.85 * dmgMult);
   }
 
-  crew.attackCooldown = PLAYER.attackCooldown;
+  // Chain-friendly: short recovery so Square→Triangle works without waiting full CD.
+  crew.attackCooldown = weight === 'heavy' ? 0.28 : 0.12;
 
   const feedback = {
     at: state.timeSec,
     attackerId: crew.id,
     damageType: crew.damageType,
+    weight,
     targetKind,
     targetId: targetId || CORE_PART_ID,
     targetLabel,
@@ -351,9 +369,9 @@ export function resolveAttack(state, targetKind, targetId = null) {
 }
 
 /**
- * Auto-pick nearest valid target for basic attack (J).
+ * Auto-pick nearest valid target for attack (Square light / Triangle heavy).
  */
-export function playerBasicAttack(state) {
+export function playerBasicAttack(state, weight = 'light') {
   const crew = getActiveCrew(state);
   const chop = state.chop;
   const candidates = [];
@@ -383,7 +401,65 @@ export function playerBasicAttack(state) {
   if (!best || best.dist > PLAYER.attackReach + 1.2) {
     return { ok: false, reason: 'no-target-in-range' };
   }
-  return resolveAttack(state, best.kind, best.id);
+  return resolveAttack(state, best.kind, best.id, weight);
+}
+
+export function tryDodge(state, move = { x: 0, z: 0 }) {
+  if (state.player.dodgeCooldownRemaining > 0) return { ok: false, reason: 'cooldown' };
+  if (state.victory || state.defeat) return { ok: false, reason: 'ended' };
+  let dx = move.x;
+  let dz = move.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.05) {
+    // Dodge away from core if no stick
+    const crew = getActiveCrew(state);
+    dx = crew.position.x - state.chop.corePosition.x;
+    dz = crew.position.z - state.chop.corePosition.z;
+    const d = Math.hypot(dx, dz) || 1;
+    dx /= d;
+    dz /= d;
+  } else {
+    dx /= len;
+    dz /= len;
+  }
+  state.player.dodgeIframeRemaining = 0.28;
+  state.player.dodgeCooldownRemaining = 0.55;
+  state.player.dodgeVx = dx * 16;
+  state.player.dodgeVz = dz * 16;
+  pushLog(state, 'Dodge (○)');
+  return { ok: true };
+}
+
+export function toggleLockOn(state) {
+  state.lockOn = !state.lockOn;
+  pushLog(state, state.lockOn ? 'Lock On (R3)' : 'Free Aim (R3)');
+  return { lockOn: state.lockOn };
+}
+
+export function togglePauseDebug(state) {
+  state.debugPanelOpen = !state.debugPanelOpen;
+  return { debugPanelOpen: state.debugPanelOpen };
+}
+
+/** Direct D-pad crew select (production crew slots) — still respects 0.75s swap CD. */
+export function selectCrew(state, crewId) {
+  if (crewId !== 'jahffy' && crewId !== 'zoro') return { ok: false, reason: 'bad-id' };
+  if (state.activeCrewId === crewId) return { ok: false, reason: 'already-active' };
+  if (state.swapCooldownRemaining > 0) {
+    return { ok: false, reason: 'cooldown', remaining: state.swapCooldownRemaining };
+  }
+  const from = state.activeCrewId;
+  const outgoing = state.crew[from];
+  const incoming = state.crew[crewId];
+  incoming.position = {
+    x: outgoing.position.x,
+    y: 0,
+    z: outgoing.position.z,
+  };
+  state.activeCrewId = crewId;
+  state.swapCooldownRemaining = SWAP.globalCooldownSeconds;
+  pushLog(state, `Crew select: ${incoming.name}`);
+  return { ok: true, from, to: crewId };
 }
 
 export function checkPhaseTransition(state) {
@@ -500,7 +576,7 @@ function tickBuggyBall(state, dt) {
     // Hit check on enter active.
     const crew = getActiveCrew(state);
     const dist = distanceXZ(crew.position, ball.origin);
-    if (dist <= ball.radius && crew.position.y < 1.35) {
+    if (dist <= ball.radius && crew.position.y < 1.35 && state.player.dodgeIframeRemaining <= 0) {
       crew.hp = Math.max(0, crew.hp - 22);
       pushLog(state, `Buggy Ball hits ${crew.name} for 22`);
       if (crew.hp <= 0) {
@@ -534,7 +610,7 @@ function tickPartCombat(state, dt) {
           p.telegraphTimer = CHOP.partTelegraphActiveSec;
           const origin = p.telegraphOrigin;
           const dist = distanceXZ(crew.position, origin);
-          if (dist <= CHOP.partAttackReach) {
+          if (dist <= CHOP.partAttackReach && state.player.dodgeIframeRemaining <= 0) {
             crew.hp = Math.max(0, crew.hp - CHOP.partAttackDamage);
             pushLog(state, `${p.label} hits ${crew.name} for ${CHOP.partAttackDamage}`);
             if (crew.hp <= 0) {
@@ -641,6 +717,10 @@ function tickFx(state, dt) {
 
 export function tickEncounter(state, dt, move = { x: 0, z: 0 }) {
   if (state.victory || state.defeat) return;
+  if (state.paused) {
+    state.timeSec += dt; // keep clock for toasts; skip sim
+    return;
+  }
   state.timeSec += dt;
 
   if (state.swapCooldownRemaining > 0) {
@@ -652,10 +732,21 @@ export function tickEncounter(state, dt, move = { x: 0, z: 0 }) {
     crew.attackCooldown = Math.max(0, crew.attackCooldown - dt);
   }
 
+  if (state.player.dodgeCooldownRemaining > 0) {
+    state.player.dodgeCooldownRemaining = Math.max(0, state.player.dodgeCooldownRemaining - dt);
+  }
+  if (state.player.dodgeIframeRemaining > 0) {
+    state.player.dodgeIframeRemaining = Math.max(0, state.player.dodgeIframeRemaining - dt);
+    crew.position.x += state.player.dodgeVx * dt;
+    crew.position.z += state.player.dodgeVz * dt;
+    state.player.dodgeVx *= Math.pow(0.05, dt);
+    state.player.dodgeVz *= Math.pow(0.05, dt);
+  }
+
   // Move active crew.
   const speed = PLAYER.moveSpeed;
   const len = Math.hypot(move.x, move.z);
-  if (len > 0.01) {
+  if (len > 0.01 && state.player.dodgeIframeRemaining <= 0) {
     const nx = move.x / len;
     const nz = move.z / len;
     crew.position.x += nx * speed * dt;
@@ -915,14 +1006,21 @@ export function getDebugDump(state) {
 
 /** Input action map — keyboard + gamepad parity for tag-in. */
 export function mapInputAction(action, device) {
+  // DualSense standard-mapping names (PS glyphs). Xbox letters retired.
   const table = {
     tagIn: { keyboard: 'KeyK', gamepad: 'R1', touch: 'btn-tag-in' },
-    attack: { keyboard: 'KeyJ', gamepad: 'X', touch: 'btn-attack' },
-    bind: { keyboard: 'KeyN', gamepad: 'Y', touch: 'btn-bind' },
-    jump: { keyboard: 'Space', gamepad: 'A', touch: 'btn-jump' },
-    buggyBall: { keyboard: 'KeyB', gamepad: 'L1', touch: 'btn-ball' },
-    phase2: { keyboard: 'KeyP', gamepad: 'Select', touch: 'btn-phase2' },
-    roundTrip: { keyboard: 'KeyT', gamepad: 'Start', touch: 'btn-rt' },
+    lightAttack: { keyboard: 'KeyJ', gamepad: 'Square', touch: 'btn-attack' },
+    heavyAttack: { keyboard: 'KeyH', gamepad: 'Triangle', touch: 'btn-heavy' },
+    attack: { keyboard: 'KeyJ', gamepad: 'Square', touch: 'btn-attack' },
+    bind: { keyboard: 'KeyN', gamepad: 'L1', touch: 'btn-bind' },
+    jump: { keyboard: 'Space', gamepad: 'Cross', touch: 'btn-jump' },
+    dodge: { keyboard: 'Shift', gamepad: 'Circle', touch: 'btn-dodge' },
+    lock: { keyboard: 'KeyR', gamepad: 'R3', touch: 'btn-lock' },
+    pauseDebug: { keyboard: 'Escape', gamepad: 'Options', touch: 'btn-pause' },
+    buggyBall: { keyboard: 'KeyB', gamepad: 'DRight', touch: 'btn-ball' },
+    phase2: { keyboard: 'KeyP', gamepad: 'DUp', touch: 'btn-phase2' },
+    roundTrip: { keyboard: 'KeyT', gamepad: 'Create', touch: 'btn-rt' },
+    retry: { keyboard: 'Enter', gamepad: 'Touchpad', touch: 'btn-retry' },
   };
   const row = table[action];
   if (!row) return null;
@@ -930,7 +1028,18 @@ export function mapInputAction(action, device) {
 }
 
 export function inputParityComplete() {
-  const actions = ['tagIn', 'attack', 'bind', 'jump'];
+  const actions = [
+    'tagIn',
+    'lightAttack',
+    'heavyAttack',
+    'bind',
+    'jump',
+    'dodge',
+    'lock',
+    'pauseDebug',
+    'roundTrip',
+    'retry',
+  ];
   const devices = ['keyboard', 'gamepad', 'touch'];
   for (const a of actions) {
     for (const d of devices) {

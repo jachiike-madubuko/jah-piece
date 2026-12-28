@@ -411,6 +411,71 @@ body {
   z-index: 6;
 }
 
+.controller-toast {
+  position: absolute;
+  top: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(8, 14, 22, 0.92);
+  border: 1px solid rgba(125, 211, 252, 0.45);
+  color: #e7eef6;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  z-index: 8;
+  pointer-events: none;
+}
+
+.controller-toast.disconnect {
+  border-color: rgba(232, 93, 93, 0.55);
+}
+
+.prompt {
+  display: inline-block;
+  min-width: 1.6em;
+  text-align: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  margin-right: 4px;
+}
+
+.prompt.ps {
+  background: rgba(125, 211, 252, 0.12);
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  color: #bae6fd;
+}
+
+.prompt.kb {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.pad-test {
+  margin-top: 8px;
+  padding: 8px;
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: #9fb4c8;
+  line-height: 1.45;
+}
+
+.pad-test-title {
+  color: #e7eef6;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+#device-badge {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #7dd3fc;
+}
+
 @media (max-width: 900px) {
   .hud-bottom {
     grid-template-columns: 1fr;
