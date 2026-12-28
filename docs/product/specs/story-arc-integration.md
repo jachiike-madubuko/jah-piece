@@ -75,7 +75,57 @@ A gate can combine types. Soft/hard policy and ship ladder are decided (§9.3). 
 - `gate-windward-saltspire` ("Windward Departure Clearance") requires completing Arc I, "The Taxman's Tide".
 - `gate-saltspire-bastion` ("Iron Sea-Gate Poneglyph Cipher") requires completing Arc II and deciphering the Saltspire Tide-Cipher Poneglyph.
 
-These are main-story-mission gates in the new model. Crew members already have `level` and `xp` fields (`src/data/schema.ts`), and the ship has upgrades in hull, sails, cannons, and boarding slots, so level and ship-upgrade gates have existing data to build on. Saga I arcs are side stories with unlocks decided in §9.1. Early voyages use the found-boat system (§9.3), not a fixed named flagship.
+These are main-story-mission gates in the new model. Crew members already have `level` and `xp` fields (`src/data/schema.ts`), and the ship has upgrades in hull, sails, cannons, and boarding slots, so level and ship-upgrade gates have existing data to build on. Saga I arcs are side stories with unlocks decided in §9.1. Early voyages use the found-boat system (§9.3), not a fixed named flagship. Existing upgrade ids used by the Reverse Mountain hard ship layer include `upg-reinforced-hull` and `upg-storm-sails` in `src/data/buildables.json`.
+
+### 3.5 East Blue progression overview (RD → RM gate)
+
+One open world. Canon East Blue plays as the main spine on remapped Suncrest islands. Saga I content demotes to side stories after matching canon clears. Per-arc specs: `docs/product/arcs/`. PW compression research: `docs/product/arcs/research/pirate-warriors-arc-adaptation.md` (**PW4 Dramatic Log skips East Blue**; East Blue stage lessons come from **PW3 Legend Log**; NotebookLM notebook `40fd4dbb-c1b7-4a29-be73-22106142eaa9`).
+
+#### Decisions (Dec 28, 2026) — Jah
+
+Jah accepted the East Blue SV→LT defaults. Tagged **Jah**:
+
+1. **Level bands (TENTATIVE placeholders, kept):** Romance Dawn **1–6**; Orange Town **5–8**; Syrup Village **7–10**; Baratie **9–12**; Arlong Park **11–14**; Reverse Mountain soft gate **12–14**. Loguetown uses the late East Blue **11–14** band (same window as AP exit / RM approach). Numbers stay TENTATIVE until a later numeric balance pass; the *shape* of the ladder is decided.
+2. **Arlong Park** remaps to **`coralhaven-atoll` dual-layer** (not Cinderwake).
+3. **Baratie** is floating POI **`venue-baratie`** with no new island id (Cinderwake remains naval theater only).
+4. **Mihawk** is a **pure scripted loss**; pattern count only paces the scar cutscene (no kill, no graded “win”).
+5. **Post-Loguetown RM entry** uses **`beat-lt-rm-teaser`** gate modal on the north sea route (`route-east-blue-rm`).
+
+These five are closed. Do not re-list them as open questions.
+
+#### Gating ladder
+
+| Step | Arc id | Level band (TENTATIVE, Jah) | Ship | Story in | Story out / unlocks |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `arc-romance-dawn-orange-town` (RD segment) | 1–6 | Found boats (spend-only fittings) | Voyage start | Zoro join |
+| 2 | same arc (OT segment) | 5–8 | Found boats | RD segment done | Taxman's Tide; **Nami full join** |
+| 3 | `arc-syrup-village` | 7–10 | **Going Merry** granted clean | RD+OT complete | Ashes; Usopp join; Merry coastal |
+| 4 | `arc-baratie` | 9–12 | Merry → absconded mid-arc | Syrup + Merry | Sanji join; Nami/Merry missing |
+| 5 | `arc-arlong-park` | 11–14 | Merry recovered | Baratie abscond | Nami **wound resolved** (not join) |
+| 6 | `arc-loguetown` | 11–14 | Merry | Arlong complete | Shatter; `rm_story_gate_satisfied`; `beat-lt-rm-teaser` |
+| 7 | Reverse Mountain **gate** (full arc later) | Soft **12–14** | Hard Merry + `upg-reinforced-hull` + `upg-storm-sails` | Hard Loguetown | Grand Line entry |
+
+Under-level attempts: allowed at extreme difficulty. Under-ship / missing story identity crossings: blocked.
+
+#### Crew join order
+
+Jahffy (start) → Zoro (Romance Dawn) → Nami (Orange Town, **full join**) → Usopp (Syrup Village) → Sanji (Baratie). Arlong Park is Nami’s personal arc only.
+
+#### Ship timeline
+
+Found boats (early East Blue; fittings lost with the boat) → **Going Merry** at Syrup Village from Kaya / butler Merry (no inherited fittings) → temporary craft if Merry is stolen at Baratie → Merry recovered at Arlong Park → **Thousand Sunny** at Post-Enies Lobby (later) + coating before New World.
+
+#### Island remap (East Blue)
+
+| Canon | Existing id |
+| --- | --- |
+| Foosha / Shells | `windward-cay` |
+| Orange Town | `coralhaven-atoll` |
+| Syrup Village | `saltspire-outpost` |
+| Baratie | Floating `venue-baratie` + `cinderwake-reef` naval theater (no new island) |
+| Cocoyashi / Arlong Park | `coralhaven-atoll` dual-layer after OT |
+| Loguetown | `bastion-shoal` |
+| RM approach | Sea `route-east-blue-rm` (teaser only in Loguetown spec) |
 
 ## 4. Per-arc integration checklist template
 
@@ -152,12 +202,12 @@ These three arcs belong to the original "Saga I: The Suncrest Horizon". **Decide
 
 | Order | Canon arc | Saga | Chapters | Status | Gates | Child issue |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1–2 | Romance Dawn + Orange Town (**one slice**, `arc-romance-dawn-orange-town`) | East Blue | 1–7 + 8–21 | **spec** (`docs/product/arcs/romance-dawn-orange-town.md`) | Found boats (spend-only fittings); Nami full join; unlocks Taxman's Tide | |
-| 3 | Syrup Village | East Blue | 22–41 | not started | Going Merry gained; unlocks Ashes | |
-| 4 | Baratie | East Blue | 42–68 | not started | | |
-| 5 | Arlong Park | East Blue | 69–95 | not started | Nami personal arc (not join) | |
-| 6 | Loguetown | East Blue | 96–100 | not started | Leads to Reverse Mountain; unlocks Shatter | |
-| 7 | Reverse Mountain | Grand Line entry | 101–105 | not started | **Reverse Mountain gate** | |
+| 1–2 | Romance Dawn + Orange Town (**one slice**, `arc-romance-dawn-orange-town`) | East Blue | 1–7 + 8–21 | **spec** (`romance-dawn-orange-town.md`) | Found boats (spend-only); Nami full join; unlocks Taxman's Tide | |
+| 3 | Syrup Village (`arc-syrup-village`) | East Blue | 22–41 | **spec** (`syrup-village.md`) | Going Merry clean; Usopp; unlocks Ashes; band 7–10 TENTATIVE | |
+| 4 | Baratie (`arc-baratie`) | East Blue | 42–68 | **spec** (`baratie.md`) | Sanji; Mihawk pure scripted loss; Krieg naval; `venue-baratie`; band 9–12 TENTATIVE | |
+| 5 | Arlong Park (`arc-arlong-park`) | East Blue | 69–95 | **spec** (`arlong-park.md`) | Nami personal arc (not join); Coralhaven dual-layer; band 11–14 TENTATIVE | |
+| 6 | Loguetown (`arc-loguetown`) | East Blue | 96–100 | **spec** (`loguetown.md`) | Smoker escape; Shatter; `beat-lt-rm-teaser`; band 11–14 TENTATIVE | |
+| 7 | Reverse Mountain | Grand Line entry | 101–105 | not started (teaser in Loguetown) | **Reverse Mountain gate** | |
 | 8 | Whisky Peak | Arabasta | 106–114 | not started | | |
 | 9 | Little Garden | Arabasta | 115–129 | not started | | |
 | 10 | Drum Island | Arabasta | 130–154 | not started | | |
@@ -192,6 +242,8 @@ Every arc addition must add at least one entry, even if the entry says "no struc
 | 2026-12-28 | Q1–Q3 recommendations + arcs/ tracking artifacts | Docs only: checklist, tracker, impact log, first-arc spec | Operational docs under `docs/product/arcs/`; recommendations recorded | PR #26 (later revised same day) |
 | 2026-12-28 | Jah decisions: RD+OT slice, found boats, Windward remap, Jahffy, Saga I unlocks | Remap Foosha/Shells → `windward-cay`; Orange Town → `coralhaven-atoll` | Found boats → Merry → Sunny; level bands TENTATIVE; beat copy Jahffy | Combined first-slice flags + side-story unlocks | `romance-dawn-orange-town.md`; PR #26 |
 | 2026-12-28 | §9.5 closed: spend-only fittings (Jah); Nami full join at OT (Jah); one arc id + Buggy chop-chop handoff fields (PM) | none new | Found-boat fittings lost with boat; Arlong Park = Nami personal arc; `arc-romance-dawn-orange-town` with `p-rd-`/`p-ot-` namespaces | `BuggyChopChopRuntime` on boss overlay for OW↔TB | Final docs edit on PR #26 |
+| 2026-12-28 | East Blue SV→LT specs + PW research | Remaps Saltspire/Cinderwake/Coralhaven dual-layer/Bastion; `venue-baratie`; `route-east-blue-rm` | Arc ids `arc-syrup-village`…`arc-loguetown`; Usopp/Sanji recruits; vessel ladder; five boss/escape runtimes; Saga I unlocks refined | Naval Krieg; Mihawk scripted loss; Smoker escape; C1-3 split duels at Arlong | Specs + `research/pirate-warriors-arc-adaptation.md` (PW4 skips EB Dramatic Log) |
+| 2026-12-28 | Jah accepts EB SV→LT defaults (§3.5) + NotebookLM PW pass | none new (confirms Coralhaven AP + `venue-baratie`) | Level ladder shape decided (bands still TENTATIVE numbers); Mihawk pure scripted loss; `beat-lt-rm-teaser` | none | Research doc revised: TE vs main objectives; unverified PW3 subtitles downgraded; Smoker PW3-kill vs jah-piece escape explained | PR #32 edit |
 
 ## 7. Salvaged from the PR #24 split spec
 
@@ -305,7 +357,7 @@ Buggy gets a dedicated chop-chop runtime on the C1-5 `BossEncounterRuntime` over
 
 ### 9.7 Remaining open questions
 
-None for this docs pass. Level bands stay **TENTATIVE PLACEHOLDER** until Jah confirms numbers in a later pass; that is an open confirmation, not an open design fork.
+None for the East Blue SV→LT defaults. Jah accepted them on Dec 28, 2026 (§3.5). Level **numbers** remain TENTATIVE placeholders inside the decided ladder shape until a later balance pass. Do not reopen §9.1–§9.6 locks.
 
 ## 10. Workflow
 
