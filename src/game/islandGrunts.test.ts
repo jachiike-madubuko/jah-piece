@@ -75,6 +75,7 @@ test('classify grunt, boss, and leave-alone island encounters', () => {
     assert.equal(classifyIslandEncounter(id, db), 'leave-alone', id);
   }
   assert.equal(classifyIslandEncounter('enc-corsair-cove-spar', db), 'leave-alone');
+  assert.equal(classifyIslandEncounter('enc-rd-alvida', db), 'leave-alone');
   const coralhaven = islandById('coralhaven-atoll');
   assert.equal(coralhaven.encounterId, undefined);
   assert.equal(getIslandGruntGroups(coralhaven, db).length, 0);

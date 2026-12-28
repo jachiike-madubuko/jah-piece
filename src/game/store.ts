@@ -252,9 +252,10 @@ import {
   TutorialSignalEvent,
   TutorialState,
   createInitialTutorialState,
+  createFoundRowboatShip,
+  createTutorialAlvidaEnemies,
   createTutorialIsland,
   createTutorialSparEncounter,
-  createTutorialSparEnemy,
   dismissTutorialPopupState,
   loadTutorialCompleted,
   recordTutorialEvent,
@@ -1518,7 +1519,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         document.activeElement.blur();
       }
       const state = get();
-      // First-time interactive players start on Corsair's Cove (skippable Tutorial Island)
+      // First-time interactive players start on Alvida's ship (skippable tutorial deck)
       if (
         !silent &&
         !state.hasSave &&
@@ -1594,8 +1595,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           hudMode: 'walk',
           hudSailGear: 'stopped',
           currentIslandId: TUTORIAL_ISLAND_ID,
-          currentZoneName: tutIsland.zones?.[0]?.name ?? 'Training Pier & Sandy Quay',
+          currentZoneName: tutIsland.zones?.[0]?.name ?? 'Stern Rail & Escape Skiff',
           currentSeason: 'spring',
+          ship: createFoundRowboatShip(),
           clearedEncounters: state.clearedEncounters.filter((id) => id !== TUTORIAL_ENCOUNTER_ID),
           gatheredNodes: state.gatheredNodes.filter((id) => !id.startsWith('res-tut-')),
           openedChests: state.openedChests.filter((id) => !id.startsWith('chest-tut-')),
@@ -1605,7 +1607,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (ok) {
         soundFx.playSailHorn();
         get().pushToast(
-          "Welcome to Corsair's Cove! Complete the training missions or Skip Tutorial anytime.",
+          "Jahffy wakes on Alvida's ship. Finish the deck tutorial or Skip anytime.",
           'gold',
         );
       }
@@ -1666,18 +1668,20 @@ export const useGameStore = create<GameStoreState>((set, get) => {
             currentIslandId: windward.id,
             currentZoneName: windward.zones?.[0]?.name ?? 'Blossom Harbor Quay',
             currentSeason: windward.seasonProfile?.primarySeason ?? 'spring',
+            ship: createFoundRowboatShip(),
             tutorial: nextTut,
           });
         });
       } else {
         set({
           tutorial: nextTut,
+          ship: createFoundRowboatShip(),
           phase: state.phase === 'paused' ? 'playing' : state.phase,
           pausedFromPhase: null,
         });
       }
       soundFx.playSailHorn();
-      get().pushToast('Tutorial skipped — Welcome to Windward Cay! Set your own course.', 'teal');
+      get().pushToast('Tutorial skipped. Jahffy leaves on a Found Rowboat for Windward Cay.', 'teal');
     },
 
     dismissTutorialPopup: () => {
@@ -1772,6 +1776,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           currentZoneName: windward.zones?.[0]?.name ?? 'Blossom Harbor Quay',
           currentSeason: windward.seasonProfile?.primarySeason ?? 'spring',
           gold: state.gold + bonusGold,
+          ship: createFoundRowboatShip(),
           tutorial: {
             ...finalRes.state,
             active: false,
@@ -1783,8 +1788,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       soundFx.playVictory();
       get().pushToast(
         bonusGold > 0
-          ? `Arrived at Windward Cay! Tutorial Graduated (+${bonusGold}G)!`
-          : 'Arrived at Windward Cay — Your Suncrest Sea adventure begins!',
+          ? `Left Alvida's ship on a Found Rowboat. Windward Cay ahead (+${bonusGold}G)!`
+          : "Left Alvida's ship on a Found Rowboat. Windward Cay ahead!",
         'gold',
       );
     },
@@ -3296,7 +3301,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const arenaZ = island.travelPosition.z + spawnOffset.z;
     const arenaY = Math.max(0.5, getWorldTerrainHeight(combatIslands, arenaX, arenaZ).height);
     const combatEnemiesDb = isTutorialSpar
-      ? [...state.db.enemies, createTutorialSparEnemy()]
+      ? [...state.db.enemies, ...createTutorialAlvidaEnemies()]
       : state.db.enemies;
 
     // OPEN-WORLD FREE-ROAM FIGHTING MODE (DBZ-style real-time + cooldowns + dice rolls + speed-scaled dodge)
