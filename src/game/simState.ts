@@ -7,7 +7,7 @@ import {
   HydrodynamicsBody,
   createInitialHydrodynamicsBody,
 } from './openSeaNavalEngine';
-import type { GearState, GomuR2State, WorldGrappleAnchor } from './gomuCombat';
+import type { GearState, GomuAimState, GomuArmTriggerState, GomuR2State, WorldGrappleAnchor } from './gomuCombat';
 
 export type MovementMode = 'walk' | 'run' | 'jump' | 'climb' | 'glide' | 'swim' | 'sail';
 
@@ -79,10 +79,6 @@ export interface SimWorldState {
   rivalYaw: number;
   rivalPhase: number;
 
-  // Story proximity auto-trigger hysteresis (prevents modal re-open loop when dismissed)
-  lastAutoTriggeredBeatId: string | null;
-  dismissedBeatAnchorId: string | null;
-  autoTriggerCooldown: number;
   seaGatePushToastCooldown: number;
 
   // High-speed DBZ dodge dash state
@@ -120,12 +116,56 @@ export interface SimWorldState {
   gomuSpringBackDist: number;
   gomuComboStep: number;
   gomuComboLastHitTime: number;
+  blockHeld: boolean;
+  blockPressedAt: number;
   gomuGatlingHitsLeft: number;
   gomuGatlingTickTimer: number;
   gomuGatlingTargetId: string | null;
   gomuTwoHanded: boolean;
   gomuR2: GomuR2State;
   gomuSoftLockPos: { x: number; y: number; z: number } | null;
+  gomuAimTarget: { x: number; y: number; z: number; kind: 'enemy' | 'scenery' | 'rock'; id: string | null } | null;
+  gomuAiming: boolean;
+  gomuArmHeld: boolean;
+  gomuSightNdc: { x: number; y: number } | null;
+  gomuTension: number;
+  gomuLaunchCharge: number;
+  gomuLaunchRelease: { vx: number; vy: number; vz: number; left: number } | null;
+  gomuLaunchStruck: string[];
+  gomuHeldRock: {
+    id: string;
+    x: number;
+    y: number;
+    z: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    held: boolean;
+  } | null;
+  gomuAim: GomuAimState;
+  gomuLeftArm: GomuArmTriggerState;
+  gomuRightArm: GomuArmTriggerState;
+  gomuThrowAimYaw: number;
+  gomuThrowAimPitch: number;
+  gomuArms: {
+    right: {
+      grabbed: boolean;
+      kind: 'scenery' | 'enemy' | 'rock' | null;
+      enemyId: string | null;
+      rockId: string | null;
+      target: { x: number; y: number; z: number } | null;
+    };
+    left: {
+      grabbed: boolean;
+      kind: 'scenery' | 'enemy' | 'rock' | null;
+      enemyId: string | null;
+      rockId: string | null;
+      target: { x: number; y: number; z: number } | null;
+    };
+  };
+  escapeForkKey: string;
+  escapeForks: Array<{ id: string; x: number; y: number; z: number }>;
+  escapeForkLock: boolean;
   grappleAnchorsByIsland: Record<string, WorldGrappleAnchor[]>;
 
   // Live 3D roaming & combat crew companions (keyed by CrewMemberData.id)
@@ -166,9 +206,6 @@ export function createInitialSimState(): SimWorldState {
     rivalYaw: 0.45,
     rivalPhase: 1.2,
 
-    lastAutoTriggeredBeatId: null,
-    dismissedBeatAnchorId: null,
-    autoTriggerCooldown: 0,
     seaGatePushToastCooldown: 0,
 
     cameraYaw: 0,
@@ -212,17 +249,48 @@ export function createInitialSimState(): SimWorldState {
     gomuSpringBackDist: 0,
     gomuComboStep: 0,
     gomuComboLastHitTime: -10,
+    blockHeld: false,
+    blockPressedAt: -10,
     gomuGatlingHitsLeft: 0,
     gomuGatlingTickTimer: 0,
     gomuGatlingTargetId: null,
     gomuTwoHanded: false,
     gomuSoftLockPos: null,
+    gomuAimTarget: null,
+    gomuAiming: false,
+    gomuArmHeld: false,
+    gomuSightNdc: null,
+    gomuTension: 0,
+    gomuLaunchCharge: 0,
+    gomuLaunchRelease: null,
+    gomuLaunchStruck: [],
+    gomuHeldRock: null,
+    gomuAim: {
+      arms: { right: { grabbed: false }, left: { grabbed: false } },
+      firePrevHeld: false,
+      holdSec: 0,
+      pressArm: null,
+    },
+    gomuLeftArm: { prevHeld: false, holdSec: 0 },
+    gomuRightArm: { prevHeld: false, holdSec: 0 },
+    gomuThrowAimYaw: 0,
+    gomuThrowAimPitch: 0.2,
+    gomuArms: {
+      right: { grabbed: false, kind: null, enemyId: null, rockId: null, target: null },
+      left: { grabbed: false, kind: null, enemyId: null, rockId: null, target: null },
+    },
+    escapeForkKey: '',
+    escapeForks: [],
+    escapeForkLock: false,
     gomuR2: {
       prevHeld: false,
       holdSec: 0,
       lastTapReleaseTime: -10,
       isDoubleSequence: false,
       twoHandedActive: false,
+      pressTarget: null,
+      pressUsed: false,
+      pressLatched: false,
     },
     grappleAnchorsByIsland: {},
 
@@ -264,17 +332,45 @@ export function resetTransientCombatSim(sim: SimWorldState = simWorld): void {
   sim.gomuSpringBackDist = 0;
   sim.gomuComboStep = 0;
   sim.gomuComboLastHitTime = -10;
+  sim.blockHeld = false;
+  sim.blockPressedAt = -10;
   sim.gomuGatlingHitsLeft = 0;
   sim.gomuGatlingTickTimer = 0;
   sim.gomuGatlingTargetId = null;
   sim.gomuTwoHanded = false;
   sim.gomuSoftLockPos = null;
+  sim.gomuAimTarget = null;
+  sim.gomuAiming = false;
+  sim.gomuArmHeld = false;
+  sim.gomuSightNdc = null;
+  sim.gomuTension = 0;
+  sim.gomuLaunchCharge = 0;
+  sim.gomuLaunchRelease = null;
+  sim.gomuLaunchStruck = [];
+  sim.gomuHeldRock = null;
+  sim.gomuAim = {
+    arms: { right: { grabbed: false }, left: { grabbed: false } },
+    firePrevHeld: false,
+    holdSec: 0,
+    pressArm: null,
+  };
+  sim.gomuLeftArm = { prevHeld: false, holdSec: 0 };
+  sim.gomuRightArm = { prevHeld: false, holdSec: 0 };
+  sim.gomuThrowAimYaw = 0;
+  sim.gomuThrowAimPitch = 0.2;
+  sim.gomuArms = {
+    right: { grabbed: false, kind: null, enemyId: null, rockId: null, target: null },
+    left: { grabbed: false, kind: null, enemyId: null, rockId: null, target: null },
+  };
   sim.gomuR2 = {
     prevHeld: false,
     holdSec: 0,
     lastTapReleaseTime: -10,
     isDoubleSequence: false,
     twoHandedActive: false,
+    pressTarget: null,
+    pressUsed: false,
+    pressLatched: false,
   };
 }
 

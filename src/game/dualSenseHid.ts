@@ -318,8 +318,8 @@ function getNavigatorHid(): MinimalNavigatorHid | null {
 export class DualSenseHidBridge {
   private device: MinimalHidDevice | null = null;
   private latestState: NormalizedControllerState | null = null;
+  private receivedReport = false;
   private lastError: string | null = null;
-  private packetCount = 0;
   private onStateChange: (() => void) | null = null;
 
   public setOnChange(cb: (() => void) | null) {
@@ -331,23 +331,10 @@ export class DualSenseHidBridge {
   }
 
   public getState(): NormalizedControllerState | null {
+    // An opened DualSense with no report yet must not hide the Gamepad API.
+    // Bluetooth pads often sit silent until the first real packet arrives.
+    if (!this.receivedReport) return null;
     return this.latestState;
-  }
-
-  public getStatus(): {
-    supported: boolean;
-    connected: boolean;
-    deviceName: string | null;
-    packetCount: number;
-    error: string | null;
-  } {
-    return {
-      supported: this.isSupported(),
-      connected: Boolean(this.device && this.latestState?.connected),
-      deviceName: this.device?.productName ?? null,
-      packetCount: this.packetCount,
-      error: this.lastError,
-    };
   }
 
   private handleInputReport = (ev: MinimalHidInputReportEvent) => {
@@ -359,9 +346,9 @@ export class DualSenseHidBridge {
       timestamp: performance.now(),
     });
     if (!parsed) return;
-    const wasConnected = Boolean(this.latestState?.connected);
+    const wasConnected = Boolean(this.latestState?.connected) && this.receivedReport;
+    this.receivedReport = true;
     this.latestState = parsed;
-    this.packetCount += 1;
     if (!wasConnected) {
       this.onStateChange?.();
     }
@@ -377,6 +364,7 @@ export class DualSenseHidBridge {
       }
       this.device = dev;
       this.lastError = null;
+      this.receivedReport = false;
       this.latestState = {
         source: 'webhid',
         id: dev.productName || 'PS5 DualSense (WebHID)',
@@ -406,6 +394,7 @@ export class DualSenseHidBridge {
           this.device.removeEventListener('inputreport', this.handleInputReport);
           this.device = null;
           this.latestState = null;
+          this.receivedReport = false;
           this.onStateChange?.();
         }
       });

@@ -677,10 +677,11 @@ test('C1-5 Store lifecycle: auto-lock, no AppPhase=boss, cutscene guards, lab Es
   });
   store.getState().boardEnemyShip(nb.enemyShips[0].id);
   st = store.getState();
-  assert.equal(st.combat?.arenaKind, 'ship-deck');
-  assert.equal(st.combat?.bossEncounter ?? null, null);
-  store.getState().setCombatMode('open-world');
-  assert.equal(store.getState().phase, 'combat', 'Ship-deck boarding refuses OW handoff');
+  assert.equal(st.openWorldFight?.arenaKind, 'ship-deck');
+  assert.equal(st.openWorldFight?.bossEncounter ?? null, null);
+  store.getState().setCombatMode('turn-based');
+  assert.equal(store.getState().phase, 'playing', 'Ship-deck boarding refuses turn-based handoff');
+  assert.equal(store.getState().combat, null);
 });
 
 test('C1-5 Boss OW combat action & Ultimate impact respect hurtbox, invuln, and Break 1.75x multiplier', () => {

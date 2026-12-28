@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
+import { useMenuFocusNav } from '../hooks/useMenuFocusNav';
 import {
   Footprints,
   Mountain,
@@ -71,6 +72,16 @@ export function CombatHud() {
 
   const active = combat ? getActiveCombatant(combat) : null;
   const activeEscapeArena = escapeState?.activeArena ?? null;
+  const hudRef = useRef<HTMLDivElement | null>(null);
+
+  useMenuFocusNav({
+    active: phase === 'combat' && Boolean(combat),
+    containerRef: hudRef,
+    orientation: 'grid',
+    onCancel: () => {
+      if (combat?.pendingAction) combatCancelTargeting();
+    },
+  });
 
   // Live escape clock keeps eating time during Escape Arena battles!
   useEffect(() => {
@@ -125,7 +136,10 @@ export function CombatHud() {
   const activeUltSpec = BOSS_ULTIMATE_STYLES[activeUltStyle];
 
   return (
-    <div className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between p-3 sm:p-4">
+    <div
+      ref={hudRef}
+      className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between p-3 sm:p-4"
+    >
       {/* TOP-CENTER: Boss Encounter Banner + Escape Clock Strip + BG3-Style Initiative & Turn Order Ribbon */}
       <div className="flex flex-col items-center gap-1.5">
         {bossRt && bossCombatant && bossCombatant.hp > 0 && (() => {

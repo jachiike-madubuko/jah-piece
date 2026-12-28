@@ -40,6 +40,14 @@ export default function App() {
       }
 
       const st = useGameStore.getState();
+      const dialogueOnScreen = st.phase === 'playing' && Boolean(st.activeStoryBeatModalId);
+      if (
+        dialogueOnScreen &&
+        (e.code === 'KeyM' || e.code === 'KeyI' || e.code === 'KeyB' || e.code === 'KeyC' || e.code === 'KeyL' || e.code === 'Tab')
+      ) {
+        if (e.code === 'Tab') e.preventDefault();
+        return;
+      }
       if (e.code === 'Escape') {
         if (st.pvpLobbyOpen) {
           st.closePvpLobby();
@@ -126,6 +134,15 @@ export default function App() {
       inputController.detach();
     };
   }, [startGame]);
+
+  // Lets CSS keep the menu highlight visible while a controller is in use
+  useEffect(() => {
+    const sync = () => {
+      document.documentElement.dataset.inputDevice = inputController.getActiveInputDevice();
+    };
+    sync();
+    return inputController.subscribe(sync);
+  }, []);
 
   const uiPrefs = useGameStore((s) => s.uiPrefs);
 

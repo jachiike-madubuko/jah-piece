@@ -169,10 +169,10 @@ test('Pure contract: guard matrix allows legal edges and enforces all hard block
   assert.equal(checkTransitionAllowed('turn_based_combat', 'exploration', 'load_local').ok, true);
   assert.equal(checkTransitionAllowed('dedicated_naval', 'sailing', 'load_cloud').ok, true);
 
-  // Hard block: boarding -> open-world combat handoff
-  const boardToOw = checkTransitionAllowed('boarding', 'open_world_combat', 'combat_mode_handoff');
-  assert.equal(boardToOw.ok, false);
-  assert.equal(boardToOw.code, 'BLOCKED_BOARDING_TO_OPEN_WORLD');
+  // Hard block: boarding -> turn-based combat handoff
+  const boardToTb = checkTransitionAllowed('boarding', 'turn_based_combat', 'combat_mode_handoff');
+  assert.equal(boardToTb.ok, false);
+  assert.equal(boardToTb.code, 'BLOCKED_BOARDING_TO_TURN_BASED');
 
   // Hard block: escape <-> dedicated naval
   const escToNaval = checkTransitionAllowed('escape', 'dedicated_naval', 'start_naval');
@@ -296,7 +296,7 @@ test('Pure contract: assertModeInvariants passes legal nestings and rejects ille
 test('S0 F1: OW fight pause/resume preserves exact fight contents; quit to title tears down all blobs cleanly', () => {
   useGameStore.getState().resetNewVoyage();
   useGameStore.getState().setCombatMode('open-world');
-  const encId = useGameStore.getState().db.encounters[0].id;
+  const encId = 'enc-bastion-commander';
   useGameStore.getState().startCombatEncounter(encId);
 
   const fightBefore = useGameStore.getState().openWorldFight;
@@ -582,7 +582,7 @@ test('S1 F3 & F8: mutual exclusion across escape, naval, open-sea squadron, and 
   // Also spawnNearbyOpenSeaSquadron and startCombatEncounter are blocked during escape
   useGameStore.getState().spawnNearbyOpenSeaSquadron({ kind: 'patrol', maxShips: 1 });
   assert.equal(useGameStore.getState().openSeaNaval.inCombat, false);
-  useGameStore.getState().startCombatEncounter(s0.db.encounters[0].id);
+  useGameStore.getState().startCombatEncounter('enc-bastion-commander');
   assert.equal(useGameStore.getState().phase, 'escape');
   assert.equal(useGameStore.getState().openWorldFight, null);
   assertStoreInvariants('after blocked open-sea & encounter starts during escape');
@@ -628,9 +628,9 @@ test('S1 F3 & F8: mutual exclusion across escape, naval, open-sea squadron, and 
   });
   const boarded = useGameStore.getState().boardOpenSeaVessel(disabledEnemy.id);
   assert.equal(boarded, true);
-  assert.equal(useGameStore.getState().phase, 'combat');
-  assert.equal(useGameStore.getState().combat?.arenaKind, 'ship-deck');
-  assert.equal(useGameStore.getState().combat?.boardingMeta?.openSeaVesselId, disabledEnemy.id);
+  assert.equal(useGameStore.getState().phase, 'playing');
+  assert.equal(useGameStore.getState().openWorldFight?.arenaKind, 'ship-deck');
+  assert.equal(useGameStore.getState().openWorldFight?.boardingMeta?.openSeaVesselId, disabledEnemy.id);
   assert.equal(useGameStore.getState().navalBattle, null);
   assertStoreInvariants('after boardOpenSeaVessel with stale navalBattle');
 });
@@ -710,7 +710,7 @@ test('S1 F5: resetNewVoyage resets openSeaNaval (wanted tier, vessels, fleet, co
 test('S2 F6 & C1-2 wiring: store setCombatMode OW -> TB -> OW preserves vitals, resources, styles, and boss phase', () => {
   useGameStore.getState().resetNewVoyage();
   useGameStore.getState().setCombatMode('open-world');
-  const encId = useGameStore.getState().db.encounters[0].id;
+  const encId = 'enc-bastion-commander';
   useGameStore.getState().startCombatEncounter(encId);
 
   const before = useGameStore.getState();
@@ -804,7 +804,7 @@ test('S2 F6 & C1-2 wiring: store setCombatMode OW -> TB -> OW preserves vitals, 
   assertStoreInvariants('after boss OW -> TB -> OW round trip');
 });
 
-test('Invariant 6: ship-deck boarding refuses open-world combat handoff', () => {
+test('Invariant 6: ship-deck boarding refuses turn-based combat handoff', () => {
   useGameStore.getState().resetNewVoyage();
   useGameStore.getState().startNavalBattle({ islandId: 'windward-cay', forcedFleetSize: 1 });
   const nb = useGameStore.getState().navalBattle!;
@@ -821,22 +821,21 @@ test('Invariant 6: ship-deck boarding refuses open-world combat handoff', () => 
     },
   });
   useGameStore.getState().boardEnemyShip(nb.enemyShips[0].id);
-  assert.equal(useGameStore.getState().phase, 'combat');
-  assert.equal(useGameStore.getState().combat?.arenaKind, 'ship-deck');
+  assert.equal(useGameStore.getState().phase, 'playing');
+  assert.equal(useGameStore.getState().openWorldFight?.arenaKind, 'ship-deck');
   assertStoreInvariants('after boardEnemyShip');
 
-  // Attempt open-world switch -> must be refused
-  useGameStore.getState().setCombatMode('open-world');
-  assert.equal(useGameStore.getState().phase, 'combat');
-  assert.equal(useGameStore.getState().combat?.arenaKind, 'ship-deck');
-  assert.equal(useGameStore.getState().openWorldFight, null);
-  assertStoreInvariants('after refused boarding -> open-world handoff');
+  useGameStore.getState().setCombatMode('turn-based');
+  assert.equal(useGameStore.getState().phase, 'playing');
+  assert.equal(useGameStore.getState().openWorldFight?.arenaKind, 'ship-deck');
+  assert.equal(useGameStore.getState().combat, null);
+  assertStoreInvariants('after refused boarding -> turn-based handoff');
 });
 
 test('S2 F7: openWorldFlee clears fight & lock-on, flushes input, preserves HP, and keeps encounter re-triggerable', () => {
   useGameStore.getState().resetNewVoyage();
   useGameStore.getState().setCombatMode('open-world');
-  const encId = useGameStore.getState().db.encounters[0].id;
+  const encId = 'enc-navy-patrol-sea';
   useGameStore.getState().startCombatEncounter(encId);
   useGameStore.setState({ lockOnEnabled: true });
   simWorld.cameraShake = 1.8;

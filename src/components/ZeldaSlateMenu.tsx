@@ -114,6 +114,7 @@ export function ZeldaSlateMenu() {
   const saveGame = useGameStore((s) => s.saveGame);
   const resetNewVoyage = useGameStore((s) => s.resetNewVoyage);
   const openPvpLobby = useGameStore((s) => s.openPvpLobby);
+  const startPracticeArena = useGameStore((s) => s.startPracticeArena);
 
   const db = useGameStore((s) => s.db);
   const gold = useGameStore((s) => s.gold);
@@ -599,8 +600,18 @@ export function ZeldaSlateMenu() {
   });
 
   // Immediately land PS5 / Keyboard focus on the first actionable option whenever switching non-grid pages/sub-tabs
+  const returningFromDialogRef = useRef(false);
   useEffect(() => {
-    if (!isOpen || isTileGridActive || controlsOpen || confirmResetOpen) return;
+    if (isOpen && (controlsOpen || confirmResetOpen)) {
+      returningFromDialogRef.current = true;
+      return;
+    }
+    if (!isOpen || isTileGridActive) return;
+    if (returningFromDialogRef.current) {
+      // The dialog hands focus back to the button that opened it, so leave it there
+      returningFromDialogRef.current = false;
+      return;
+    }
     const raf = window.requestAnimationFrame(() => {
       const container = shellRef.current;
       if (!container) return;
@@ -1530,6 +1541,19 @@ export function ZeldaSlateMenu() {
                       className="w-full py-2.5 px-4 rounded bg-[#12263a] hover:bg-[#1c3854] text-[#fff9eb] border border-white/20 font-semibold text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer"
                     >
                       <Swords className="w-4 h-4 text-[#f4c96b]" /> Battle Arena (PvP)
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="pause-practice-arena-btn"
+                      onClick={() => {
+                        soundFx.playUiConfirm();
+                        closeMenu();
+                        startPracticeArena();
+                      }}
+                      className="w-full py-2.5 px-4 rounded bg-[#12263a] hover:bg-[#1c3854] text-[#fff9eb] border border-[#e7be5d]/45 font-semibold text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer"
+                    >
+                      Practice Arena
                     </button>
 
                     <button

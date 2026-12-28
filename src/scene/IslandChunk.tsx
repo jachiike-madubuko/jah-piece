@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import { CHARACTER_SCALE, simWorld } from '../game/simState';
 import * as THREE from 'three';
 import { CrewMemberData, IslandData } from '../data/schema';
@@ -29,6 +30,7 @@ import {
 } from './ProceduralModels';
 import { getWoodBumpTexture } from './textures';
 import { PoneglyphWorldPlacement, Saga2BiomeId } from '../game/variations';
+import { isGruntIslandEncounter } from '../game/islandGrunts';
 
 interface IslandChunkProps {
   island: IslandData;
@@ -400,21 +402,65 @@ export const IslandChunk = React.memo(function IslandChunk({
   useLayoutEffect(() => {
     const ox = island.travelPosition.x;
     const oz = island.travelPosition.z;
-    const list: Array<{ x: number; y: number; z: number; kind: 'tree' | 'building' | 'landmark' }> = [];
-    propsData.trees.forEach((t) => {
-      list.push({ x: ox + t.x, y: t.y + 3.4 * t.scale, z: oz + t.z, kind: 'tree' });
+    const list: Array<{ id: string; x: number; y: number; z: number; kind: 'tree' | 'building' | 'landmark' | 'rock' }> = [];
+    propsData.trees.forEach((t, idx) => {
+      list.push({ id: `${island.id}:tree:${idx}`, x: ox + t.x, y: t.y + 3.4 * t.scale, z: oz + t.z, kind: 'tree' });
     });
-    island.buildings.forEach((b) => {
-      list.push({ x: ox + b.offsetX, y: groundY(b.offsetX, b.offsetZ) + 4.2, z: oz + b.offsetZ, kind: 'building' });
+    propsData.rocks.forEach((r, idx) => {
+      list.push({
+        id: `${island.id}:rock:${idx}`,
+        x: ox + r.x,
+        y: r.y + 0.55 * r.scale,
+        z: oz + r.z,
+        kind: 'rock',
+      });
     });
-    island.landmarks.forEach((lm) => {
-      list.push({ x: ox + lm.offsetX, y: groundY(lm.offsetX, lm.offsetZ) + 7.5, z: oz + lm.offsetZ, kind: 'landmark' });
+    island.buildings.forEach((b, idx) => {
+      list.push({
+        id: `${island.id}:building:${idx}`,
+        x: ox + b.offsetX,
+        y: groundY(b.offsetX, b.offsetZ) + 4.2,
+        z: oz + b.offsetZ,
+        kind: 'building',
+      });
+    });
+    island.landmarks.forEach((lm, idx) => {
+      list.push({
+        id: `${island.id}:landmark:${idx}`,
+        x: ox + lm.offsetX,
+        y: groundY(lm.offsetX, lm.offsetZ) + 7.5,
+        z: oz + lm.offsetZ,
+        kind: 'landmark',
+      });
     });
     simWorld.grappleAnchorsByIsland[island.id] = list;
     return () => {
       delete simWorld.grappleAnchorsByIsland[island.id];
     };
   }, [island, propsData]);
+
+  useFrame(() => {
+    const mesh = rockInstRef.current;
+    if (!mesh) return;
+    const heldId = simWorld.gomuHeldRock?.held ? simWorld.gomuHeldRock.id : null;
+    const dummy = new THREE.Object3D();
+    let changed = false;
+    propsData.rocks.forEach((r, idx) => {
+      const id = `${island.id}:rock:${idx}`;
+      if (heldId === id) {
+        dummy.position.set(0, -40, 0);
+        dummy.scale.setScalar(0);
+      } else {
+        dummy.position.set(r.x, r.y + 0.45 * r.scale, r.z);
+        dummy.rotation.set(r.tint, r.rotY, r.tint * 0.5);
+        dummy.scale.set(r.scale * 1.2, r.scale * 0.82, r.scale);
+      }
+      dummy.updateMatrix();
+      mesh.setMatrixAt(idx, dummy.matrix);
+      changed = true;
+    });
+    if (changed) mesh.instanceMatrix.needsUpdate = true;
+  });
 
   // Populate InstancedMesh transforms & seasonal color tints for trees, rocks, cliff outcrops, and seam markers
   useLayoutEffect(() => {
@@ -823,7 +869,7 @@ export const IslandChunk = React.memo(function IslandChunk({
       )}
 
       {/* Active Enemy Garrison Encounter Marker */}
-      {island.encounterId && island.enemySpawnOffset && !encounterCleared && (
+      {island.encounterId && island.enemySpawnOffset && !encounterCleared && !isGruntIslandEncounter(island.encounterId) && (
         <group
           position={[
             island.enemySpawnOffset.x,

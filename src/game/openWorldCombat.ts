@@ -15,6 +15,7 @@ import {
   resolveFightingStyle,
 } from '../data/schema';
 import {
+  BoardingDeckMeta,
   DiceRollEntry,
   RngFn,
   rollD20,
@@ -73,6 +74,7 @@ import {
   inferBossArchetypeId,
   isInsideBossTelegraph,
 } from './bossEncounter';
+import { resolveHoldBlockHit } from './padCombat';
 
 const DEFAULT_CLASS_KITS = classKitsJson as ClassKitData[];
 const DEFAULT_POWERS = powersJson as PowerData[];
@@ -240,6 +242,7 @@ export interface OpenWorldEnemy {
   goldDrop: number;
   bountyIncrease: number;
   lootTable: Array<{ itemId: string; qty: number }>;
+  gruntMemberId?: string;
 
   // Multi-phase 3D Boss Silhouette & Ground Telegraph fields
   isBoss?: boolean;
@@ -264,6 +267,12 @@ export interface OpenWorldEnemy {
   kbVz?: number;
   kbLift?: number;
   activeBuffs?: ActiveArenaBuff[];
+
+  /** Practice arena dummy: stands still, never attacks, recovers after KO. */
+  isPracticeDummy?: boolean;
+  homeX?: number;
+  homeZ?: number;
+  recoverTimer?: number;
 }
 
 export interface OpenWorldVfxPulse {
@@ -403,6 +412,8 @@ export interface OpenWorldFightState {
   bloodSplatters?: BloodSplatterMark[];
   /** Ephemeral damage-type-colored floating numbers & pooled hit bursts */
   hitPopups?: CombatHitPopup[];
+  /** Practice arena overlay: passive dummies, campaign stays intact. */
+  isPracticeArena?: boolean;
   /** Battle Arena Super Smash Bros.-style pickups & active buffs */
   isPvpArena?: boolean;
   arenaCenter?: { x: number; y: number; z: number };
@@ -411,6 +422,11 @@ export interface OpenWorldFightState {
   fighterBuffs?: Record<string, ActiveArenaBuff[]>;
   /** Boss Encounter Mode overlay runtime (no separate AppPhase) */
   bossEncounter?: BossEncounterRuntime | null;
+  arenaKind?: 'island' | 'ship-deck';
+  boardingShipName?: string;
+  boardingEnemyShipId?: string;
+  boardingMeta?: BoardingDeckMeta;
+  gruntGroupId?: string;
 }
 
 let owSeq = 1;
@@ -500,13 +516,16 @@ export function createOpenWorldFightState(params: {
   entrySource?: BossEntrySource;
   rivalCrewId?: string | null;
   allowFlee?: boolean;
+  gruntGroupId?: string;
+  spawnPositions?: Array<{ x: number; z: number; hp?: number; gruntMemberId?: string }>;
 }): OpenWorldFightState {
   const enemies: OpenWorldEnemy[] = params.encounter.enemyIds.map((enemyId, idx) => {
     const tpl = params.enemiesDb.find((e) => e.id === enemyId) ?? params.enemiesDb[0];
+    const spawned = params.spawnPositions?.[idx];
     const angle = (idx / Math.max(1, params.encounter.enemyIds.length)) * Math.PI * 1.4 - 0.7;
     const dist = tpl.archetype === 'ranged' ? 9.5 : 7.0;
-    const ex = params.centerPos.x + Math.sin(angle) * dist;
-    const ez = params.centerPos.z - Math.cos(angle) * dist;
+    const ex = spawned ? spawned.x : params.centerPos.x + Math.sin(angle) * dist;
+    const ez = spawned ? spawned.z : params.centerPos.z - Math.cos(angle) * dist;
     const ey = Math.max(0.35, params.getGroundHeight(ex, ez));
     const inferredBossArchetype: BossArchetypeId | undefined = inferBossArchetypeId({
       encounterId: params.encounter.id,
@@ -521,7 +540,7 @@ export function createOpenWorldFightState(params: {
       sourceId: tpl.id,
       name: params.encounter.enemyIds.length > 2 ? `${tpl.name} #${idx + 1}` : tpl.name,
       archetype: tpl.archetype,
-      hp: tpl.stats.maxHp,
+      hp: spawned?.hp ?? tpl.stats.maxHp,
       maxHp: tpl.stats.maxHp,
       defense: tpl.stats.defense,
       strength: tpl.stats.strength,
@@ -542,6 +561,7 @@ export function createOpenWorldFightState(params: {
       goldDrop: tpl.goldDrop,
       bountyIncrease: tpl.bountyIncrease,
       lootTable: tpl.lootTable,
+      gruntMemberId: spawned?.gruntMemberId,
       isBoss: Boolean(bossSpec),
       bossArchetype: inferredBossArchetype,
       bossPhase: bossSpec ? 1 : undefined,
@@ -632,6 +652,7 @@ export function createOpenWorldFightState(params: {
     vfxPulses: [],
     victoryRewardClaimed: false,
     bossEncounter,
+    gruntGroupId: params.gruntGroupId,
   };
 }
 
@@ -912,6 +933,8 @@ export function resolveOpenWorldPlayerAction(params: {
 
   const slotKey = power ? (power.kitSlot === 'burst' ? 'team-combo' : power.id) : 'weapon';
   const secondaryCdKey = power ? power.id : 'weapon';
+  // Square / Triangle basics share the weapon slot. A cooldown there discards the next press.
+  const isBasicStrike = !power;
 
   // Reject if currently charging another skill
   if (fight.activeCharge && !params.skipCharge) {
@@ -925,8 +948,11 @@ export function resolveOpenWorldPlayerAction(params: {
     };
   }
 
-  // Cooldown check
-  if ((fight.cooldowns[slotKey] ?? 0) > 0.02 || (fight.cooldowns[secondaryCdKey] ?? 0) > 0.02) {
+  // Cooldown check for powers, team combo, and other slotted skills only
+  if (
+    !isBasicStrike &&
+    ((fight.cooldowns[slotKey] ?? 0) > 0.02 || (fight.cooldowns[secondaryCdKey] ?? 0) > 0.02)
+  ) {
     return {
       fight,
       executed: false,
@@ -1079,16 +1105,20 @@ export function resolveOpenWorldPlayerAction(params: {
     );
   };
 
-  const nextCooldowns = {
-    ...fight.cooldowns,
-    [slotKey]: cdDuration,
-    ...(power ? { [power.id]: cdDuration } : {}),
-  };
-  const nextMaxCooldowns = {
-    ...fight.maxCooldowns,
-    [slotKey]: cdDuration,
-    ...(power ? { [power.id]: cdDuration } : {}),
-  };
+  const nextCooldowns = isBasicStrike
+    ? { ...fight.cooldowns }
+    : {
+        ...fight.cooldowns,
+        [slotKey]: cdDuration,
+        ...(power ? { [power.id]: cdDuration } : {}),
+      };
+  const nextMaxCooldowns = isBasicStrike
+    ? { ...fight.maxCooldowns }
+    : {
+        ...fight.maxCooldowns,
+        [slotKey]: cdDuration,
+        ...(power ? { [power.id]: cdDuration } : {}),
+      };
 
   // =========================================================================
   // 1. SELF-BUFF / AURA / SUPPORT HEAL / BARRICADE COVER SKILLS
@@ -2354,10 +2384,13 @@ export function resolveOpenWorldEnemyAttack(params: {
   isActivePlayerTarget?: boolean;
   classKitsDb?: ClassKitData[];
   rng?: RngFn;
+  blockHeld?: boolean;
+  blockHeldSeconds?: number;
 }): {
   fight: OpenWorldFightState;
   damageToPlayer: number;
   perfectDodged: boolean;
+  perfectParried?: boolean;
   riposteTriggered?: boolean;
   counterDamage?: number;
   knockbackVel?: { vx: number; vz: number; heavy: boolean; distance: number };
@@ -2520,6 +2553,7 @@ export function resolveOpenWorldEnemyAttack(params: {
   let braceNote = '';
   let nextHitPopups = pruneCombatHitPopups(fight.hitPopups, Date.now());
   let knockbackVel: { vx: number; vz: number; heavy: boolean; distance: number } | undefined;
+  let perfectParried = false;
   const hitVfx: OpenWorldVfxPulse[] = [];
 
   if (isHit) {
@@ -2575,22 +2609,42 @@ export function resolveOpenWorldEnemyAttack(params: {
       braceNote += ` [KB ${kb.distance.toFixed(1)}m!]`;
     }
 
-    nextHitPopups = appendCombatHitPopup(
-      nextHitPopups,
-      createCombatHitPopup({
-        pos: targetCoord,
-        amount: dmg,
-        label: `${enemy.name} ${enemy.archetype}`,
-        isCrit,
-        isHeavy: kb.heavy,
-        rng,
-      }),
-    );
+    if (isPlayerTarget && params.blockHeld) {
+      const blocked = resolveHoldBlockHit({
+        blocking: true,
+        blockHeldSeconds: params.blockHeldSeconds ?? 0,
+        incomingDamage: dmg,
+        parryRoll: rng(),
+      });
+      perfectParried = blocked.perfectParry;
+      dmg = blocked.damage;
+      if (perfectParried) {
+        knockbackVel = undefined;
+        braceNote += ' [PERFECT PARRY]';
+      } else {
+        braceNote += ' [BLOCK]';
+      }
+    }
+
+    if (dmg > 0) {
+      nextHitPopups = appendCombatHitPopup(
+        nextHitPopups,
+        createCombatHitPopup({
+          pos: targetCoord,
+          amount: dmg,
+          label: `${enemy.name} ${enemy.archetype}`,
+          isCrit,
+          isHeavy: kb.heavy,
+          rng,
+        }),
+      );
+    }
   }
 
   return {
     damageToPlayer: dmg,
     perfectDodged: false,
+    perfectParried,
     knockbackVel,
     fight: {
       ...fight,

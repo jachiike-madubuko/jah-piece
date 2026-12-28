@@ -29,6 +29,15 @@ import {
   X,
 } from 'lucide-react';
 import { ActivePanel, getActiveCrewMember, getCurrentBountyTier, useGameStore } from '../game/store';
+import {
+  DEFAULT_GOMU_SLING_TUNING,
+  exportGomuSlingTuning,
+  gomuSightHudPoint,
+  isGomuUser,
+  loadGomuSlingTuning,
+  saveGomuSlingTuning,
+  type GomuSlingTuning,
+} from '../game/gomuCombat';
 import { simWorld } from '../game/simState';
 import { inputController } from '../game/input';
 import { ControlActionId, getActionPromptBadge } from '../game/controlBindings';
@@ -322,6 +331,10 @@ export function GameHud() {
   const openWorldTeamCombo = useGameStore((s) => s.openWorldTeamCombo);
   const openWorldDodge = useGameStore((s) => s.openWorldDodge);
   const openWorldFlee = useGameStore((s) => s.openWorldFlee);
+  const combatTriggerDeckHazard = useGameStore((s) => s.combatTriggerDeckHazard);
+  const combatFirePreBoardingSwivel = useGameStore((s) => s.combatFirePreBoardingSwivel);
+  const combatCutEnemyMastFlag = useGameStore((s) => s.combatCutEnemyMastFlag);
+  const retreatFromBoarding = useGameStore((s) => s.retreatFromBoarding);
   const triggerBossUltimate = useGameStore((s) => s.triggerBossUltimate);
   const bossRetryPrompt = useGameStore((s) => s.bossRetryPrompt);
   const retryBossEncounter = useGameStore((s) => s.retryBossEncounter);
@@ -350,6 +363,8 @@ export function GameHud() {
   const pvpConfig = useGameStore((s) => s.pvpConfig);
   const rematchPvp = useGameStore((s) => s.rematchPvp);
   const exitPvpArena = useGameStore((s) => s.exitPvpArena);
+  const practiceArenaActive = useGameStore((s) => s.practiceArenaActive);
+  const exitPracticeArena = useGameStore((s) => s.exitPracticeArena);
   const uiPrefs = useGameStore((s) => s.uiPrefs);
 
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
@@ -372,6 +387,24 @@ export function GameHud() {
     return () => window.clearInterval(id);
   }, []);
   void waypointTick;
+  const [gomuSightTick, setGomuSightTick] = useState(0);
+  useEffect(() => {
+    let frame = 0;
+    const loop = () => {
+      setGomuSightTick((n) => (n + 1) % 1000);
+      frame = window.requestAnimationFrame(loop);
+    };
+    frame = window.requestAnimationFrame(loop);
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+  void gomuSightTick;
+  const [slingTuning, setSlingTuning] = useState<GomuSlingTuning>(() => loadGomuSlingTuning());
+  const [slingExport, setSlingExport] = useState('');
+  const updateSlingTuning = (patch: Partial<GomuSlingTuning>) => {
+    const next = { ...slingTuning, ...patch };
+    setSlingTuning(next);
+    saveGomuSlingTuning(next);
+  };
 
   const activeFighter = getActiveCrewMember(db, activeCrewId);
   const activeBossRuntime = openWorldFight?.bossEncounter ?? null;
@@ -418,7 +451,7 @@ export function GameHud() {
     return () => window.clearTimeout(t);
   }, [hpPct]);
 
-  if (phase !== 'playing' || activePanel) return null;
+  if ((phase !== 'playing' && !(phase === 'escape' && openWorldFight)) || activePanel) return null;
 
   const isGamepad = activeInputDevice === 'gamepad';
   const showStaminaWheel = shouldShowStaminaWheel({
@@ -604,7 +637,33 @@ export function GameHud() {
         </div>
 
         {/* TOP-RIGHT: PvP Arena Control Strip OR Campaign Island Location Badge & Circular Minimap */}
-        {pvpActive ? (
+        {practiceArenaActive ? (
+          <div
+            data-testid="practice-hud-bar"
+            className="flex flex-col items-end gap-1.5 pointer-events-auto"
+          >
+            <div className="nautical-panel rounded-lg px-3 py-1.5 flex flex-wrap items-center justify-end gap-2 border-[#e7be5d]/70">
+              <div className="flex items-center gap-1.5 text-[11px] font-display font-bold uppercase tracking-wider text-[#f4c96b]">
+                <Swords className="w-3.5 h-3.5 text-[#e7be5d]" />
+                <span>Practice Arena</span>
+                <span className="text-[#5e7488]">·</span>
+                <span className="text-[#4fd1c5]">Passive dummies</span>
+              </div>
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="practice-hud-exit-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  exitPracticeArena();
+                }}
+                className="h-8 px-2.5 rounded-md nautical-panel text-[11px] font-bold uppercase tracking-wider text-[#ff8a80] border-[#c84236]/60 hover:border-[#ff8a80] cursor-pointer whitespace-nowrap"
+              >
+                Exit
+              </button>
+            </div>
+          </div>
+        ) : pvpActive ? (
           <div
             data-testid="pvp-hud-bar"
             className="flex flex-col items-end gap-1.5 pointer-events-auto"
@@ -866,6 +925,29 @@ export function GameHud() {
             size={44}
             visible={showStaminaWheel}
           />
+        </div>
+      )}
+
+      {openWorldFight?.boardingMeta && !activePanel && (
+        <div className="fixed left-1/2 top-16 -translate-x-1/2 z-20 pointer-events-auto flex flex-wrap items-center justify-center gap-1.5">
+          {(openWorldFight.boardingMeta.preBoardingSwivelShots ?? 0) > 0 && (
+            <button type="button" onClick={() => combatFirePreBoardingSwivel()} className="px-2 py-1 rounded text-xs bg-[#193b52] border border-[#4fd1c5]/50 text-[#e1f9ff]">
+              Swivel Shot ({openWorldFight.boardingMeta.preBoardingSwivelShots})
+            </button>
+          )}
+          {openWorldFight.boardingMeta.deckHazards.filter((h) => !h.used).map((hz) => (
+            <button key={hz.id} type="button" onClick={() => combatTriggerDeckHazard(hz.id)} className="px-2 py-1 rounded text-xs bg-[#5c3012] border border-[#f4c96b]/70 text-[#fff0cc]">
+              {hz.label}
+            </button>
+          ))}
+          {openWorldFight.boardingMeta.flagCutRequired && !openWorldFight.boardingMeta.flagCutDone && (
+            <button type="button" onClick={() => combatCutEnemyMastFlag()} className="px-2 py-1 rounded text-xs bg-[#152a3f] border border-[#d4a24c]/40 text-[#e5d8bc]">
+              Cut Flag
+            </button>
+          )}
+          <button type="button" onClick={() => retreatFromBoarding()} className="px-2 py-1 rounded text-xs bg-[#3a1515] border border-[#ff5b49]/50 text-[#ffd0c8]">
+            Cut Lines & Retreat
+          </button>
         </div>
       )}
 
@@ -1698,7 +1780,7 @@ export function GameHud() {
         {/* Contextual Nearby Interaction Prompt (BOTW Image 2 Floating Face-Button Style) */}
         {nearbyPrompt && !activePanel && !openWorldFight && (
           <ZeldaContextPrompt
-            badge={promptBadge('ultimateInteract')}
+            badge={promptBadge('interact')}
             label={nearbyPrompt.label}
             sublabel={nearbyPrompt.sublabel}
             isGamepad={isGamepad}
@@ -1954,8 +2036,136 @@ export function GameHud() {
             <span aria-hidden="true" className="text-white/35">·</span>
             <ControllerKeyGlyph label={isGamepad ? '○' : 'Shift'} isGamepad={isGamepad} />
             <span>Sprint</span>
+            {!isSailing && isGomuUser(activeFighter) && (
+              <>
+                <span aria-hidden="true" className="text-white/35">·</span>
+                <ControllerKeyGlyph label={isGamepad ? 'L2' : 'RMB'} isGamepad={isGamepad} />
+                <span>Left arm</span>
+                <span aria-hidden="true" className="text-white/35">·</span>
+                <ControllerKeyGlyph label={isGamepad ? 'R2' : 'LMB'} isGamepad={isGamepad} />
+                <span>Right arm</span>
+                <span aria-hidden="true" className="text-white/35">·</span>
+                <ControllerKeyGlyph label={isGamepad ? '✕' : 'X'} isGamepad={isGamepad} />
+                <span>Launch</span>
+              </>
+            )}
           </div>
         )}
+
+        {!pvpActive && !activePanel && !isSailing && isGomuUser(activeFighter) && (
+          <div
+            data-testid="ow-slingshot-aim"
+            className="fixed left-1/2 top-20 z-30 -translate-x-1/2 pointer-events-none px-3 py-1.5 rounded-md bg-[#07111c]/85 border border-[#2dd4bf]/70 text-xs font-bold tracking-wider text-[#99f6e4] shadow"
+          >
+            L2 LEFT ARM · R2 RIGHT ARM · TAP YANK · HOLD GRAB · X LAUNCH
+          </div>
+        )}
+
+        {!pvpActive && !activePanel && !isSailing && isGomuUser(activeFighter) && (
+          <div
+            data-testid="ow-slingshot-tuning"
+            className="fixed left-4 top-28 z-30 w-56 pointer-events-auto px-3 py-2 rounded-md bg-[#07111c]/90 border border-[#2dd4bf]/50 text-[11px] text-[#f5ebd6] shadow"
+          >
+            <div className="font-bold tracking-wider text-[#99f6e4] mb-1">SLING POWER</div>
+            <label className="flex items-center justify-between gap-2 mb-1">
+              <span>Launch {slingTuning.launchStrength.toFixed(1)}</span>
+              <input
+                data-testid="ow-sling-launch-strength"
+                type="range"
+                min={4}
+                max={40}
+                step={0.5}
+                value={slingTuning.launchStrength}
+                onChange={(e) => updateSlingTuning({ launchStrength: Number(e.target.value) })}
+              />
+            </label>
+            <label className="flex items-center justify-between gap-2 mb-1">
+              <span>Wind {slingTuning.windBackScale.toFixed(2)}</span>
+              <input
+                data-testid="ow-sling-wind-back"
+                type="range"
+                min={0}
+                max={1.2}
+                step={0.02}
+                value={slingTuning.windBackScale}
+                onChange={(e) => updateSlingTuning({ windBackScale: Number(e.target.value) })}
+              />
+            </label>
+            <label className="flex items-center justify-between gap-2 mb-2">
+              <span>Both arms {slingTuning.bothArmBoost.toFixed(2)}</span>
+              <input
+                data-testid="ow-sling-both-arms"
+                type="range"
+                min={1}
+                max={3.5}
+                step={0.05}
+                value={slingTuning.bothArmBoost}
+                onChange={(e) => updateSlingTuning({ bothArmBoost: Number(e.target.value) })}
+              />
+            </label>
+            <div className="flex gap-1">
+              <button
+                type="button"
+                data-testid="ow-sling-export"
+                className="px-2 py-0.5 rounded bg-[#134e4a] text-[#99f6e4]"
+                onClick={async () => {
+                  const json = exportGomuSlingTuning(slingTuning);
+                  setSlingExport(json);
+                  try {
+                    await navigator.clipboard.writeText(json);
+                  } catch {
+                    // Clipboard can fail in insecure contexts; the text box still shows the numbers.
+                  }
+                }}
+              >
+                Copy numbers
+              </button>
+              <button
+                type="button"
+                className="px-2 py-0.5 rounded bg-white/10"
+                onClick={() => {
+                  setSlingTuning({ ...DEFAULT_GOMU_SLING_TUNING });
+                  saveGomuSlingTuning(DEFAULT_GOMU_SLING_TUNING);
+                  setSlingExport('');
+                }}
+              >
+                Reset
+              </button>
+            </div>
+            {slingExport && (
+              <textarea
+                data-testid="ow-sling-export-text"
+                readOnly
+                className="mt-2 w-full h-20 bg-black/40 text-[10px] p-1 rounded"
+                value={slingExport}
+              />
+            )}
+          </div>
+        )}
+
+        {!pvpActive && !activePanel && !isSailing && isGomuUser(activeFighter) && (() => {
+          const sight = gomuSightHudPoint({
+            armHeld: simWorld.gomuArmHeld,
+            targetNdc: simWorld.gomuSightNdc,
+          });
+          return (
+          <div
+            data-testid="ow-slingshot-crosshair"
+            className="fixed z-30 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+            data-gomu-sight={sight.locked ? 'target' : 'ahead'}
+            style={{ left: `${sight.leftPct}%`, top: `${sight.topPct}%` }}
+            aria-hidden="true"
+          >
+            <div className="relative h-14 w-14 drop-shadow-[0_0_2px_#07111c]">
+              <span className="absolute left-1/2 top-0 h-4 w-1 -translate-x-1/2 bg-[#f8fafc] shadow-[0_0_0_1px_#07111c]" />
+              <span className="absolute bottom-0 left-1/2 h-4 w-1 -translate-x-1/2 bg-[#f8fafc] shadow-[0_0_0_1px_#07111c]" />
+              <span className="absolute left-0 top-1/2 h-1 w-4 -translate-y-1/2 bg-[#f8fafc] shadow-[0_0_0_1px_#07111c]" />
+              <span className="absolute right-0 top-1/2 h-1 w-4 -translate-y-1/2 bg-[#f8fafc] shadow-[0_0_0_1px_#07111c]" />
+              <span className="absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#22c55e] bg-[#07111c]/40" />
+            </div>
+          </div>
+          );
+        })()}
 
         {/* BOTTOM-RIGHT: Exact BOTW Image 3 Environmental Stack (Time, Weather, Season Dial, Stealth Wave) + Circular Minimap */}
         {!pvpActive && !activePanel && hudVis.showMinimap && (
