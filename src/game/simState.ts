@@ -7,7 +7,7 @@ import {
   HydrodynamicsBody,
   createInitialHydrodynamicsBody,
 } from './openSeaNavalEngine';
-import type { GearState, GomuAimState, GomuR2State, WorldGrappleAnchor } from './gomuCombat';
+import type { GearState, GomuAimState, GomuArmTriggerState, GomuR2State, WorldGrappleAnchor } from './gomuCombat';
 
 export type MovementMode = 'walk' | 'run' | 'jump' | 'climb' | 'glide' | 'swim' | 'sail';
 
@@ -124,8 +124,11 @@ export interface SimWorldState {
   gomuSoftLockPos: { x: number; y: number; z: number } | null;
   gomuAimTarget: { x: number; y: number; z: number; kind: 'enemy' | 'scenery' | 'rock'; id: string | null } | null;
   gomuAiming: boolean;
+  gomuArmHeld: boolean;
+  gomuSightNdc: { x: number; y: number } | null;
   gomuTension: number;
   gomuLaunchCharge: number;
+  gomuLaunchRelease: { vx: number; vy: number; vz: number; left: number } | null;
   gomuLaunchStruck: string[];
   gomuHeldRock: {
     id: string;
@@ -138,6 +141,10 @@ export interface SimWorldState {
     held: boolean;
   } | null;
   gomuAim: GomuAimState;
+  gomuLeftArm: GomuArmTriggerState;
+  gomuRightArm: GomuArmTriggerState;
+  gomuThrowAimYaw: number;
+  gomuThrowAimPitch: number;
   gomuArms: {
     right: {
       grabbed: boolean;
@@ -247,8 +254,11 @@ export function createInitialSimState(): SimWorldState {
     gomuSoftLockPos: null,
     gomuAimTarget: null,
     gomuAiming: false,
+    gomuArmHeld: false,
+    gomuSightNdc: null,
     gomuTension: 0,
     gomuLaunchCharge: 0,
+    gomuLaunchRelease: null,
     gomuLaunchStruck: [],
     gomuHeldRock: null,
     gomuAim: {
@@ -257,6 +267,10 @@ export function createInitialSimState(): SimWorldState {
       holdSec: 0,
       pressArm: null,
     },
+    gomuLeftArm: { prevHeld: false, holdSec: 0 },
+    gomuRightArm: { prevHeld: false, holdSec: 0 },
+    gomuThrowAimYaw: 0,
+    gomuThrowAimPitch: 0.2,
     gomuArms: {
       right: { grabbed: false, kind: null, enemyId: null, rockId: null, target: null },
       left: { grabbed: false, kind: null, enemyId: null, rockId: null, target: null },
@@ -321,8 +335,11 @@ export function resetTransientCombatSim(sim: SimWorldState = simWorld): void {
   sim.gomuSoftLockPos = null;
   sim.gomuAimTarget = null;
   sim.gomuAiming = false;
+  sim.gomuArmHeld = false;
+  sim.gomuSightNdc = null;
   sim.gomuTension = 0;
   sim.gomuLaunchCharge = 0;
+  sim.gomuLaunchRelease = null;
   sim.gomuLaunchStruck = [];
   sim.gomuHeldRock = null;
   sim.gomuAim = {
@@ -331,6 +348,10 @@ export function resetTransientCombatSim(sim: SimWorldState = simWorld): void {
     holdSec: 0,
     pressArm: null,
   };
+  sim.gomuLeftArm = { prevHeld: false, holdSec: 0 };
+  sim.gomuRightArm = { prevHeld: false, holdSec: 0 };
+  sim.gomuThrowAimYaw = 0;
+  sim.gomuThrowAimPitch = 0.2;
   sim.gomuArms = {
     right: { grabbed: false, kind: null, enemyId: null, rockId: null, target: null },
     left: { grabbed: false, kind: null, enemyId: null, rockId: null, target: null },

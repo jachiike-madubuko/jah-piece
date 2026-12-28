@@ -20,7 +20,8 @@ import {
   computeTensionLaunch,
   selectGomuAimTarget,
   launchGrabbedEnemy,
-  stepGomuAimGesture,
+  emptyGomuArmTrigger,
+  stepGomuArmTrigger,
   stepGomuR2Gesture,
 } from './gomuCombat';
 
@@ -352,41 +353,18 @@ assert.equal(
   null,
 );
 
-const emptyArms = {
-  right: { grabbed: false },
-  left: { grabbed: false },
-};
-assert.equal(
-  stepGomuAimGesture({ aimHeld: false, fireHeld: true, fireJustPressed: true, arms: emptyArms }).fireArm,
-  null,
-);
-const first = stepGomuAimGesture({ aimHeld: true, fireHeld: true, fireJustPressed: true, arms: emptyArms });
-assert.equal(first.fireArm, 'right');
-const held = stepGomuAimGesture({
-  aimHeld: true,
-  fireHeld: true,
-  fireJustPressed: false,
-  arms: first.next.arms,
-  holdSec: first.next.holdSec,
-  dt: 0.25,
-});
-assert.equal(held.next.arms.right.grabbed, true);
-const second = stepGomuAimGesture({
-  aimHeld: true,
-  fireHeld: true,
-  fireJustPressed: true,
-  arms: held.next.arms,
-  holdSec: held.next.holdSec,
-  dt: 0.05,
-});
-assert.equal(second.fireArm, 'left');
-const released = stepGomuAimGesture({
-  aimHeld: false,
-  fireHeld: false,
-  fireJustPressed: false,
-  arms: second.next.arms,
-});
-assert.equal(released.releaseAll, true);
+const idleArm = emptyGomuArmTrigger();
+const leftPress = stepGomuArmTrigger({ state: idleArm, held: true, dt: 0.05 });
+assert.equal(leftPress.event, 'press');
+assert.equal(leftPress.grabbed, true);
+const rightPress = stepGomuArmTrigger({ state: idleArm, held: true, dt: 0.05 });
+assert.equal(rightPress.grabbed, true, 'both arms can grab in the same step');
+const leftHold = stepGomuArmTrigger({ state: leftPress.next, held: true, dt: 0.25 });
+assert.equal(leftHold.grabbed, true);
+const leftDrop = stepGomuArmTrigger({ state: leftHold.next, held: false, dt: 0.05 });
+assert.equal(leftDrop.event, 'release');
+assert.equal(leftDrop.grabbed, false);
+assert.equal(rightPress.grabbed, true, 'releasing one arm leaves the other');
 
 assert.equal(gomuGrabEffect('scenery'), 'move-character');
 assert.equal(gomuGrabEffect('enemy'), 'move-target');

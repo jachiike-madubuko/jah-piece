@@ -421,7 +421,39 @@ export interface GomuAimTarget extends Vec3Like {
   id: string | null;
 }
 
-/** Aim pick: living enemy, then rock, tree, building, or landmark. */
+export interface GomuCameraView {
+  pos: Vec3Like;
+  forward: Vec3Like;
+  fovDeg: number;
+}
+
+/** True when the point sits in front of the camera and inside the vertical field of view. */
+export function gomuPointInCameraFov(params: {
+  cameraPos: Vec3Like;
+  cameraForward: Vec3Like;
+  target: Vec3Like;
+  fovDeg: number;
+}): boolean {
+  const dx = params.target.x - params.cameraPos.x;
+  const dy = params.target.y - params.cameraPos.y;
+  const dz = params.target.z - params.cameraPos.z;
+  const dist = Math.hypot(dx, dy, dz);
+  if (dist < 1e-4) return true;
+  const fl = Math.hypot(params.cameraForward.x, params.cameraForward.y, params.cameraForward.z) || 1;
+  const ndot =
+    (dx * params.cameraForward.x + dy * params.cameraForward.y + dz * params.cameraForward.z) /
+    (dist * fl);
+  if (ndot <= 0) return false;
+  const half = ((params.fovDeg * Math.PI) / 180) * 0.5 * 1.35;
+  return Math.acos(Math.max(-1, Math.min(1, ndot))) <= half;
+}
+
+function gomuCameraForwardXZ(camera: GomuCameraView): { forwardX: number; forwardZ: number } {
+  const len = Math.hypot(camera.forward.x, camera.forward.z) || 1;
+  return { forwardX: camera.forward.x / len, forwardZ: camera.forward.z / len };
+}
+
+/** Aim pick: living enemy, then rock, tree, building, or landmark. Camera FOV rejects off-screen targets. */
 export function selectGomuAimTarget<T extends { id: string; x: number; y: number; z: number; hp: number }>(params: {
   origin: Vec3Like;
   forwardX: number;
@@ -431,12 +463,41 @@ export function selectGomuAimTarget<T extends { id: string; x: number; y: number
   anchors: readonly WorldGrappleAnchor[];
   enemyAttachY: number;
   maxDist?: number;
+  camera?: GomuCameraView;
 }): GomuAimTarget | null {
-  const enemy = selectBestGrappleEnemy(params);
+  const camera = params.camera;
+  const enemies = camera
+    ? params.enemies.filter((enemy) =>
+        gomuPointInCameraFov({
+          cameraPos: camera.pos,
+          cameraForward: camera.forward,
+          target: { x: enemy.x, y: enemy.y + params.enemyAttachY, z: enemy.z },
+          fovDeg: camera.fovDeg,
+        }),
+      )
+    : params.enemies;
+  const anchors = camera
+    ? params.anchors.filter((anchor) =>
+        gomuPointInCameraFov({
+          cameraPos: camera.pos,
+          cameraForward: camera.forward,
+          target: anchor,
+          fovDeg: camera.fovDeg,
+        }),
+      )
+    : params.anchors;
+  const facing = camera ? gomuCameraForwardXZ(camera) : { forwardX: params.forwardX, forwardZ: params.forwardZ };
+  const pick = {
+    ...params,
+    ...facing,
+    enemies,
+    anchors,
+  };
+  const enemy = selectBestGrappleEnemy(pick);
   if (enemy) {
     return { x: enemy.x, y: enemy.y + params.enemyAttachY, z: enemy.z, kind: 'enemy', id: enemy.id };
   }
-  const anchor = selectBestWorldAnchor(params);
+  const anchor = selectBestWorldAnchor(pick);
   if (!anchor) return null;
   return {
     x: anchor.x,
@@ -650,6 +711,73 @@ export function gomuAimSceneryPullTarget(arms: {
   };
 }
 
+/** Hold stretch stays on walking. Two opposite arms keep the taut grab, not the slack midpoint. */
+export function gomuSceneryHoldAnchor(
+  playerPos: Vec3Like,
+  arms: {
+    right: GomuArmHold;
+    left: GomuArmHold;
+  },
+): { x: number; y: number; z: number } | null {
+  const points = [arms.right, arms.left]
+    .filter((arm) => arm.grabbed && arm.kind === 'scenery' && arm.target)
+    .map((arm) => arm.target!);
+  if (points.length === 0) return null;
+  if (points.length === 1) return { ...points[0] };
+  let best = points[0];
+  let bestDist = Math.hypot(best.x - playerPos.x, best.y - playerPos.y, best.z - playerPos.z);
+  for (let i = 1; i < points.length; i += 1) {
+    const point = points[i];
+    const dist = Math.hypot(point.x - playerPos.x, point.y - playerPos.y, point.z - playerPos.z);
+    if (dist > bestDist) {
+      best = point;
+      bestDist = dist;
+    }
+  }
+  return { ...best };
+}
+
+/** While a scenery hold is active, only walk moves the captain. Spring pull stays off the body. */
+export function gomuHoldWalkDelta(params: {
+  walkDx: number;
+  walkDz: number;
+  springVx: number;
+  springVz: number;
+  dt: number;
+  grappleActive: boolean;
+}): { dx: number; dz: number } {
+  if (params.grappleActive) {
+    return { dx: params.walkDx, dz: params.walkDz };
+  }
+  return {
+    dx: params.walkDx + params.springVx * params.dt,
+    dz: params.walkDz + params.springVz * params.dt,
+  };
+}
+
+export const GOMU_LAUNCH_RELEASE_SEC = 0.14;
+
+/** Short release toward the facing launch numbers. Carry and gravity take over after this window. */
+export function stepGomuLaunchRelease(params: {
+  vel: { x: number; y: number; z: number };
+  target: { vx: number; vy: number; vz: number };
+  left: number;
+  dt: number;
+}): { vel: { x: number; y: number; z: number }; left: number; done: boolean } {
+  const left = Math.max(0, params.left);
+  const alpha = left <= 1e-6 ? 1 : Math.min(1, params.dt / left);
+  const nextLeft = Math.max(0, left - params.dt);
+  return {
+    vel: {
+      x: params.vel.x + (params.target.vx - params.vel.x) * alpha,
+      y: params.vel.y + (params.target.vy - params.vel.y) * alpha,
+      z: params.vel.z + (params.target.vz - params.vel.z) * alpha,
+    },
+    left: nextLeft,
+    done: nextLeft <= 0,
+  };
+}
+
 export function launchGrabbedEnemy(params: {
   enemy: { x: number; z: number };
   aimX: number;
@@ -676,6 +804,212 @@ export interface GomuAimState {
   firePrevHeld: boolean;
   holdSec: number;
   pressArm: GomuArmId | null;
+}
+
+export interface GomuArmTriggerState {
+  prevHeld: boolean;
+  holdSec: number;
+}
+
+export type GomuArmTriggerEvent = 'none' | 'press' | 'hold' | 'tap' | 'release';
+
+export function emptyGomuArmTrigger(): GomuArmTriggerState {
+  return { prevHeld: false, holdSec: 0 };
+}
+
+/** One trigger owns one arm. Tap under 0.22 s yanks. Hold lasts only while the trigger stays down. */
+export function stepGomuArmTrigger(params: {
+  state: GomuArmTriggerState;
+  held: boolean;
+  dt: number;
+}): { next: GomuArmTriggerState; event: GomuArmTriggerEvent; grabbed: boolean } {
+  const justPressed = params.held && !params.state.prevHeld;
+  const justReleased = !params.held && params.state.prevHeld;
+  let holdSec = params.state.holdSec;
+  let event: GomuArmTriggerEvent = 'none';
+  if (justPressed) {
+    holdSec = 0;
+    event = 'press';
+  } else if (params.held) {
+    holdSec += params.dt;
+    event = holdSec >= GOMU_R2_HOLD_THRESHOLD_SEC ? 'hold' : 'none';
+  } else if (justReleased) {
+    event = holdSec < GOMU_R2_HOLD_THRESHOLD_SEC ? 'tap' : 'release';
+    holdSec = 0;
+  }
+  return {
+    next: { prevHeld: params.held, holdSec },
+    event,
+    grabbed: params.held,
+  };
+}
+
+export interface GomuSlingTuning {
+  launchStrength: number;
+  windBackScale: number;
+  bothArmBoost: number;
+}
+
+export const GOMU_SLING_TUNING_KEY = 'jahpiece_gomu_sling_tuning_v1';
+
+export const DEFAULT_GOMU_SLING_TUNING: GomuSlingTuning = {
+  launchStrength: 16,
+  windBackScale: 0.28,
+  bothArmBoost: 1.7,
+};
+
+export function clampGomuSlingTuning(raw: Partial<GomuSlingTuning> | null | undefined): GomuSlingTuning {
+  const launchStrength = Number(raw?.launchStrength);
+  const windBackScale = Number(raw?.windBackScale);
+  const bothArmBoost = Number(raw?.bothArmBoost);
+  return {
+    launchStrength: Number.isFinite(launchStrength)
+      ? Math.max(4, Math.min(40, launchStrength))
+      : DEFAULT_GOMU_SLING_TUNING.launchStrength,
+    windBackScale: Number.isFinite(windBackScale)
+      ? Math.max(0, Math.min(1.2, windBackScale))
+      : DEFAULT_GOMU_SLING_TUNING.windBackScale,
+    bothArmBoost: Number.isFinite(bothArmBoost)
+      ? Math.max(1, Math.min(3.5, bothArmBoost))
+      : DEFAULT_GOMU_SLING_TUNING.bothArmBoost,
+  };
+}
+
+export function loadGomuSlingTuning(): GomuSlingTuning {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return { ...DEFAULT_GOMU_SLING_TUNING };
+    const raw = window.localStorage.getItem(GOMU_SLING_TUNING_KEY);
+    if (!raw) return { ...DEFAULT_GOMU_SLING_TUNING };
+    return clampGomuSlingTuning(JSON.parse(raw) as Partial<GomuSlingTuning>);
+  } catch {
+    return { ...DEFAULT_GOMU_SLING_TUNING };
+  }
+}
+
+export function saveGomuSlingTuning(tuning: GomuSlingTuning): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(GOMU_SLING_TUNING_KEY, JSON.stringify(clampGomuSlingTuning(tuning)));
+  } catch {
+    // Ignore storage quota or restricted-iframe errors
+  }
+}
+
+export function exportGomuSlingTuning(tuning: GomuSlingTuning = loadGomuSlingTuning()): string {
+  return JSON.stringify(clampGomuSlingTuning(tuning), null, 2);
+}
+
+/** Highest held grab above the captain's feet. A tree or roof grab sits higher than a rock. */
+export function gomuHeldGrabHeight(
+  playerY: number,
+  arms: {
+    left: { grabbed: boolean; target: { y: number } | null };
+    right: { grabbed: boolean; target: { y: number } | null };
+  },
+): number {
+  let highest = playerY;
+  for (const arm of [arms.left, arms.right]) {
+    if (arm.grabbed && arm.target) highest = Math.max(highest, arm.target.y);
+  }
+  return Math.max(0, highest - playerY);
+}
+
+export function computeGomuForwardLaunch(params: {
+  yaw: number;
+  tension: number;
+  charge: number;
+  bothArms?: boolean;
+  grabHeight?: number;
+  tuning?: GomuSlingTuning;
+}): { vx: number; vy: number; vz: number } {
+  const tuning = clampGomuSlingTuning(params.tuning ?? DEFAULT_GOMU_SLING_TUNING);
+  const wind = Math.max(0, params.tension) * tuning.windBackScale;
+  const arms = params.bothArms ? tuning.bothArmBoost : 1;
+  const scale = (0.85 + wind + Math.max(0, params.charge) * 1.15) * arms;
+  const speed = tuning.launchStrength * scale;
+  const grabUp = Math.max(0, params.grabHeight ?? 0);
+  // Lift grows with grab height. A harder sling also climbs more so the arc still clears rising ground.
+  const heightLift = grabUp * (1.35 + Math.min(1.6, scale * 0.28));
+  return {
+    vx: Math.sin(params.yaw) * speed,
+    vy: GOMU_SLINGSHOT_UPWARD_BOOST * Math.min(1.8, scale) + heightLift,
+    vz: Math.cos(params.yaw) * speed,
+  };
+}
+
+export function gomuArmShoulderOffset(
+  armId: GomuArmId,
+  yaw: number,
+  reach = 0.225,
+): { x: number; z: number } {
+  const rightX = -Math.cos(yaw) * reach;
+  const rightZ = Math.sin(yaw) * reach;
+  switch (armId) {
+    case 'right':
+      return { x: rightX, z: rightZ };
+    case 'left':
+      return { x: -rightX, z: -rightZ };
+    default: {
+      const exhaustive: never = armId;
+      return exhaustive;
+    }
+  }
+}
+
+export function gomuSightHudPoint(params: {
+  armHeld: boolean;
+  targetNdc: { x: number; y: number } | null;
+}): { locked: boolean; leftPct: number; topPct: number } {
+  if (!params.armHeld || !params.targetNdc) {
+    return { locked: false, leftPct: 50, topPct: 38 };
+  }
+  return {
+    locked: true,
+    leftPct: ((params.targetNdc.x + 1) / 2) * 100,
+    topPct: ((1 - params.targetNdc.y) / 2) * 100,
+  };
+}
+
+export function stepGomuThrowAim(params: {
+  facingYaw: number;
+  aimYaw: number;
+  aimPitch: number;
+  stickX: number;
+  stickY: number;
+  dt: number;
+}): { aimYaw: number; aimPitch: number } {
+  if (Math.abs(params.stickX) < 0.08 && Math.abs(params.stickY) < 0.08) {
+    return { aimYaw: params.facingYaw, aimPitch: params.aimPitch };
+  }
+  return {
+    aimYaw: params.aimYaw + params.stickX * 2.4 * params.dt,
+    aimPitch: Math.max(-0.4, Math.min(0.9, params.aimPitch + params.stickY * 1.4 * params.dt)),
+  };
+}
+
+export function computeGomuRockThrow(params: {
+  facingYaw: number;
+  aimYaw: number;
+  aimPitch: number;
+  speed: number;
+}): { vx: number; vy: number; vz: number } {
+  const yaw = params.aimYaw;
+  const pitch = params.aimPitch;
+  const horiz = Math.cos(pitch) * params.speed;
+  return {
+    vx: Math.sin(yaw) * horiz,
+    vy: 6 + Math.sin(pitch) * params.speed * 0.45,
+    vz: Math.cos(yaw) * horiz,
+  };
+}
+
+export function computeGomuItemFlick(params: {
+  facingYaw: number;
+  aimYaw: number;
+  aimPitch: number;
+  speed: number;
+}): { vx: number; vy: number; vz: number } {
+  return computeGomuRockThrow(params);
 }
 
 export function stepGomuAimGesture(params: {

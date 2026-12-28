@@ -29,7 +29,15 @@ import {
   X,
 } from 'lucide-react';
 import { ActivePanel, getActiveCrewMember, getCurrentBountyTier, useGameStore } from '../game/store';
-import { isGomuUser } from '../game/gomuCombat';
+import {
+  DEFAULT_GOMU_SLING_TUNING,
+  exportGomuSlingTuning,
+  gomuSightHudPoint,
+  isGomuUser,
+  loadGomuSlingTuning,
+  saveGomuSlingTuning,
+  type GomuSlingTuning,
+} from '../game/gomuCombat';
 import { simWorld } from '../game/simState';
 import { inputController } from '../game/input';
 import { ControlActionId, getActionPromptBadge } from '../game/controlBindings';
@@ -377,6 +385,24 @@ export function GameHud() {
     return () => window.clearInterval(id);
   }, []);
   void waypointTick;
+  const [gomuSightTick, setGomuSightTick] = useState(0);
+  useEffect(() => {
+    let frame = 0;
+    const loop = () => {
+      setGomuSightTick((n) => (n + 1) % 1000);
+      frame = window.requestAnimationFrame(loop);
+    };
+    frame = window.requestAnimationFrame(loop);
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+  void gomuSightTick;
+  const [slingTuning, setSlingTuning] = useState<GomuSlingTuning>(() => loadGomuSlingTuning());
+  const [slingExport, setSlingExport] = useState('');
+  const updateSlingTuning = (patch: Partial<GomuSlingTuning>) => {
+    const next = { ...slingTuning, ...patch };
+    setSlingTuning(next);
+    saveGomuSlingTuning(next);
+  };
 
   const activeFighter = getActiveCrewMember(db, activeCrewId);
   const activeBossRuntime = openWorldFight?.bossEncounter ?? null;
@@ -1986,29 +2012,120 @@ export function GameHud() {
               <>
                 <span aria-hidden="true" className="text-white/35">·</span>
                 <ControllerKeyGlyph label={isGamepad ? 'L2' : 'RMB'} isGamepad={isGamepad} />
-                <span>Aim</span>
+                <span>Left arm</span>
                 <span aria-hidden="true" className="text-white/35">·</span>
                 <ControllerKeyGlyph label={isGamepad ? 'R2' : 'LMB'} isGamepad={isGamepad} />
-                <span>Tap sling / hold grab</span>
+                <span>Right arm</span>
+                <span aria-hidden="true" className="text-white/35">·</span>
+                <ControllerKeyGlyph label={isGamepad ? '✕' : 'X'} isGamepad={isGamepad} />
+                <span>Launch</span>
               </>
             )}
           </div>
         )}
 
-        {!pvpActive && !activePanel && !isSailing && isGomuUser(activeFighter) && simWorld.gomuAiming && (
+        {!pvpActive && !activePanel && !isSailing && isGomuUser(activeFighter) && (
           <div
             data-testid="ow-slingshot-aim"
             className="fixed left-1/2 top-20 z-30 -translate-x-1/2 pointer-events-none px-3 py-1.5 rounded-md bg-[#07111c]/85 border border-[#2dd4bf]/70 text-xs font-bold tracking-wider text-[#99f6e4] shadow"
           >
-            SLINGSHOT AIM · R2 TAP SLING / HOLD GRAB · X LAUNCH
+            L2 LEFT ARM · R2 RIGHT ARM · TAP YANK · HOLD GRAB · X LAUNCH
           </div>
         )}
 
-        {!pvpActive && !activePanel && !isSailing && simWorld.gomuAiming && (
+        {!pvpActive && !activePanel && !isSailing && isGomuUser(activeFighter) && (
+          <div
+            data-testid="ow-slingshot-tuning"
+            className="fixed left-4 top-28 z-30 w-56 pointer-events-auto px-3 py-2 rounded-md bg-[#07111c]/90 border border-[#2dd4bf]/50 text-[11px] text-[#f5ebd6] shadow"
+          >
+            <div className="font-bold tracking-wider text-[#99f6e4] mb-1">SLING POWER</div>
+            <label className="flex items-center justify-between gap-2 mb-1">
+              <span>Launch {slingTuning.launchStrength.toFixed(1)}</span>
+              <input
+                data-testid="ow-sling-launch-strength"
+                type="range"
+                min={4}
+                max={40}
+                step={0.5}
+                value={slingTuning.launchStrength}
+                onChange={(e) => updateSlingTuning({ launchStrength: Number(e.target.value) })}
+              />
+            </label>
+            <label className="flex items-center justify-between gap-2 mb-1">
+              <span>Wind {slingTuning.windBackScale.toFixed(2)}</span>
+              <input
+                data-testid="ow-sling-wind-back"
+                type="range"
+                min={0}
+                max={1.2}
+                step={0.02}
+                value={slingTuning.windBackScale}
+                onChange={(e) => updateSlingTuning({ windBackScale: Number(e.target.value) })}
+              />
+            </label>
+            <label className="flex items-center justify-between gap-2 mb-2">
+              <span>Both arms {slingTuning.bothArmBoost.toFixed(2)}</span>
+              <input
+                data-testid="ow-sling-both-arms"
+                type="range"
+                min={1}
+                max={3.5}
+                step={0.05}
+                value={slingTuning.bothArmBoost}
+                onChange={(e) => updateSlingTuning({ bothArmBoost: Number(e.target.value) })}
+              />
+            </label>
+            <div className="flex gap-1">
+              <button
+                type="button"
+                data-testid="ow-sling-export"
+                className="px-2 py-0.5 rounded bg-[#134e4a] text-[#99f6e4]"
+                onClick={async () => {
+                  const json = exportGomuSlingTuning(slingTuning);
+                  setSlingExport(json);
+                  try {
+                    await navigator.clipboard.writeText(json);
+                  } catch {
+                    // Clipboard can fail in insecure contexts; the text box still shows the numbers.
+                  }
+                }}
+              >
+                Copy numbers
+              </button>
+              <button
+                type="button"
+                className="px-2 py-0.5 rounded bg-white/10"
+                onClick={() => {
+                  setSlingTuning({ ...DEFAULT_GOMU_SLING_TUNING });
+                  saveGomuSlingTuning(DEFAULT_GOMU_SLING_TUNING);
+                  setSlingExport('');
+                }}
+              >
+                Reset
+              </button>
+            </div>
+            {slingExport && (
+              <textarea
+                data-testid="ow-sling-export-text"
+                readOnly
+                className="mt-2 w-full h-20 bg-black/40 text-[10px] p-1 rounded"
+                value={slingExport}
+              />
+            )}
+          </div>
+        )}
+
+        {!pvpActive && !activePanel && !isSailing && isGomuUser(activeFighter) && (() => {
+          const sight = gomuSightHudPoint({
+            armHeld: simWorld.gomuArmHeld,
+            targetNdc: simWorld.gomuSightNdc,
+          });
+          return (
           <div
             data-testid="ow-slingshot-crosshair"
-            className="fixed left-1/2 top-[38%] z-30 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
-            data-gomu-sight="ahead"
+            className="fixed z-30 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+            data-gomu-sight={sight.locked ? 'target' : 'ahead'}
+            style={{ left: `${sight.leftPct}%`, top: `${sight.topPct}%` }}
             aria-hidden="true"
           >
             <div className="relative h-14 w-14 drop-shadow-[0_0_2px_#07111c]">
@@ -2019,26 +2136,8 @@ export function GameHud() {
               <span className="absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#22c55e] bg-[#07111c]/40" />
             </div>
           </div>
-        )}
-
-        {!pvpActive && !activePanel && simWorld.gomuAiming &&
-          Object.values(simWorld.grappleAnchorsByIsland)
-            .flat()
-            .filter((anchor) => Math.hypot(anchor.x - simWorld.playerPos.x, anchor.z - simWorld.playerPos.z) <= 28)
-            .slice(0, 48)
-            .map((anchor, idx) => {
-              const targeted =
-                Boolean(simWorld.gomuSoftLockPos) &&
-                Math.hypot(anchor.x - simWorld.gomuSoftLockPos!.x, anchor.z - simWorld.gomuSoftLockPos!.z) < 1.6;
-              return (
-                <span
-                  key={anchor.id ?? idx}
-                  data-gomu-grabbable="true"
-                  data-gomu-targeted={targeted ? 'true' : 'false'}
-                  className="hidden"
-                />
-              );
-            })}
+          );
+        })()}
 
         {/* BOTTOM-RIGHT: Exact BOTW Image 3 Environmental Stack (Time, Weather, Season Dial, Stealth Wave) + Circular Minimap */}
         {!pvpActive && !activePanel && hudVis.showMinimap && (

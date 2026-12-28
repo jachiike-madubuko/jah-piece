@@ -366,29 +366,64 @@ test('Listening for a new button blocks menu navigation too, and ending it keeps
   });
 });
 
-test('L2 aims the slingshot and R2 fires only while aiming', () => {
+test('L2 is the left arm and R2 is the right arm for a gomu user on foot', () => {
   withFakePad((setPressed) => {
     const ctrl = new InputController();
     ctrl.setControlSettings(createDefaultControlSettings('ps5_action_brawler'));
+    ctrl.setGomuOnFootArms(true);
     setPressed(6);
-    const aiming = ctrl.sampleAndConsume(0.016);
-    assert.equal(aiming.gomuAimHeld, true);
-    assert.equal(aiming.targetCycleNextJustPressed, false, 'L2 aim must not cycle lock targets');
-    setPressed(6, 7);
-    const fired = ctrl.sampleAndConsume(0.016);
-    assert.equal(fired.gomuFireJustPressed, true);
-    assert.equal(fired.gomuFireHeld, true);
-    assert.equal(fired.power2JustPressed, false, 'R2 must not fire Power Slot 2 while aiming');
-    setPressed();
-    ctrl.sampleAndConsume(0.016);
+    const left = ctrl.sampleAndConsume(0.016);
+    assert.equal(left.gomuLeftArmHeld, true);
+    assert.equal(left.gomuLeftArmJustPressed, true);
+    assert.equal(left.gomuAimHeld, false, 'L2 is not aim mode');
+    assert.equal(left.targetCycleNextJustPressed, false, 'L2 must not cycle lock targets for a gomu user on foot');
     setPressed(7);
-    const power = ctrl.sampleAndConsume(0.016);
-    assert.equal(power.gomuAimHeld, false);
-    assert.equal(power.power2JustPressed, true, 'R2 still fires Power Slot 2 when L2 is up');
+    const right = ctrl.sampleAndConsume(0.016);
+    assert.equal(right.gomuRightArmHeld, true);
+    assert.equal(right.gomuRightArmJustPressed, true);
+    assert.equal(right.gomuLeftArmJustReleased, true);
+    assert.equal(right.power2JustPressed, false, 'R2 must not fire Power Slot 2 for a gomu user on foot');
+    setPressed();
+    const released = ctrl.sampleAndConsume(0.016);
+    assert.equal(released.gomuRightArmJustReleased, true);
+    assert.equal(released.gomuRightArmHeld, false);
   });
 });
 
-test('analog L2 still aims when the browser reports trigger travel without a pressed flag', () => {
+test('right mouse is the left arm and left mouse or KeyV is the right arm', () => {
+  const ctrl = new InputController();
+  ctrl.setControlSettings(createDefaultControlSettings('ps5_action_brawler'));
+  ctrl.setGomuOnFootArms(true);
+  ctrl.setCanvasMouseButton(2, true);
+  const left = ctrl.sampleAndConsume(0.016);
+  assert.equal(left.gomuLeftArmHeld, true);
+  assert.equal(left.gomuAimHeld, false);
+  ctrl.setCanvasMouseButton(2, false);
+  ctrl.setCanvasMouseButton(0, true);
+  const rightMouse = ctrl.sampleAndConsume(0.016);
+  assert.equal(rightMouse.gomuRightArmHeld, true);
+  assert.equal(rightMouse.gomuRightArmJustPressed, true);
+  ctrl.setCanvasMouseButton(0, false);
+  ctrl.sampleAndConsume(0.016);
+  ctrl.handleKeyDownCode('KeyV');
+  const keyV = ctrl.sampleAndConsume(0.016);
+  assert.equal(keyV.gomuRightArmHeld, true);
+  assert.equal(keyV.gomuRightArmJustPressed, true);
+});
+
+test('R2 still fires Power Slot 2 when the gomu arm scheme is off', () => {
+  withFakePad((setPressed) => {
+    const ctrl = new InputController();
+    ctrl.setControlSettings(createDefaultControlSettings('ps5_action_brawler'));
+    ctrl.setGomuOnFootArms(false);
+    setPressed(7);
+    const power = ctrl.sampleAndConsume(0.016);
+    assert.equal(power.gomuRightArmHeld, false);
+    assert.equal(power.power2JustPressed, true, 'R2 still fires Power Slot 2 when the arm scheme is off');
+  });
+});
+
+test('analog L2 still holds the left arm when the browser reports trigger travel without a pressed flag', () => {
   const nav = globalThis.navigator as unknown as Record<string, unknown>;
   const original = Object.getOwnPropertyDescriptor(nav, 'getGamepads');
   Object.defineProperty(nav, 'getGamepads', {
@@ -410,7 +445,100 @@ test('analog L2 still aims when the browser reports trigger travel without a pre
   try {
     const ctrl = new InputController();
     ctrl.setControlSettings(createDefaultControlSettings('ps5_action_brawler'));
-    assert.equal(ctrl.sampleAndConsume(0.016).gomuAimHeld, true);
+    ctrl.setGomuOnFootArms(true);
+    assert.equal(ctrl.sampleAndConsume(0.016).gomuLeftArmHeld, true);
+  } finally {
+    if (original) Object.defineProperty(nav, 'getGamepads', original);
+    else delete nav.getGamepads;
+  }
+});
+
+test('right-stick axes stay on the snapshot while a rock can take throw aim', () => {
+  const nav = globalThis.navigator as unknown as Record<string, unknown>;
+  const original = Object.getOwnPropertyDescriptor(nav, 'getGamepads');
+  Object.defineProperty(nav, 'getGamepads', {
+    configurable: true,
+    value: () => [
+      {
+        id: 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)',
+        index: 0,
+        connected: true,
+        mapping: 'standard',
+        axes: [0, 0, 0.8, -0.4],
+        buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })),
+      },
+    ],
+  });
+  try {
+    const ctrl = new InputController();
+    ctrl.setControlSettings(createDefaultControlSettings('ps5_action_brawler'));
+    const snap = ctrl.sampleAndConsume(0.016);
+    assert.ok(snap.lookStickX > 0.4, 'right stick X stays readable for throw aim');
+    assert.ok(snap.lookStickY < -0.1, 'right stick Y stays readable for throw aim');
+    assert.ok(Math.abs(snap.orbitDeltaX) > 0, 'orbit look still uses the right stick by default');
+  } finally {
+    if (original) Object.defineProperty(nav, 'getGamepads', original);
+    else delete nav.getGamepads;
+  }
+});
+
+test('holding a grabbed item freezes stick camera look so the stick can flick', () => {
+  const nav = globalThis.navigator as unknown as Record<string, unknown>;
+  const original = Object.getOwnPropertyDescriptor(nav, 'getGamepads');
+  Object.defineProperty(nav, 'getGamepads', {
+    configurable: true,
+    value: () => [
+      {
+        id: 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)',
+        index: 0,
+        connected: true,
+        mapping: 'standard',
+        axes: [0, 0, 0.85, 0.2],
+        buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })),
+      },
+    ],
+  });
+  try {
+    const ctrl = new InputController();
+    ctrl.setControlSettings(createDefaultControlSettings('ps5_action_brawler'));
+    ctrl.setGomuItemHeld(true);
+    const frozen = ctrl.sampleAndConsume(0.016);
+    assert.equal(frozen.orbitDeltaX, 0);
+    assert.equal(frozen.orbitDeltaY, 0);
+    assert.ok(frozen.lookStickX > 0.4);
+  } finally {
+    if (original) Object.defineProperty(nav, 'getGamepads', original);
+    else delete nav.getGamepads;
+  }
+});
+
+test('holding a rock freezes stick camera look and leaves mouse look', () => {
+  const nav = globalThis.navigator as unknown as Record<string, unknown>;
+  const original = Object.getOwnPropertyDescriptor(nav, 'getGamepads');
+  Object.defineProperty(nav, 'getGamepads', {
+    configurable: true,
+    value: () => [
+      {
+        id: 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)',
+        index: 0,
+        connected: true,
+        mapping: 'standard',
+        axes: [0, 0, 0.9, 0.5],
+        buttons: Array.from({ length: 18 }, () => ({ pressed: false, value: 0 })),
+      },
+    ],
+  });
+  try {
+    const ctrl = new InputController();
+    ctrl.setControlSettings(createDefaultControlSettings('ps5_action_brawler'));
+    ctrl.setGomuRockHeld(true);
+    const frozen = ctrl.sampleAndConsume(0.016);
+    assert.equal(frozen.orbitDeltaX, 0);
+    assert.equal(frozen.orbitDeltaY, 0);
+    assert.ok(frozen.lookStickX > 0.4);
+    ctrl.addOrbitDeltaForTest(4, 2);
+    const mouse = ctrl.sampleAndConsume(0.016);
+    assert.ok(Math.abs(mouse.orbitDeltaX) > 0, 'mouse drag still looks while a rock is held');
   } finally {
     if (original) Object.defineProperty(nav, 'getGamepads', original);
     else delete nav.getGamepads;

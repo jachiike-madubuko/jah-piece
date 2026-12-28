@@ -64,6 +64,14 @@ export interface InputSnapshot {
   gomuFireHeld: boolean;
   gomuFireJustPressed: boolean;
   gomuFireJustReleased: boolean;
+  gomuLeftArmHeld: boolean;
+  gomuLeftArmJustPressed: boolean;
+  gomuLeftArmJustReleased: boolean;
+  gomuRightArmHeld: boolean;
+  gomuRightArmJustPressed: boolean;
+  gomuRightArmJustReleased: boolean;
+  lookStickX: number;
+  lookStickY: number;
   jumpJustReleased: boolean;
   // Black Flag Seamless Open-Sea Naval Controls
   sailUpJustPressed: boolean;
@@ -132,6 +140,10 @@ export class InputController {
   private lastGamepadTeamComboHeld = false;
   private prevGomuFirePad = false;
   private prevGomuFireHeld = false;
+  private prevGomuLeftArmHeld = false;
+  private prevGomuRightArmHeld = false;
+  private gomuOnFootArms = false;
+  private gomuRockHeld = false;
   private prevJumpHeld = false;
   private leftMouseJustReleased = false;
   private activeInputDevice: 'keyboard' | 'gamepad' = 'keyboard';
@@ -165,6 +177,38 @@ export class InputController {
 
   public getControlSettings(): ControlSettings {
     return this.controlSettings;
+  }
+
+  /** Gomu user on foot: L2/R2 and mouse arms own the triggers. */
+  public setGomuOnFootArms(active: boolean) {
+    this.gomuOnFootArms = active;
+  }
+
+  /** While a rock is held, right stick aims the throw and does not orbit the camera. */
+  public setGomuRockHeld(held: boolean) {
+    this.gomuRockHeld = held;
+  }
+
+  /** While a grabbed item is held, right stick aims the flick and freezes camera look. */
+  public setGomuItemHeld(held: boolean) {
+    this.gomuRockHeld = held;
+  }
+
+  /** Test helper for canvas mouse buttons. */
+  public setCanvasMouseButton(button: 0 | 2, down: boolean) {
+    if (button === 2) {
+      this.rightMouseHeld = down;
+      return;
+    }
+    if (down && !this.leftMouseHeld) this.leftMouseJustPressed = true;
+    if (!down && this.leftMouseHeld) this.leftMouseJustReleased = true;
+    this.leftMouseHeld = down;
+  }
+
+  /** Test helper so mouse look can be injected without a DOM drag. */
+  public addOrbitDeltaForTest(dx: number, dy: number) {
+    this.orbitDeltaX += dx * 0.0065;
+    this.orbitDeltaY += dy * 0.0045;
   }
 
   public setControlSettings(next: ControlSettings) {
@@ -727,6 +771,8 @@ export class InputController {
     if (this.held.has('KeyE')) cameraRotateX = Math.min(1, cameraRotateX + 1);
 
     let gpEval: ReturnType<typeof evaluateGamepadFrame> | null = null;
+    let lookStickX = 0;
+    let lookStickY = 0;
 
     // PS5 DualSense / Standard Gamepad API + WebHID polling with true rising-edge & chord resolution
     if (!this.isGameInputBlocked()) {
@@ -742,9 +788,13 @@ export class InputController {
 
         mx += ax0;
         mz += ax1;
-        this.orbitDeltaX += ax2 * 2.4 * sens * dt;
-        const ySign = this.controlSettings.invertLookY ? -1 : 1;
-        this.orbitDeltaY += ax3 * 1.35 * sens * ySign * dt;
+        lookStickX = ax2;
+        lookStickY = ax3;
+        if (!this.gomuRockHeld) {
+          this.orbitDeltaX += ax2 * 2.4 * sens * dt;
+          const ySign = this.controlSettings.invertLookY ? -1 : 1;
+          this.orbitDeltaY += ax3 * 1.35 * sens * ySign * dt;
+        }
 
         const pressed = ctrl.buttons;
         const touchpadJustPressed =
@@ -812,15 +862,23 @@ export class InputController {
         ? this.sprintToggleActive
         : this.isKeyboardActionHeld('sprint') || Boolean(gpHeld?.sprint);
 
-    const gomuAimHeld = this.rightMouseHeld || Boolean(this.prevGamepadButtons[6]);
+    const l2Held = Boolean(this.prevGamepadButtons[6]);
     const r2Held = Boolean(this.prevGamepadButtons[7]);
-    const r2JustPressed = r2Held && !this.prevGomuFirePad;
     this.prevGomuFirePad = r2Held;
-    const gomuFireHeld = gomuAimHeld && (r2Held || this.held.has('KeyV') || this.leftMouseHeld);
-    const gomuFireJustPressed =
-      gomuAimHeld && (r2JustPressed || this.justPressed.has('KeyV') || this.leftMouseJustPressed);
-    const gomuFireJustReleased = gomuAimHeld && this.prevGomuFireHeld && !gomuFireHeld;
-    this.prevGomuFireHeld = gomuFireHeld;
+    const gomuLeftArmHeld = this.gomuOnFootArms && (this.rightMouseHeld || l2Held);
+    const gomuRightArmHeld =
+      this.gomuOnFootArms && (r2Held || this.held.has('KeyV') || this.leftMouseHeld);
+    const gomuLeftArmJustPressed = gomuLeftArmHeld && !this.prevGomuLeftArmHeld;
+    const gomuLeftArmJustReleased = !gomuLeftArmHeld && this.prevGomuLeftArmHeld;
+    const gomuRightArmJustPressed = gomuRightArmHeld && !this.prevGomuRightArmHeld;
+    const gomuRightArmJustReleased = !gomuRightArmHeld && this.prevGomuRightArmHeld;
+    this.prevGomuLeftArmHeld = gomuLeftArmHeld;
+    this.prevGomuRightArmHeld = gomuRightArmHeld;
+    const gomuAimHeld = false;
+    const gomuFireHeld = false;
+    const gomuFireJustPressed = false;
+    const gomuFireJustReleased = false;
+    this.prevGomuFireHeld = false;
     this.leftMouseJustPressed = false;
     this.leftMouseJustReleased = false;
     const jumpHeld = this.isKeyboardActionHeld('jump') || Boolean(gpHeld?.jump);
@@ -841,7 +899,8 @@ export class InputController {
       attackJustPressed: this.isKeyboardActionJustPressed('attack') || Boolean(gpJust?.attack),
       power1JustPressed: this.isKeyboardActionJustPressed('power1') || Boolean(gpJust?.power1),
       power2JustPressed:
-        !gomuAimHeld && (this.isKeyboardActionJustPressed('power2') || Boolean(gpJust?.power2)),
+        !this.gomuOnFootArms &&
+        (this.isKeyboardActionJustPressed('power2') || Boolean(gpJust?.power2)),
       teamComboJustPressed:
         this.isKeyboardActionJustPressed('teamCombo') || Boolean(gpJust?.teamCombo),
       power1Held: this.isKeyboardActionHeld('power1') || Boolean(gpHeld?.power1),
@@ -857,7 +916,8 @@ export class InputController {
       targetCyclePrevJustPressed:
         this.isKeyboardActionJustPressed('targetPrev') || Boolean(gpJust?.targetPrev),
       targetCycleNextJustPressed:
-        !gomuAimHeld && (this.isKeyboardActionJustPressed('targetNext') || Boolean(gpJust?.targetNext)),
+        !this.gomuOnFootArms &&
+        (this.isKeyboardActionJustPressed('targetNext') || Boolean(gpJust?.targetNext)),
       swapCrewIndexJustPressed,
       orbitDeltaX: this.orbitDeltaX,
       orbitDeltaY: this.orbitDeltaY,
@@ -871,12 +931,20 @@ export class InputController {
         this.justPressed.has('KeyG') && !(this.held.has('ShiftLeft') || this.held.has('ShiftRight')),
       gearResetJustPressed:
         this.justPressed.has('KeyG') && (this.held.has('ShiftLeft') || this.held.has('ShiftRight')),
-      gomuGrappleHeld: !gomuAimHeld && Boolean(this.prevGamepadButtons[7]),
+      gomuGrappleHeld: !this.gomuOnFootArms && r2Held,
       gomuGrappleJustPressed: false,
       gomuAimHeld,
       gomuFireHeld,
       gomuFireJustPressed,
       gomuFireJustReleased,
+      gomuLeftArmHeld,
+      gomuLeftArmJustPressed,
+      gomuLeftArmJustReleased,
+      gomuRightArmHeld,
+      gomuRightArmJustPressed,
+      gomuRightArmJustReleased,
+      lookStickX,
+      lookStickY,
       sailUpJustPressed: this.isKeyboardActionJustPressed('sailUp') || Boolean(gpJust?.sailUp),
       sailDownJustPressed:
         this.isKeyboardActionJustPressed('sailDown') || Boolean(gpJust?.sailDown),
