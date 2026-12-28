@@ -229,7 +229,12 @@ describe('PvP Battle Arena Pure Engine (1v1 / 2v2 / 3v3 · Open-World & D&D Turn
 
   it('computes heavier knockback for burst/AoE/heavy-weapon moves, scales with missing HP, and honors buffs', () => {
     const burstPower = db.powers.find((p) => p.kitSlot === 'burst')!;
-    const basicPower = db.powers.find((p) => p.kitSlot === 'basic')!;
+    const basicPower = db.powers.find((p) =>
+      p.kitSlot === 'basic' &&
+      p.category !== 'fruit' &&
+      p.category !== 'willpower' &&
+      !(p.aoeRadius && p.aoeRadius > 0)
+    )!;
     const heavyWeapon = db.weapons.find((w) => w.kind === 'heavy') ?? db.weapons[0];
     const lightWeapon = db.weapons.find((w) => w.kind === 'melee') ?? db.weapons[0];
 
