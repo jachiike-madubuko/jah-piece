@@ -77,7 +77,12 @@ import {
   isPositionInsideBossTelegraph,
   normalizeAngle,
 } from '../game/openWorldCombat';
-import { canLandComboKnockUp, resolveCrossAction, routePadUltimateOrInteract } from '../game/padCombat';
+import {
+  canLandComboKnockUp,
+  resolveCrossAction,
+  routePadUltimateOrInteract,
+  selectComboKnockUpTarget,
+} from '../game/padCombat';
 import { resolveMeleeStrikeProfile } from '../game/meleeStrike';
 import {
   KNOCKBACK_DAMPING_RATE,
@@ -2195,19 +2200,19 @@ function WorldSimulationController() {
             simWorld.gomuArms.right.grabbed ||
             simWorld.gomuArms.left.grabbed,
         );
-        const living = state.openWorldFight?.enemies.filter((e) => e.hp > 0) ?? [];
-        const nearestLivingDist =
-          living.length === 0
-            ? null
-            : Math.min(
-                ...living.map((e) =>
-                  Math.hypot(e.x - simWorld.playerPos.x, e.z - simWorld.playerPos.z),
-                ),
-              );
+        const knockTarget = selectComboKnockUpTarget({
+          lockOnEnabled: state.lockOnEnabled,
+          lockedTargetId: state.lockedTargetId,
+          living: state.openWorldFight?.enemies ?? [],
+          playerPos: simWorld.playerPos,
+        });
+        const knockDist = knockTarget
+          ? Math.hypot(knockTarget.x - simWorld.playerPos.x, knockTarget.z - simWorld.playerPos.z)
+          : null;
         const canKnockUp = canLandComboKnockUp({
           inFight: Boolean(state.openWorldFight),
           isGomu: isGomuUser(getActiveCrewMember(state.db, state.activeCrewId)),
-          nearestLivingDist,
+          nearestLivingDist: knockDist,
         });
         const cross = resolveCrossAction({
           grabbing,

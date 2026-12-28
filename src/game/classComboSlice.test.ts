@@ -24,6 +24,7 @@ import {
   resolveHoldBlockHit,
   resolveCrossAction,
   routePadUltimateOrInteract,
+  selectComboKnockUpTarget,
 } from './padCombat';
 import { createSeedDatabase } from '../data/database';
 import {
@@ -435,6 +436,46 @@ test('Cross stays jump when combo knock-up cannot land, unless a grab is held', 
     canLandComboKnockUp({ inFight: true, isGomu: true, nearestLivingDist: 3.1 }),
     true,
   );
+});
+
+test('Cross knock-up checks the lock-on target, not a nearer enemy', () => {
+  const playerPos = { x: 0, z: 0 };
+  const lockedFar = { id: 'dummy-0', hp: 10, x: 6.65, z: 0 };
+  const nearer = { id: 'dummy-2', hp: 10, x: 1.8, z: 0 };
+  const locked = selectComboKnockUpTarget({
+    lockOnEnabled: true,
+    lockedTargetId: 'dummy-0',
+    living: [lockedFar, nearer],
+    playerPos,
+  });
+  assert.equal(locked?.id, 'dummy-0');
+  const lockedDist = Math.hypot(locked!.x - playerPos.x, locked!.z - playerPos.z);
+  assert.equal(
+    canLandComboKnockUp({ inFight: true, isGomu: true, nearestLivingDist: lockedDist }),
+    false,
+  );
+  assert.equal(
+    resolveCrossAction({
+      grabbing: false,
+      comboLastHitTime: 10,
+      now: 10.4,
+      comboWindowSec: GOMU_COMBO_WINDOW_SEC,
+      canKnockUp: canLandComboKnockUp({
+        inFight: true,
+        isGomu: true,
+        nearestLivingDist: lockedDist,
+      }),
+    }),
+    'jump',
+  );
+
+  const unlocked = selectComboKnockUpTarget({
+    lockOnEnabled: false,
+    lockedTargetId: 'dummy-0',
+    living: [lockedFar, nearer],
+    playerPos,
+  });
+  assert.equal(unlocked?.id, 'dummy-2');
 });
 
 test('Cross while an arm is grabbing still launches the captain', () => {

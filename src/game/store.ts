@@ -7,7 +7,7 @@ import {
   isGomuUser,
   resolveGomuNeutralHeavy,
 } from './gomuCombat';
-import { COMBO_KNOCKUP_LIFT } from './padCombat';
+import { COMBO_KNOCKUP_LIFT, COMBO_KNOCKUP_RANGE_M, selectComboKnockUpTarget } from './padCombat';
 import {
   BuildableBlueprint,
   BountyTierData,
@@ -3715,20 +3715,15 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     if (!state.openWorldFight || state.phase !== 'playing') return;
     const actor = getActiveCrewMember(state.db, state.activeCrewId);
     if (!isGomuUser(actor)) return;
-    const living = state.openWorldFight.enemies.filter((e) => e.hp > 0);
-    if (living.length === 0) return;
-    const locked = state.lockOnEnabled
-      ? living.find((e) => e.id === state.lockedTargetId)
-      : undefined;
-    const target =
-      locked ??
-      living.reduce((best, cur) => {
-        const dbest = Math.hypot(best.x - simWorld.playerPos.x, best.z - simWorld.playerPos.z);
-        const dcur = Math.hypot(cur.x - simWorld.playerPos.x, cur.z - simWorld.playerPos.z);
-        return dcur < dbest ? cur : best;
-      }, living[0]);
+    const target = selectComboKnockUpTarget({
+      lockOnEnabled: state.lockOnEnabled,
+      lockedTargetId: state.lockedTargetId,
+      living: state.openWorldFight.enemies,
+      playerPos: simWorld.playerPos,
+    });
+    if (!target) return;
     const dist = Math.hypot(target.x - simWorld.playerPos.x, target.z - simWorld.playerPos.z);
-    if (dist > 4.2) return;
+    if (dist > COMBO_KNOCKUP_RANGE_M) return;
     set({
       openWorldFight: {
         ...state.openWorldFight,

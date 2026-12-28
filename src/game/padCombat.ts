@@ -29,6 +29,25 @@ export function resolveHoldBlockHit(params: {
 export const COMBO_KNOCKUP_LIFT = 2.4;
 export const COMBO_KNOCKUP_RANGE_M = 4.2;
 
+export function selectComboKnockUpTarget<T extends { id: string; hp: number; x: number; z: number }>(params: {
+  lockOnEnabled: boolean;
+  lockedTargetId: string | null;
+  living: T[];
+  playerPos: { x: number; z: number };
+}): T | null {
+  const living = params.living.filter((e) => e.hp > 0);
+  if (living.length === 0) return null;
+  if (params.lockOnEnabled && params.lockedTargetId) {
+    const locked = living.find((e) => e.id === params.lockedTargetId);
+    if (locked) return locked;
+  }
+  return living.reduce((best, cur) => {
+    const dbest = Math.hypot(best.x - params.playerPos.x, best.z - params.playerPos.z);
+    const dcur = Math.hypot(cur.x - params.playerPos.x, cur.z - params.playerPos.z);
+    return dcur < dbest ? cur : best;
+  }, living[0]);
+}
+
 export function canLandComboKnockUp(params: {
   inFight: boolean;
   isGomu: boolean;
