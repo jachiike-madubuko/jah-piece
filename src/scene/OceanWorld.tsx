@@ -83,6 +83,7 @@ import {
   routePadUltimateOrInteract,
   selectComboKnockUpTarget,
 } from '../game/padCombat';
+import { isPracticeDummy } from '../game/practiceArena';
 import { resolveMeleeStrikeProfile } from '../game/meleeStrike';
 import {
   KNOCKBACK_DAMPING_RATE,
@@ -3697,6 +3698,39 @@ function WorldSimulationController() {
 
           const updatedEnemies = latestState.openWorldFight.enemies.map((e) => {
             if (e.hp <= 0) return e;
+            if (isPracticeDummy(e)) {
+              let nx = e.x;
+              let nz = e.z;
+              let kbVx = e.kbVx ?? 0;
+              let kbVz = e.kbVz ?? 0;
+              const kbLift = Math.max(0, (e.kbLift ?? 0) - stepDt * 3.8);
+              const kbMag = Math.hypot(kbVx, kbVz);
+              if (kbMag > 0.1) {
+                const tryKbX = nx + kbVx * stepDt;
+                const tryKbZ = nz + kbVz * stepDt;
+                if (getWorldTerrainHeight(islands, tryKbX, tryKbZ).height > 0.25) {
+                  nx = tryKbX;
+                  nz = tryKbZ;
+                }
+                kbVx *= enemyKbDecay;
+                kbVz *= enemyKbDecay;
+                if (Math.hypot(kbVx, kbVz) < 0.12) {
+                  kbVx = 0;
+                  kbVz = 0;
+                }
+              }
+              const ny = Math.max(0.35, getWorldTerrainHeight(islands, nx, nz).height);
+              return {
+                ...e,
+                x: nx,
+                y: ny,
+                z: nz,
+                kbVx,
+                kbVz,
+                kbLift,
+                telegraphTimer: 0,
+              };
+            }
             const isPrimaryBoss = Boolean(bossRt && e.isBoss);
             const isStunned = e.statuses.some((s) => s.id === 'stunned');
             const target =

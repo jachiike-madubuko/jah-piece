@@ -44,6 +44,9 @@ export function PauseModal() {
   const openPvpLobby = useGameStore((s) => s.openPvpLobby);
   const rematchPvp = useGameStore((s) => s.rematchPvp);
   const exitPvpArena = useGameStore((s) => s.exitPvpArena);
+  const startPracticeArena = useGameStore((s) => s.startPracticeArena);
+  const practiceArenaActive = useGameStore((s) => s.practiceArenaActive);
+  const exitPracticeArena = useGameStore((s) => s.exitPracticeArena);
   const tutorial = useGameStore((s) => s.tutorial);
   const startTutorial = useGameStore((s) => s.startTutorial);
   const skipTutorial = useGameStore((s) => s.skipTutorial);
@@ -445,6 +448,20 @@ export function PauseModal() {
               <Swords className="w-4 h-4 text-[#4fd1c5]" /> Battle Arena
             </button>
           </div>
+
+          <button
+            type="button"
+            data-testid="pause-practice-arena-btn"
+            onClick={() => {
+              soundFx.playUiConfirm();
+              if (practiceArenaActive) exitPracticeArena();
+              else startPracticeArena();
+              resumeGame();
+            }}
+            className="w-full py-2.5 rounded-md font-semibold text-xs uppercase tracking-wider bg-[#15344b] hover:bg-[#1e4969] text-[#f5ebd6] border border-[#e7be5d]/60 flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            {practiceArenaActive ? 'Leave Practice Arena' : 'Practice Arena'}
+          </button>
 
           <button
             type="button"

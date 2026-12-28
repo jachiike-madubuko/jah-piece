@@ -14,6 +14,7 @@ export function TitleOverlay() {
   const startGame = useGameStore((s) => s.startGame);
   const loadGame = useGameStore((s) => s.loadGame);
   const openPvpLobby = useGameStore((s) => s.openPvpLobby);
+  const startPracticeArena = useGameStore((s) => s.startPracticeArena);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [controlSettings, setControlSettings] = useState(() =>
     inputController.getControlSettings(),
@@ -188,6 +189,18 @@ export function TitleOverlay() {
             className="px-5 py-3.5 rounded-md font-display font-bold text-sm tracking-wider uppercase bg-[#153147] hover:bg-[#1e4665] text-[#f4e5c4] border-2 border-[#4fd1c5] shadow-[0_6px_18px_rgba(0,0,0,0.45)] cursor-pointer whitespace-nowrap"
           >
             Battle Arena
+          </button>
+
+          <button
+            type="button"
+            data-testid="title-practice-arena-btn"
+            onClick={() => {
+              soundFx.playUiConfirm();
+              startPracticeArena();
+            }}
+            className="px-5 py-3.5 rounded-md font-display font-bold text-sm tracking-wider uppercase bg-[#153147] hover:bg-[#1e4665] text-[#f4e5c4] border-2 border-[#e7be5d] shadow-[0_6px_18px_rgba(0,0,0,0.45)] cursor-pointer whitespace-nowrap"
+          >
+            Practice Arena
           </button>
 
           {hasSave && (
