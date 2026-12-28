@@ -1752,7 +1752,7 @@ export function GameHud() {
         {/* Contextual Nearby Interaction Prompt (BOTW Image 2 Floating Face-Button Style) */}
         {nearbyPrompt && !activePanel && !openWorldFight && (
           <ZeldaContextPrompt
-            badge={promptBadge('ultimateInteract')}
+            badge={promptBadge('interact')}
             label={nearbyPrompt.label}
             sublabel={nearbyPrompt.sublabel}
             isGamepad={isGamepad}

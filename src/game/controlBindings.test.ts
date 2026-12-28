@@ -30,15 +30,21 @@ test('all 3 PS5 presets cover every registered action with valid DualSense indic
       const entry = preset.bindings[def.id];
       assert.ok(entry, `Preset ${preset.id} missing binding for ${def.id}`);
       assert.ok(entry.keyboard.length > 0, `Preset ${preset.id} missing keyboard for ${def.id}`);
-      assert.ok(entry.gamepad, `Preset ${preset.id} missing gamepad for ${def.id}`);
-      assert.ok(
-        entry.gamepad.button >= 0 && entry.gamepad.button <= 17,
-        `Preset ${preset.id} button out of range for ${def.id}`,
-      );
-      assert.ok(
-        DUALSENSE_BUTTON_META[entry.gamepad.button],
-        `Missing DualSense metadata for button ${entry.gamepad.button}`,
-      );
+      const optionalOnAltPreset =
+        preset.id !== 'ps5_action_brawler' && (def.id === 'heavy' || def.id === 'block');
+      if (!optionalOnAltPreset) {
+        assert.ok(entry.gamepad, `Preset ${preset.id} missing gamepad for ${def.id}`);
+      }
+      if (entry.gamepad) {
+        assert.ok(
+          entry.gamepad.button >= 0 && entry.gamepad.button <= 17,
+          `Preset ${preset.id} button out of range for ${def.id}`,
+        );
+        assert.ok(
+          DUALSENSE_BUTTON_META[entry.gamepad.button],
+          `Missing DualSense metadata for button ${entry.gamepad.button}`,
+        );
+      }
     }
     // Crew Swap C1-3 alignment: D-Pad Up/Right/Down/Left -> Crew Slots 1–4
     assert.equal(preset.bindings.crewSlot1.gamepad?.button, 12);

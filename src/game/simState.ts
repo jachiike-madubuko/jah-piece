@@ -116,6 +116,8 @@ export interface SimWorldState {
   gomuSpringBackDist: number;
   gomuComboStep: number;
   gomuComboLastHitTime: number;
+  blockHeld: boolean;
+  blockPressedAt: number;
   gomuGatlingHitsLeft: number;
   gomuGatlingTickTimer: number;
   gomuGatlingTargetId: string | null;
@@ -247,6 +249,8 @@ export function createInitialSimState(): SimWorldState {
     gomuSpringBackDist: 0,
     gomuComboStep: 0,
     gomuComboLastHitTime: -10,
+    blockHeld: false,
+    blockPressedAt: -10,
     gomuGatlingHitsLeft: 0,
     gomuGatlingTickTimer: 0,
     gomuGatlingTargetId: null,
@@ -328,6 +332,8 @@ export function resetTransientCombatSim(sim: SimWorldState = simWorld): void {
   sim.gomuSpringBackDist = 0;
   sim.gomuComboStep = 0;
   sim.gomuComboLastHitTime = -10;
+  sim.blockHeld = false;
+  sim.blockPressedAt = -10;
   sim.gomuGatlingHitsLeft = 0;
   sim.gomuGatlingTickTimer = 0;
   sim.gomuGatlingTargetId = null;

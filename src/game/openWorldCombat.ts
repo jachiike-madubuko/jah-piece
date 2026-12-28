@@ -74,6 +74,7 @@ import {
   inferBossArchetypeId,
   isInsideBossTelegraph,
 } from './bossEncounter';
+import { resolveHoldBlockHit } from './padCombat';
 
 const DEFAULT_CLASS_KITS = classKitsJson as ClassKitData[];
 const DEFAULT_POWERS = powersJson as PowerData[];
@@ -2366,10 +2367,13 @@ export function resolveOpenWorldEnemyAttack(params: {
   isActivePlayerTarget?: boolean;
   classKitsDb?: ClassKitData[];
   rng?: RngFn;
+  blockHeld?: boolean;
+  blockHeldSeconds?: number;
 }): {
   fight: OpenWorldFightState;
   damageToPlayer: number;
   perfectDodged: boolean;
+  perfectParried?: boolean;
   riposteTriggered?: boolean;
   counterDamage?: number;
   knockbackVel?: { vx: number; vz: number; heavy: boolean; distance: number };
@@ -2532,6 +2536,7 @@ export function resolveOpenWorldEnemyAttack(params: {
   let braceNote = '';
   let nextHitPopups = pruneCombatHitPopups(fight.hitPopups, Date.now());
   let knockbackVel: { vx: number; vz: number; heavy: boolean; distance: number } | undefined;
+  let perfectParried = false;
   const hitVfx: OpenWorldVfxPulse[] = [];
 
   if (isHit) {
@@ -2587,22 +2592,42 @@ export function resolveOpenWorldEnemyAttack(params: {
       braceNote += ` [KB ${kb.distance.toFixed(1)}m!]`;
     }
 
-    nextHitPopups = appendCombatHitPopup(
-      nextHitPopups,
-      createCombatHitPopup({
-        pos: targetCoord,
-        amount: dmg,
-        label: `${enemy.name} ${enemy.archetype}`,
-        isCrit,
-        isHeavy: kb.heavy,
-        rng,
-      }),
-    );
+    if (isPlayerTarget && params.blockHeld) {
+      const blocked = resolveHoldBlockHit({
+        blocking: true,
+        blockHeldSeconds: params.blockHeldSeconds ?? 0,
+        incomingDamage: dmg,
+        parryRoll: rng(),
+      });
+      perfectParried = blocked.perfectParry;
+      dmg = blocked.damage;
+      if (perfectParried) {
+        knockbackVel = undefined;
+        braceNote += ' [PERFECT PARRY]';
+      } else {
+        braceNote += ' [BLOCK]';
+      }
+    }
+
+    if (dmg > 0) {
+      nextHitPopups = appendCombatHitPopup(
+        nextHitPopups,
+        createCombatHitPopup({
+          pos: targetCoord,
+          amount: dmg,
+          label: `${enemy.name} ${enemy.archetype}`,
+          isCrit,
+          isHeavy: kb.heavy,
+          rng,
+        }),
+      );
+    }
   }
 
   return {
     damageToPlayer: dmg,
     perfectDodged: false,
+    perfectParried,
     knockbackVel,
     fight: {
       ...fight,

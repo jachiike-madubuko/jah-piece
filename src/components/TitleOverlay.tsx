@@ -71,7 +71,7 @@ export function TitleOverlay() {
   const pDodge = resolvePromptForDevice('dodge', controlSettings, activeDevice).primary;
   const pPower1 = resolvePromptForDevice('power1', controlSettings, activeDevice).primary;
   const pPower2 = resolvePromptForDevice('power2', controlSettings, activeDevice).primary;
-  const pInteract = resolvePromptForDevice('ultimateInteract', controlSettings, activeDevice).primary;
+  const pInteract = resolvePromptForDevice('interact', controlSettings, activeDevice).primary;
 
   return (
     <div
