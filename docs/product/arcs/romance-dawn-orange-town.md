@@ -19,7 +19,7 @@
 
 Ranges verified 2026-12-28 against [Story Arcs](https://onepiece.fandom.com/wiki/Story_Arcs) and the per-arc pages above. Supporting: [Chapters and Volumes](https://onepiece.fandom.com/wiki/Chapters_and_Volumes).
 
-**Combined summary (canon-close, Jahffy as captain):** Young Jahffy’s straw-hat / Gomu origin (condensed). He sets sail alone, frees Koby from Alvida, recruits Roronoa Zoro at Shells Town after defeating Captain Morgan. Lost at sea with Zoro, they reach Orange Town under Buggy the Clown. Jahffy meets Nami (thief / future navigator), fights Mohji & Richie and Cabaji (Zoro duel), then defeats Buggy. Nami partners up for now; the three leave on found boats toward the next East Blue stop. Completing this slice unlocks the Saga I side story **The Taxman's Tide**.
+**Combined summary (canon-close, Jahffy as captain):** Young Jahffy’s straw-hat / Gomu origin (condensed). He sets sail alone, frees Koby from Alvida, recruits Roronoa Zoro at Shells Town after defeating Captain Morgan. Lost at sea with Zoro, they reach Orange Town under Buggy the Clown. Jahffy meets Nami, fights Mohji & Richie and Cabaji (Zoro duel), then defeats Buggy. **Nami fully joins the crew** at Orange Town depart. The three leave on found boats toward the next East Blue stop. Completing this slice unlocks the Saga I side story **The Taxman's Tide**. Arlong Park later is Nami’s personal arc, not her join.
 
 ---
 
@@ -48,8 +48,8 @@ Side-story Taxman's Tide continues to use `windward-cay` after this slice; prese
 2. **Acquisition.** Story beats and world events grant or replace the active found boat (e.g. Koby’s escape boat; a skiff after Alvida; a second small boat when leaving Orange Town with Nami so the party can sail as a trio on two hulls if desired).
 3. **Stats.** Found boats share a weak hull/sail band: enough for East Blue coastal hops, soft-walled against open-sea hunter fleets and Reverse Mountain.
 4. **UI.** Show a generic or rolled display name (“Found Skiff”, “Stolen Cutter”, “Alvida’s Dinghy”), never a permanent crew flagship label.
-5. **Shipyard.** Hull/sail/cannon/boarding upgrades may apply to the *active* found boat as temporary fittings, or bank as “voyage fittings” that transfer to Merry when it is obtained. Prompt must pick one rule and keep it consistent; recommendation: **bank fittings → transfer to Merry** so Syrup Village still feels like a ship upgrade moment.
-6. **Going Merry.** Hard unlock at **Syrup Village** (later arc). Becomes the first true named crew ship. Required (with hull/sail gates) for Reverse Mountain.
+5. **Shipyard fittings (Jah, 2026-12-28): spend-only.** Hull/sail/cannon/boarding upgrades apply only to the *active* found boat. When that boat is lost, sunk, abandoned, or replaced, its fittings are **gone**. Nothing banks into the Going Merry. Merry starts clean at Syrup Village (story/shipyard grants there are separate).
+6. **Going Merry.** Hard unlock at **Syrup Village** (later arc). First true named crew ship. Required (with hull/sail gates) for Reverse Mountain.
 7. **Thousand Sunny.** Hard unlock at **Post-Enies Lobby**. Required with **coating** for the New World undersea crossing.
 
 This slice ends still on found boats.
@@ -64,7 +64,7 @@ This slice ends still on found boats.
 | Shanks prologue | Full ch. 1 | Condensed story beat / optional cinematic | Tutorial budget; Gomu kit already live |
 | Early ship | Rowboat then small boats | Found-boat pool (§3) | Jah decision; no fixed early name |
 | Geography ids | Foosha / Shells / Orange Town | Remap Windward + Coralhaven (§2) | Jah decision; no new island ids |
-| Nami join | Temporary partner after Buggy | Same; full navigator recruit later (Arlong Park) | Canon-close |
+| Nami join | Temporary partner after Buggy; full join often read as Arlong Park | **Full navigator recruit at OT depart** (Jah). Arlong Park = personal arc later | Product clarity: party of three after OT |
 | Morgan Escape | None | Escape **off** | Marines celebrate |
 | Buggy Escape | Town chases them out | Optional light Escape or scripted chase → sail; default **scripted depart**, not full Escape mode | Tone: comedy chase, not island pursuit |
 
@@ -98,9 +98,20 @@ Oda-pattern slots are **analysis consensus**, not Oda-stated. This slice runs th
 | 13 | Setback / parallel fight | Cabaji vs wounded Zoro | `beat-ot-cabaji` — Zoro duel (player can swap to Zoro) | pier plaza | OW or TB | role duel |
 | 14 | Backstory + plea | Boodle; Nami’s map/gold motive | `beat-ot-boodle-nami` — mayor stand; Nami Grand Line map stake | story modal | | |
 | 15 | Duel climax | Jahffy vs Buggy | `beat-ot-buggy-boss` — C1-5; Nami steals parts as phase assist | pier | boss overlay | Escape off (scripted chase OK) |
-| 16 | Party + departure | Rebuild gift; sail as three | `beat-ot-depart` — leave treasure for town; Nami temporary partner; found boats | pier → sea | exploration → sailing | unlock Taxman's Tide side story |
+| 16 | Party + departure | Rebuild gift; sail as three | `beat-ot-depart` — leave treasure for town; **Nami full crew join**; found boats | pier → sea | exploration → sailing | unlock Taxman's Tide side story |
 
-**Suggested content ids:** saga `saga-east-blue` (or flag under existing saga until East Blue saga lands); arc `arc-romance-dawn-orange-town` (single arc id for the combined slice) **or** two arc ids chained with one child issue. Recommendation: **one arc id** for one prompt/build.
+### 5.3 Story data ids (PM, 2026-12-28)
+
+**One** arc id only: `arc-romance-dawn-orange-town`.
+
+Saga: `saga-east-blue` when introduced (may temporarily parent under existing saga until East Blue saga lands).
+
+| Segment | Phase ids | Beat ids | Optional field | `order` |
+| --- | --- | --- | --- | --- |
+| Romance Dawn | `p-rd-01` … | `beat-rd-*` | `segment: 'romance_dawn'` | 1…N |
+| Orange Town | `p-ot-01` … | `beat-ot-*` | `segment: 'orange_town'` | N+1… |
+
+Recruitment: `rec-zoro` on RD beats; `rec-nami` completes on `beat-ot-depart`. Do **not** add `arc-romance-dawn` or `arc-orange-town` as separate arc rows.
 
 ---
 
@@ -124,7 +135,7 @@ Suggested player band for this slice: **levels 1–6**. Morgan ~ first C1-5. Bug
 | Jahffy | captain (Gomu) | start | Beat copy always “Jahffy” |
 | Koby | ally NPC | RD | Never player recruit |
 | Roronoa Zoro | swordsman | after `beat-rd-zoro-oath` | New crew id; do **not** remap `kaelen-voss` |
-| Nami | navigator (partner) | after `beat-ot-depart` | Temporary partner / party member; full “joins the crew” flag can wait for Arlong Park if that keeps canon clearer |
+| Nami | navigator | **full join** on `beat-ot-depart` | Recruited crew member (Jah). Arlong Park later = backstory / plea / liberation, not join |
 | Boodle, Chouchou, Rika | NPCs | OT / RD | |
 
 ---
@@ -149,22 +160,79 @@ OW (or TB for Cabaji duel). Not full three-phase C1-5 unless feel needs it.
 
 ### 8.4 Buggy the Clown — second full C1-5 boss
 
-**Devil Fruit:** Bara Bara no Mi (Chop-Chop). Canon: body splits; **immune to cutting / swords**; parts fight independently; feet/hands/head can separate. ([Orange Town Arc](https://onepiece.fandom.com/wiki/Orange_Town_Arc))
+**Devil Fruit:** Bara Bara no Mi (Chop-Chop). Canon: body splits; **immune to cutting / swords**; parts fight independently; feet/hands/head can separate. ([Orange Town Arc](https://onepiece.fandom.com/wiki/Orange_Town_Arc); confirm fruit page at prompt time: [Bara Bara no Mi](https://onepiece.fandom.com/wiki/Bara_Bara_no_Mi))
 
 **Boss overlay requirements (C1-5 consistent, no new AppPhase):**
 
 | Rule | Spec |
 | --- | --- |
-| Entry | Story beat → boss overlay on OW; TB handoff allowed if fruit state survives handoff fields |
-| Cut immunity | Zoro / sword hits deal **0 or heavily reduced** HP; still build stagger only if design wants “stun without cut kill”; UI telegraph: “Blades won’t finish him” |
-| Gomu / blunt bias | Jahffy’s blunt/Gomu and non-cut kits deal full damage |
-| Split parts | Phase 2+: detachable part adds (hands/feet/head) as sub-targets or roaming hitboxes; clearing parts is temporary |
-| Nami assist | Scripted or player-triggered “steal parts / bind parts” window that exposes Buggy’s head+limbs cluster for a punish (maps Nami tying stolen parts) |
+| Entry | Story beat → boss overlay on OW; TB handoff allowed **only if** §8.4.1 fields survive round-trip |
+| Cut immunity | Zoro / sword hits deal **0** HP to core and parts; may still add stagger if tagged `cutBuildsStagger: true` (default false for Buggy); UI: “Blades won’t finish him” |
+| Gomu / blunt bias | Jahffy’s blunt/Gomu and non-cut kits deal full damage to core |
+| Split parts | Phase 2+: detach parts into independent combatants/hitboxes; “destroying” a part is temporary until reassembly |
+| Nami assist | Player or scripted “bind parts” sets parts to `bound` and pauses reassembly; exposes core for punish |
 | Buggy Ball | Large AoE telegraph (ring/wave); readable windup |
-| Shanks grudge beat | Optional mid-fight flashback shout; no gameplay lock |
+| Shanks grudge beat | Optional mid-fight shout; no gameplay lock |
 | Flee | `allowFlee: false` on final duel |
-| Escape | Off; after victory play comedy chase / town return → `beat-ot-depart` |
-| Archetype lean | New “Chop-Chop Clown” preferred; interim: Redwake Duelist mobility + custom cut-immunity flag |
+| Escape | Off; comedy chase / town return → `beat-ot-depart` |
+| Archetype lean | New “Chop-Chop Clown”; interim Redwake mobility + chop-chop runtime |
+
+#### 8.4.1 `BuggyChopChopRuntime` (PM) — required on boss overlay
+
+Attach as `bossEncounter.chopChop` (or `fruitRuntime` discriminated by `kind: 'bara_bara'`). Extends C1-5 `BossEncounterRuntime` preservation list (HP, phaseIndex, stagger, ultimateMeter, telegraphs, arena) with these **own fields**. Mid-fight OW↔TB handoff through `modeHandoff` / C1-1 coordinator **must** round-trip them without reset (same hard-fail bar as C1-5 §4.5 boss identity).
+
+```ts
+/** Discriminated fruit runtime on BossEncounterRuntime for Buggy. */
+type BossFruitRuntime = BuggyChopChopRuntime; // extend later for other DF bosses
+
+interface BuggyChopChopRuntime {
+  kind: 'bara_bara';
+  cutImmune: true;
+  /** Main defeat target (usually head+torso cluster). */
+  corePartId: string;
+  parts: BuggyDetachedPart[];
+  /**
+   * Time until detached non-bound parts snap back toward core.
+   * OW stores seconds; TB stores turns. Converter uses
+   * MODE_HANDOFF_SECONDS_PER_TURN (4.0) both ways (C1-5 §4.5).
+   */
+  reassemblyRemainingSec: number;
+  reassemblyRemainingTurns: number;
+  reassemblyDurationSec: number;       // config, e.g. 12
+  reassemblyDurationTurns: number;     // config, e.g. 3
+  /** Part ids Nami (or player) has tied/stolen; excluded from auto-reassembly until unbound. */
+  boundPartIds: string[];
+  bindRemainingSec: number;
+  bindRemainingTurns: number;
+  /** True while any part is detached or bound; drives multi-target UI. */
+  splitActive: boolean;
+}
+
+interface BuggyDetachedPart {
+  id: string;
+  kind: 'head' | 'torso' | 'left_arm' | 'right_arm' | 'left_leg' | 'right_leg' | 'hand' | 'foot';
+  state: 'attached' | 'detached' | 'bound' | 'disabled_temp';
+  hp: number;
+  maxHp: number;
+  /** OW world position; required when state !== 'attached'. */
+  position: [number, number, number];
+  /** TB grid cell; required when state !== 'attached' in TB expression. */
+  gridCell: { x: number; y: number } | null;
+  attackCooldownSec: number;
+  attackCooldownTurns: number;
+  telegraphId: string | null;
+}
+```
+
+**Handoff rules (normative):**
+
+1. Preserve the entire `BuggyChopChopRuntime` object on every OW↔TB convert; do not rebuild parts from archetype defaults mid-fight.
+2. Map `reassemblyRemainingSec` ↔ `reassemblyRemainingTurns` and `bindRemainingSec` ↔ `bindRemainingTurns` with `MODE_HANDOFF_SECONDS_PER_TURN` (4.0). Same for per-part attack cooldowns.
+3. Map each detached/bound part `position` ↔ `gridCell` with the existing island arena converters; `attached` parts may null `gridCell` / ignore world offset.
+4. Preserve `corePartId`, `boundPartIds`, `splitActive`, per-part `hp`/`maxHp`/`state`/`kind`/`telegraphId`.
+5. Refuse handoff while `ultimateCutsceneActive` (existing C1-5 rule).
+6. Round-trip OW→TB→OW that drops parts, clears binds, or resets reassembly timers is a **release blocker** for this boss.
+7. Saves still do not persist live boss fights (C1-1); load clears exclusive blobs.
 
 ---
 
@@ -211,11 +279,12 @@ All changes through `modeTransition`. No new `AppPhase`.
 
 ## 12. How the slice ends
 
-1. Buggy defeated; Nami holds Grand Line map; temporary party of Jahffy, Zoro, Nami.
-2. Found boats leave Coralhaven; treasure left for Orange Town rebuild (choice or auto beat).
-3. Flags: `east_blue_slice_rd_ot_complete`, Nami partnered, Zoro recruited, found-boat sea unlocked toward Syrup Village marker.
-4. **Unlock:** Saga I side story **The Taxman's Tide** on `windward-cay` (matching Q1 map: Shells Town tyranny + Orange Town liberation analogues).
-5. Next main spine arc: **Syrup Village** (Going Merry unlock).
+1. Buggy defeated; Nami holds Grand Line map; **Nami fully recruited** (navigator).
+2. Found boats leave Coralhaven; treasure left for Orange Town rebuild (choice or auto beat). Spend-only fittings stay on the active found boat only.
+3. Flags: `east_blue_slice_rd_ot_complete`, Nami recruited, Zoro recruited, found-boat sea unlocked toward Syrup Village marker; arc id `arc-romance-dawn-orange-town` marked complete.
+4. **Unlock:** Saga I side story **The Taxman's Tide** on `windward-cay`.
+5. Next main spine arc: **Syrup Village** (Going Merry unlock; Merry does **not** inherit found-boat fittings).
+6. Later **Arlong Park**: Nami personal arc (wound, plea, liberation), not a join beat.
 
 ---
 
@@ -236,7 +305,7 @@ Optional Proto: Buggy cut-immunity + parts readability.
 
 Path: `docs/product/prompts/romance-dawn-orange-town-aistudio.md`
 
-Must include: combined beat list; Windward/Coralhaven remap table; found-boat rules; Jahffy naming; Morgan + Buggy C1-5 (Bara Bara rules); Escape off after both bosses; Taxman's Tide unlock after depart; no campaign/free-roam split; acceptance checks for solo→Zoro→Nami partner flow.
+Must include: single arc id `arc-romance-dawn-orange-town` with `p-rd-`/`beat-rd-` and `p-ot-`/`beat-ot-` namespaces; Windward/Coralhaven remap; found-boat **spend-only** fittings; Jahffy naming; Morgan + Buggy C1-5 including `BuggyChopChopRuntime` handoff fields; Nami **full join** at OT depart; Escape off after both bosses; Taxman's Tide unlock; no campaign/free-roam split; acceptance checks for solo→Zoro→Nami crew.
 
 ---
 
@@ -245,8 +314,9 @@ Must include: combined beat list; Windward/Coralhaven remap table; found-boat ru
 - [ ] New voyage: Jahffy alone on a found boat from Windward (Foosha remap).
 - [ ] Zoro recruits at Shells Town remap; crew swap works.
 - [ ] Morgan C1-5 clears; no Escape.
-- [ ] Orange Town on Coralhaven; Nami introduced; Buggy C1-5 respects cut immunity and parts.
-- [ ] Slice ends on found boats with Nami partnered; Taxman's Tide unlocks.
+- [ ] Orange Town on Coralhaven; Nami **fully joins** at depart; Buggy C1-5 cut immunity + parts; OW↔TB preserves `BuggyChopChopRuntime`.
+- [ ] Slice ends on found boats with crew Jahffy/Zoro/Nami; Taxman's Tide unlocks; fittings spend-only.
+- [ ] Data uses only `arc-romance-dawn-orange-town` with rd/ot namespaced phase/beat ids.
 - [ ] No new island ids; no early fixed flagship name in new copy.
 - [ ] One voyage save; title screen unchanged.
 

@@ -51,9 +51,10 @@ Existing Saga I arcs already encode a related shape (`startsOnLanding`, `require
 #### Crew join
 
 - Beat copy captain name: **Jahffy** (not Luffy), unless Jah revises:
-- Who joins or becomes a full member / temporary partner:
+- Who joins as a **full** crew member (Nami joins at Orange Town; Arlong Park is her personal arc, not join):
 - Recruitment arc id / trust gates:
 - Existing `story.json` recruitment reuse (do not silently remap Kaelen→Zoro or Mira→Nami):
+- If combined multi-canon slice: single arc id + segment prefixes (`p-rd-` / `p-ot-`, etc.):
 
 #### Boss
 
@@ -71,7 +72,7 @@ Existing Saga I arcs already encode a related shape (`startsOnLanding`, `require
 #### Ship state
 
 - Vessel stage: **found boat** (early East Blue; no fixed flagship name) / **Going Merry** / **Thousand Sunny** / other:
-- Found-boat notes (if early): how acquired, display-name pool, fittings transfer to Merry?
+- Found-boat notes (if early): how acquired, display-name pool; fittings are **spend-only** (lost with the boat; never bank into Merry):
 - Upgrades unlocked or required (`hull` / `sails` / `cannons` / `boarding` / coating):
 
 #### Map regions

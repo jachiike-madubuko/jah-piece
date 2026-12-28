@@ -6,7 +6,7 @@
 
 Chapter ranges verified against [One Piece Wiki — Story Arcs](https://onepiece.fandom.com/wiki/Story_Arcs) (Fandom) on 2026-12-28. Supporting pacing notes: [Chapters and Volumes](https://onepiece.fandom.com/wiki/Chapters_and_Volumes), [Library of Ohara](https://thelibraryofohara.com), [Arlong Park.net](https://arlongpark.net), [r/OnePiece wiki](https://www.reddit.com/r/OnePiece/wiki), [SBS](https://onepiece.fandom.com/wiki/SBS).
 
-**Decisions locked 2026-12-28 (Jah):** first slice = Romance Dawn + Orange Town together; Saga I side stories unlock after matching canon arcs; Foosha/Shells remap `windward-cay`; found boats → Going Merry → Thousand Sunny; beat copy uses Jahffy; level bands below are **TENTATIVE PLACEHOLDERS**.
+**Decisions locked 2026-12-28:** first slice = RD + Orange Town (`arc-romance-dawn-orange-town`); Nami **full join** at OT (Jah); Arlong Park = Nami personal arc later; found-boat fittings **spend-only** (Jah); Buggy chop-chop handoff fields + one arc id (PM); Foosha/Shells → `windward-cay`; found boats → Merry → Sunny; Jahffy beat copy; level bands **TENTATIVE PLACEHOLDERS**.
 
 ---
 
@@ -28,10 +28,10 @@ Matching rationale (Q1 map): Taxman's Tide ≈ Shells Town tyranny + Orange Town
 
 | # | Canon arc | Saga | Chapters (manga) | Status | Gates / ships | Spec | Child issue |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1–2 | Romance Dawn + Orange Town (**one slice**) | East Blue | 1–7 + 8–21 | **spec** | Found boats only; unlocks Taxman's Tide side story | [`romance-dawn-orange-town.md`](./romance-dawn-orange-town.md) | |
-| 3 | Syrup Village | East Blue | 22–41 | not started | **Going Merry** gained; unlocks Ashes side story | | |
+| 1–2 | Romance Dawn + Orange Town (**one slice**, `arc-romance-dawn-orange-town`) | East Blue | 1–7 + 8–21 | **spec** | Found boats (spend-only fittings); Zoro + **Nami full join**; unlocks Taxman's Tide | [`romance-dawn-orange-town.md`](./romance-dawn-orange-town.md) | |
+| 3 | Syrup Village | East Blue | 22–41 | not started | **Going Merry** gained (no inherited found-boat fittings); unlocks Ashes | | |
 | 4 | Baratie | East Blue | 42–68 | not started | Merry | | |
-| 5 | Arlong Park | East Blue | 69–95 | not started | Merry; Nami full join | | |
+| 5 | Arlong Park | East Blue | 69–95 | not started | Merry; **Nami personal arc** (backstory/plea/liberation), not join | | |
 | 6 | Loguetown | East Blue | 96–100 | not started | Merry; unlocks Shatter side story; prep Reverse Mountain | | |
 | 7 | Reverse Mountain | Arabasta (Grand Line entry) | 101–105 | not started | **Reverse Mountain gate** | | |
 | 8 | Whisky Peak | Arabasta | 106–114 | not started | | | |

@@ -59,7 +59,7 @@ A gate blocks or makes a region, route, or challenge extremely dangerous until a
 
 A gate can combine types. Soft/hard policy and ship ladder are decided (§9.3). Level bands **12–14** (Reverse Mountain) and **32–38** (New World) are **TENTATIVE PLACEHOLDERS** pending Jah confirmation.
 
-**Ship ladder:** found boats (early East Blue, no fixed flagship name) → **Going Merry** (Syrup Village) → **Thousand Sunny** (Post-Enies Lobby) + coating for the New World undersea route.
+**Ship ladder:** found boats (early East Blue, no fixed flagship name; **spend-only** fittings, lost with the boat) → **Going Merry** (Syrup Village; does not inherit found-boat fittings) → **Thousand Sunny** (Post-Enies Lobby) + coating for the New World undersea route.
 
 ### 3.3 Canonical gate examples
 
@@ -152,10 +152,10 @@ These three arcs belong to the original "Saga I: The Suncrest Horizon". **Decide
 
 | Order | Canon arc | Saga | Chapters | Status | Gates | Child issue |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1–2 | Romance Dawn + Orange Town (**one slice**) | East Blue | 1–7 + 8–21 | **spec** (`docs/product/arcs/romance-dawn-orange-town.md`) | Found boats; unlocks Taxman's Tide | |
+| 1–2 | Romance Dawn + Orange Town (**one slice**, `arc-romance-dawn-orange-town`) | East Blue | 1–7 + 8–21 | **spec** (`docs/product/arcs/romance-dawn-orange-town.md`) | Found boats (spend-only fittings); Nami full join; unlocks Taxman's Tide | |
 | 3 | Syrup Village | East Blue | 22–41 | not started | Going Merry gained; unlocks Ashes | |
 | 4 | Baratie | East Blue | 42–68 | not started | | |
-| 5 | Arlong Park | East Blue | 69–95 | not started | | |
+| 5 | Arlong Park | East Blue | 69–95 | not started | Nami personal arc (not join) | |
 | 6 | Loguetown | East Blue | 96–100 | not started | Leads to Reverse Mountain; unlocks Shatter | |
 | 7 | Reverse Mountain | Grand Line entry | 101–105 | not started | **Reverse Mountain gate** | |
 | 8 | Whisky Peak | Arabasta | 106–114 | not started | | |
@@ -190,7 +190,8 @@ Every arc addition must add at least one entry, even if the entry says "no struc
 | --- | --- | --- | --- | --- |
 | 2026-12-27 | Jah drops the campaign and free-roam split | Title screen, saves, story engine, mode transitions, world gating | One open world with one voyage. Progress is limited by level, ship upgrades, and main story missions instead of by mode. No title-screen split, no per-mode saves, no import flow. C2-1 becomes this ongoing track. | PR #24 closed; issue #19 rewritten; this document |
 | 2026-12-28 | Q1–Q3 recommendations + arcs/ tracking artifacts | Docs only: checklist, tracker, impact log, first-arc spec | Operational docs under `docs/product/arcs/`; recommendations recorded | PR #26 (later revised same day) |
-| 2026-12-28 | Jah decisions: RD+OT slice, found boats, Windward remap, Jahffy, Saga I unlocks | Remap Foosha/Shells → `windward-cay`; Orange Town → `coralhaven-atoll` | Found boats → Merry → Sunny; level 12–14 / 32–38 TENTATIVE PLACEHOLDER; beat copy Jahffy | Combined first-slice flags + side-story unlocks | `romance-dawn-orange-town.md`; PR #26 edit pass |
+| 2026-12-28 | Jah decisions: RD+OT slice, found boats, Windward remap, Jahffy, Saga I unlocks | Remap Foosha/Shells → `windward-cay`; Orange Town → `coralhaven-atoll` | Found boats → Merry → Sunny; level bands TENTATIVE; beat copy Jahffy | Combined first-slice flags + side-story unlocks | `romance-dawn-orange-town.md`; PR #26 |
+| 2026-12-28 | §9.5 closed: spend-only fittings (Jah); Nami full join at OT (Jah); one arc id + Buggy chop-chop handoff fields (PM) | none new | Found-boat fittings lost with boat; Arlong Park = Nami personal arc; `arc-romance-dawn-orange-town` with `p-rd-`/`p-ot-` namespaces | `BuggyChopChopRuntime` on boss overlay for OW↔TB | Final docs edit on PR #26 |
 
 ## 7. Salvaged from the PR #24 split spec
 
@@ -219,13 +220,13 @@ The split spec audited `main` at `fc4481c`. These findings remain useful for the
 - The planned prompt `docs/product/prompts/campaign-free-roam-split-aistudio.md`.
 - The eight open questions in the split spec, which were all about the split.
 
-## 9. Decisions (Jah, 2026-12-28)
+## 9. Decisions (2026-12-28)
 
-Former open questions Q1–Q3 (plus naming and island remap) are **decided**. Historical recommendation text is replaced by the locked answers below. Spec: `docs/product/arcs/romance-dawn-orange-town.md`.
+All former open questions for this track are **decided**. Spec: `docs/product/arcs/romance-dawn-orange-town.md`. Labels: **Jah** = Jah decision; **PM** = Jah-Piece PM call.
 
-### 9.1 Saga I arcs → side stories with gated unlocks
+### 9.1 Saga I arcs → side stories with gated unlocks (Jah)
 
-**Decided:** Demote Taxman's Tide, Ashes of the Crimson Wake, and Shatter the Iron Sea-Gate to side stories. They unlock **after** the matching canon arc (or combined slice) is completed.
+Demote Taxman's Tide, Ashes of the Crimson Wake, and Shatter the Iron Sea-Gate to side stories. They unlock **after** the matching canon arc (or combined slice) is completed.
 
 | Saga I side story | Matching canon (Q1 map) | Unlocks after |
 | --- | --- | --- |
@@ -233,35 +234,39 @@ Former open questions Q1–Q3 (plus naming and island remap) are **decided**. Hi
 | Ashes of the Crimson Wake | Syrup Village ambush / navigator charts | **Syrup Village** complete |
 | Shatter the Iron Sea-Gate | Loguetown Marine pressure + gate fantasy | **Loguetown** complete |
 
-Reuse estimates from the Q1 audit still hold (~50–70% engine/boss systems; low narrative merge). Do not remap Kaelen→Zoro or Mira→Nami.
+Do not remap Kaelen→Zoro or Mira→Nami.
 
-### 9.2 First slice = Romance Dawn + Orange Town together
+### 9.2 First slice = Romance Dawn + Orange Town together (Jah)
 
-**Decided:** One first build slice covering Romance Dawn (ch. 1–7) and Orange Town (ch. 8–21). Includes Zoro recruit, Nami first meeting, Morgan and Buggy as C1-5 bosses, Buggy’s Bara Bara no Mi rules. Beat copy uses **Jahffy** (not Luffy).
+One first build slice: Romance Dawn (ch. 1–7) + Orange Town (ch. 8–21). Zoro recruit, Nami **full crew join** at Orange Town, Morgan and Buggy as C1-5 bosses, Buggy’s Bara Bara no Mi rules. Beat copy uses **Jahffy** (not Luffy).
 
-### 9.3 Gates, ships, and under-leveled policy
+**Arlong Park (later):** Nami’s personal arc (backstory, plea, Cocoyashi liberation). It is **not** her join event.
 
-**Decided policy:** Soft level gates (attempt allowed, extreme difficulty); hard ship gates when the vessel cannot make the passage; hard story gates for identity crossings.
+### 9.3 Gates, ships, fittings, and under-leveled policy
 
-**Ship ladder (decided):**
+**Policy (Jah):** Soft level gates; hard ship gates; hard story gates for identity crossings.
 
-1. **Found boats** for early East Blue (random/stolen/abandoned small vessels; **no fixed early flagship name**).
+**Ship ladder (Jah):**
+
+1. **Found boats** for early East Blue (no fixed early flagship name).
 2. **Going Merry** from Syrup Village.
-3. **Thousand Sunny** from Post-Enies Lobby (plus **coating** before the New World undersea route).
+3. **Thousand Sunny** from Post-Enies Lobby (+ **coating** before the New World undersea route).
 
-#### Reverse Mountain (East Blue → Grand Line)
+**Found-boat fittings (Jah):** **Spend-only** on the active found boat. Fittings are **lost when that boat is lost or replaced**. Nothing banks into the Going Merry.
+
+#### Reverse Mountain
 
 | Layer | Soft / hard | Value |
 | --- | --- | --- |
-| Level / strength | Soft | **TENTATIVE PLACEHOLDER (pending Jah confirmation):** crew average **level 12–14**. Under-level: warning + extreme difficulty. |
-| Ship | Hard | **Going Merry** + at least `upg-reinforced-hull` and `upg-storm-sails` (or Merry reverse-current upgrade). Found boats cannot climb. |
+| Level / strength | Soft | **TENTATIVE PLACEHOLDER (Jah: keep until confirmed):** crew average **level 12–14**. |
+| Ship | Hard | **Going Merry** + `upg-reinforced-hull` + `upg-storm-sails` (or Merry reverse-current upgrade). Found boats cannot climb. |
 | Story | Hard | Loguetown / East Blue finale complete. |
 
-#### New World crossing (after Fish-Man Island)
+#### New World crossing
 
 | Layer | Soft / hard | Value |
 | --- | --- | --- |
-| Level / strength | Soft | **TENTATIVE PLACEHOLDER (pending Jah confirmation):** crew average **level 32–38**. |
+| Level / strength | Soft | **TENTATIVE PLACEHOLDER (Jah: keep until confirmed):** crew average **level 32–38**. |
 | Ship | Hard | **Thousand Sunny** + **coating**. |
 | Story | Hard | Return to Sabaody complete + coating obtained. |
 
@@ -271,7 +276,7 @@ Reuse estimates from the Q1 audit still hold (~50–70% engine/boss systems; low
 | Ship (Merry / Sunny / coating) | No |
 | Main story (identity crossings) | No |
 
-### 9.4 Island remap (decided)
+### 9.4 Island remap (Jah)
 
 | Canon place | Existing id | Zones |
 | --- | --- | --- |
@@ -279,15 +284,28 @@ Reuse estimates from the Q1 audit still hold (~50–70% engine/boss systems; low
 | Shells Town | `windward-cay` | `wc-beacon-heights`, `wc-amber-divide` |
 | Orange Town | `coralhaven-atoll` | `ch-sun-pier`, `ch-bazaar-ring`, `ch-drydock-basin` |
 
-No new island ids for the first slice. Dual-layer Windward must support canon RD beats and Taxman's Tide side story without clobbering each other.
+No new island ids for the first slice.
 
-### 9.5 New open questions
+### 9.5 Story data id for the combined slice (PM)
 
-1. **Confirm level bands** 12–14 (Reverse Mountain) and 32–38 (New World), still marked TENTATIVE PLACEHOLDER.
-2. **Found-boat fittings:** transfer banked upgrades into Merry at Syrup Village, or spend fittings only on the active found boat?
-3. **Nami after Orange Town:** temporary partner until Arlong Park, or full navigator recruit at OT depart?
-4. **Buggy parts in TB handoff:** minimum fields the C1-1/C1-5 handoff must preserve for split-body state.
-5. **One vs two arc ids** inside the combined RD+OT slice for `story.json` (`arc-romance-dawn-orange-town` vs chained `arc-romance-dawn` + `arc-orange-town`).
+**One** `story.json` arc id: `arc-romance-dawn-orange-town`.
+
+Namespace phases and beats inside it:
+
+| Segment | Phase id prefix | Beat id prefix | `order` |
+| --- | --- | --- | --- |
+| Romance Dawn | `p-rd-` | `beat-rd-` | contiguous low block (e.g. 1–16) |
+| Orange Town | `p-ot-` | `beat-ot-` | contiguous high block after RD (e.g. 17+) |
+
+Optional phase/beat field `segment: 'romance_dawn' | 'orange_town'` for UI filters. Do not invent a second arc id.
+
+### 9.6 Buggy split-body handoff fields (PM)
+
+Buggy gets a dedicated chop-chop runtime on the C1-5 `BossEncounterRuntime` overlay. OW↔TB mid-fight handoff **must** preserve it (extends C1-5 §4.5 / C1-1 `modeHandoff`). Concrete fields are specified in `romance-dawn-orange-town.md` §8.4.1.
+
+### 9.7 Remaining open questions
+
+None for this docs pass. Level bands stay **TENTATIVE PLACEHOLDER** until Jah confirms numbers in a later pass; that is an open confirmation, not an open design fork.
 
 ## 10. Workflow
 
