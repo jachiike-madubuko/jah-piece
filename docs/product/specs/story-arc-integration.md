@@ -57,14 +57,16 @@ A gate blocks or makes a region, route, or challenge extremely dangerous until a
 | **Ship-upgrade gate** | The ship has a required upgrade, such as a stronger hull, reinforced keel, or improved sails, that lets it survive the passage. | Dangerous sea routes and crossings. |
 | **Main-story-mission gate** | A main story mission is completed. Story missions are also the main source of the levels, gear, and ship upgrades that satisfy the other two gate types. | Story-critical passages and the reveal of new regions. |
 
-A gate can combine types, for example "level 20 or the reinforced hull from the Loguetown story mission". Exact numbers are not set yet and need Jah's decision.
+A gate can combine types. Soft/hard policy and ship ladder are decided (§9.3). Level bands **12–14** (Reverse Mountain) and **32–38** (New World) are **TENTATIVE PLACEHOLDERS** pending Jah confirmation.
+
+**Ship ladder:** found boats (early East Blue, no fixed flagship name) → **Going Merry** (Syrup Village) → **Thousand Sunny** (Post-Enies Lobby) + coating for the New World undersea route.
 
 ### 3.3 Canonical gate examples
 
 | Gate | Where it leads | Intended gating |
 | --- | --- | --- |
-| **Reverse Mountain** | From the East Blue into the Grand Line | Climbing the Reverse Mountain current is extremely difficult for an under-leveled crew or an under-upgraded ship. It opens when the crew reaches the required strength, or when the ship has the upgrades earned through the East Blue main story missions. |
-| **Crossing into the New World** | From the first half of the Grand Line into the New World, past the Red Line | The crossing is extremely difficult without enough strength and ship upgrades. It opens through levels and ship upgrades earned by progress in the Grand Line main story missions. |
+| **Reverse Mountain** | From the East Blue into the Grand Line | Soft level (**TENTATIVE PLACEHOLDER 12–14**); hard **Going Merry** + hull/sails; hard Loguetown / East Blue finale story. Found boats cannot climb. |
+| **Crossing into the New World** | Past the Red Line after Fish-Man Island | Soft level (**TENTATIVE PLACEHOLDER 32–38**); hard **Thousand Sunny** + coating; hard Return to Sabaody + coating story. |
 
 ### 3.4 Existing gates in the game
 
@@ -73,7 +75,7 @@ A gate can combine types, for example "level 20 or the reinforced hull from the 
 - `gate-windward-saltspire` ("Windward Departure Clearance") requires completing Arc I, "The Taxman's Tide".
 - `gate-saltspire-bastion` ("Iron Sea-Gate Poneglyph Cipher") requires completing Arc II and deciphering the Saltspire Tide-Cipher Poneglyph.
 
-These are main-story-mission gates in the new model. Crew members already have `level` and `xp` fields (`src/data/schema.ts`), and the ship has upgrades in hull, sails, cannons, and boarding slots, so level and ship-upgrade gates have existing data to build on. How the existing original Saga I arcs relate to the canon One Piece arcs is an open question (section 9).
+These are main-story-mission gates in the new model. Crew members already have `level` and `xp` fields (`src/data/schema.ts`), and the ship has upgrades in hull, sails, cannons, and boarding slots, so level and ship-upgrade gates have existing data to build on. Saga I arcs are side stories with unlocks decided in §9.1. Early voyages use the found-boat system (§9.3), not a fixed named flagship.
 
 ## 4. Per-arc integration checklist template
 
@@ -138,24 +140,23 @@ Status values: **in game**, **side story**, **not started**, **research**, **spe
 
 ### 5.1 Existing original story on `main`
 
-| Order | Arc | Setting | Status | Notes |
-| --- | --- | --- | --- | --- |
-| 1 | The Taxman's Tide (`arc-windward-tide`) | Windward Cay | in game → candidate **side story** | 16 phases, 8 beats. Opens `gate-windward-saltspire`. |
-| 2 | Ashes of the Crimson Wake (`arc-saltspire-ashes`) | Saltspire Outpost and Cinderwake Reef | in game → candidate **side story** | 10 phases, 5 beats. Tide-Cipher gate into Arc III. |
-| 3 | Shatter the Iron Sea-Gate (`arc-bastion-seagate`) | Bastion Shoal | in game → candidate **side story** | 8 phases, 4 beats. Commander Vane boss. |
+| Order | Arc | Setting | Status | Unlocks after | Notes |
+| --- | --- | --- | --- | --- | --- |
+| 1 | The Taxman's Tide (`arc-windward-tide`) | Windward Cay | in game → **side story** | RD + Orange Town slice | 16 phases, 8 beats. Opens `gate-windward-saltspire`. |
+| 2 | Ashes of the Crimson Wake (`arc-saltspire-ashes`) | Saltspire Outpost and Cinderwake Reef | in game → **side story** | Syrup Village | 10 phases, 5 beats. Tide-Cipher gate into Arc III. |
+| 3 | Shatter the Iron Sea-Gate (`arc-bastion-seagate`) | Bastion Shoal | in game → **side story** | Loguetown | 8 phases, 4 beats. Commander Vane boss. |
 
-These three arcs belong to the original "Saga I: The Suncrest Horizon". **Recommendation (pending Jah):** demote to East Blue / Suncrest Sea side stories. See §9.1.
+These three arcs belong to the original "Saga I: The Suncrest Horizon". **Decided 2026-12-28:** demote to side stories with unlocks in §9.1.
 
 ### 5.2 Canon arcs to integrate (East Blue through New World entry)
 
 | Order | Canon arc | Saga | Chapters | Status | Gates | Child issue |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Romance Dawn | East Blue | 1–7 | **spec** (`docs/product/arcs/romance-dawn.md`) | tutorial / first recruit | |
-| 2 | Orange Town | East Blue | 8–21 | not started | | |
-| 3 | Syrup Village | East Blue | 22–41 | not started | Going Merry gained | |
+| 1–2 | Romance Dawn + Orange Town (**one slice**) | East Blue | 1–7 + 8–21 | **spec** (`docs/product/arcs/romance-dawn-orange-town.md`) | Found boats; unlocks Taxman's Tide | |
+| 3 | Syrup Village | East Blue | 22–41 | not started | Going Merry gained; unlocks Ashes | |
 | 4 | Baratie | East Blue | 42–68 | not started | | |
 | 5 | Arlong Park | East Blue | 69–95 | not started | | |
-| 6 | Loguetown | East Blue | 96–100 | not started | Leads to Reverse Mountain | |
+| 6 | Loguetown | East Blue | 96–100 | not started | Leads to Reverse Mountain; unlocks Shatter | |
 | 7 | Reverse Mountain | Grand Line entry | 101–105 | not started | **Reverse Mountain gate** | |
 | 8 | Whisky Peak | Arabasta | 106–114 | not started | | |
 | 9 | Little Garden | Arabasta | 115–129 | not started | | |
@@ -188,7 +189,8 @@ Every arc addition must add at least one entry, even if the entry says "no struc
 | Date | Arc or decision | Systems affected | Structural change | Follow-up issues or PRs |
 | --- | --- | --- | --- | --- |
 | 2026-12-27 | Jah drops the campaign and free-roam split | Title screen, saves, story engine, mode transitions, world gating | One open world with one voyage. Progress is limited by level, ship upgrades, and main story missions instead of by mode. No title-screen split, no per-mode saves, no import flow. C2-1 becomes this ongoing track. | PR #24 closed; issue #19 rewritten; this document |
-| 2026-12-28 | Q1–Q3 recommendations + arcs/ tracking artifacts | Docs only: checklist, tracker, impact log, Romance Dawn spec | Operational docs live under `docs/product/arcs/`; Saga I demotion and gate numbers proposed; first arc = Romance Dawn | Stacked docs PR on `docs/cycle-2-roadmap` |
+| 2026-12-28 | Q1–Q3 recommendations + arcs/ tracking artifacts | Docs only: checklist, tracker, impact log, first-arc spec | Operational docs under `docs/product/arcs/`; recommendations recorded | PR #26 (later revised same day) |
+| 2026-12-28 | Jah decisions: RD+OT slice, found boats, Windward remap, Jahffy, Saga I unlocks | Remap Foosha/Shells → `windward-cay`; Orange Town → `coralhaven-atoll` | Found boats → Merry → Sunny; level 12–14 / 32–38 TENTATIVE PLACEHOLDER; beat copy Jahffy | Combined first-slice flags + side-story unlocks | `romance-dawn-orange-town.md`; PR #26 edit pass |
 
 ## 7. Salvaged from the PR #24 split spec
 
@@ -217,95 +219,75 @@ The split spec audited `main` at `fc4481c`. These findings remain useful for the
 - The planned prompt `docs/product/prompts/campaign-free-roam-split-aistudio.md`.
 - The eight open questions in the split spec, which were all about the split.
 
-## 9. Open questions for Jah — recommendations
+## 9. Decisions (Jah, 2026-12-28)
 
-These are Researcher recommendations. Jah decides. Until then, Romance Dawn and the tracking artifacts assume the recommended answers.
+Former open questions Q1–Q3 (plus naming and island remap) are **decided**. Historical recommendation text is replaced by the locked answers below. Spec: `docs/product/arcs/romance-dawn-orange-town.md`.
 
-### 9.1 Q1 — Existing Saga I arcs (Taxman's Tide, Ashes of the Crimson Wake, Shatter the Iron Sea-Gate)
+### 9.1 Saga I arcs → side stories with gated unlocks
 
-**Recommendation: demote to side stories** in the Suncrest Sea / East Blue open world. Do not keep them as the opening spine. Do not fully rework them into named canon arcs.
+**Decided:** Demote Taxman's Tide, Ashes of the Crimson Wake, and Shatter the Iron Sea-Gate to side stories. They unlock **after** the matching canon arc (or combined slice) is completed.
 
-**Rationale.** The product goal is canon-close One Piece arcs in one voyage. Keeping Saga I as the opening delays Romance Dawn’s crew-of-one tutorial and creates two “first crews” (Kaelen/Mira/Orrin vs Zoro/Nami/…). Reworking Saga I *into* Orange Town / Arlong Park collapses distinct characters onto canon names and throws away clear side-content geography you already built (Windward, Saltspire, Bastion). Demotion keeps high reuse of story machinery (phases, beats, gates, recruitment, Vane/Marrow/Redwake boss archetypes) while the main spine becomes East Blue → Grand Line.
+| Saga I side story | Matching canon (Q1 map) | Unlocks after |
+| --- | --- | --- |
+| The Taxman's Tide | Shells Town tyranny + Orange Town liberation | **Romance Dawn + Orange Town** slice complete |
+| Ashes of the Crimson Wake | Syrup Village ambush / navigator charts | **Syrup Village** complete |
+| Shatter the Iron Sea-Gate | Loguetown Marine pressure + gate fantasy | **Loguetown** complete |
 
-**Canon analogue map and reuse estimate**
+Reuse estimates from the Q1 audit still hold (~50–70% engine/boss systems; low narrative merge). Do not remap Kaelen→Zoro or Mira→Nami.
 
-| Saga I arc | Closest canon East Blue analogue | What maps | Reuse (engine / narrative / boss systems) |
-| --- | --- | --- | --- |
-| The Taxman's Tide | Shells Town tyranny (Romance Dawn) + Orange Town liberation | Land → wound → swordsman recruit (Kaelen ≈ role of early swordsman ally, not Zoro) → local enforcer fight (Marrow) → feast → departure; harbor oppression theme overlaps Arlong Park lightly | ~70% / ~20% / ~50% (Marrow Bulwark) |
-| Ashes of the Crimson Wake | Syrup Village ambush structure + navigator partnership (Orange Town / early Nami) | Split, ambush, chart-house wound (Mira), rival captain (Redwake), feast, cipher gate | ~55% / ~25% / ~45% (Redwake Duelist) |
-| Shatter the Iron Sea-Gate | Loguetown Marine pressure + Reverse Mountain “gate” fantasy | Citadel split, commander boss (Vane), horizon unlock, feast | ~50% / ~15% / ~70% (Vane Titan blueprint) |
+### 9.2 First slice = Romance Dawn + Orange Town together
 
-**Alternatives**
+**Decided:** One first build slice covering Romance Dawn (ch. 1–7) and Orange Town (ch. 8–21). Includes Zoro recruit, Nami first meeting, Morgan and Buggy as C1-5 bosses, Buggy’s Bara Bara no Mi rules. Beat copy uses **Jahffy** (not Luffy).
 
-1. **Keep as opening before canon.** Pros: zero content waste on day one; existing gates already work. Cons: two openings; Romance Dawn tutorial and Zoro recruit arrive late; player identity split.
-2. **Rework into canon East Blue.** Pros: one spine only. Cons: forced Kaelen→Zoro / Mira→Nami remaps; high rewrite cost; loses Suncrest as optional sandbox stories.
+### 9.3 Gates, ships, and under-leveled policy
 
-**Audit facts reused from PR #24 (still accurate on `main`):** schema 4.0.0; one saga, three arcs, 34 phases, 17 beats; route gates `gate-windward-saltspire` / `gate-saltspire-bastion`; recruitment for Kaelen, Mira, Orrin; Commander Vane boss; `StorySaveState` fields and story UI as listed in §7.
+**Decided policy:** Soft level gates (attempt allowed, extreme difficulty); hard ship gates when the vessel cannot make the passage; hard story gates for identity crossings.
 
-### 9.2 Q2 — Start at Romance Dawn?
+**Ship ladder (decided):**
 
-**Recommendation: yes.** First child issue and first build slice = Romance Dawn alone (ch. 1–7). Do **not** merge Orange Town into the first shippable arc.
-
-**Rationale.**
-
-- **Pacing.** Seven chapters is the right tutorial length: set sail, one pirate skirmish (Alvida), one town, one recruit (Zoro), one Marine boss (Morgan), feast, depart.
-- **Tutorial fit.** Crew of one teaches Gomu and exploration before crew swap. Zoro is the first C1-2/C1-3 multi-crew moment. Morgan is the first full C1-5 story boss without post-boss Escape (Marines celebrate).
-- **Open world fit.** Dinghy-scale sailing, then Shells Town as a small island slice. Full caravel (Going Merry) stays gated to Syrup Village so ship progression stays canon-shaped. Suncrest side stories can appear on the map after the player can sail, without blocking Orange Town.
-
-**Alternatives**
-
-1. **Romance Dawn + Orange Town as one package.** Pros: Nami appears sooner; Buggy is a flashier early boss. Cons: first prompt/build becomes too large; two bosses and a thief-partner beat overload the tutorial.
-2. **Start at Orange Town.** Pros: skips prologue condensation. Cons: loses Zoro-origin and hat/fruit framing; crew-of-two start weakens the “alone at sea” fantasy.
-
-Spec: `docs/product/arcs/romance-dawn.md`.
-
-### 9.3 Q3 — Gate levels / ship upgrades / under-leveled attempts
-
-**Recommendation: hybrid policy** — soft level gates (attempt allowed, extreme difficulty), hard ship gates when the vessel physically cannot make the passage, hard story gates when the narrative identity of the crossing requires a completed mission.
-
-Reference patterns: *BotW/TotK* and *Elden Ring* (soft power walls), *Witcher 3* / *RDR2* (story missions unlock regions while world stays open), *AC Black Flag* (ship upgrades and story progress open seas), *One Piece Odyssey / World Seeker* (story spine inside a traversable world). Soft for “you are too weak”; hard for “your ship cannot coat / climb that current.”
+1. **Found boats** for early East Blue (random/stolen/abandoned small vessels; **no fixed early flagship name**).
+2. **Going Merry** from Syrup Village.
+3. **Thousand Sunny** from Post-Enies Lobby (plus **coating** before the New World undersea route).
 
 #### Reverse Mountain (East Blue → Grand Line)
 
-| Layer | Soft / hard | Proposed value |
+| Layer | Soft / hard | Value |
 | --- | --- | --- |
-| Level / strength | **Soft** | Recommended crew average **level 12–14** (East Blue end band; start is ~2 today). Below that: enter allowed with warning; reverse current DPS, knockback, and Marine/sea-king pressure spike hard. |
-| Ship upgrade | **Hard** | **Going Merry** (caravel) unlocked from Syrup Village story, plus at least existing **`upg-reinforced-hull`** and **`upg-storm-sails`** (or a dedicated Merry “reverse-current keel” upgrade). Dinghy / under-hull ships cannot start the climb. |
-| Main story mission | **Hard** | **Loguetown** (or East Blue finale) main mission complete. Matches “last East Blue stop before the Grand Line.” |
+| Level / strength | Soft | **TENTATIVE PLACEHOLDER (pending Jah confirmation):** crew average **level 12–14**. Under-level: warning + extreme difficulty. |
+| Ship | Hard | **Going Merry** + at least `upg-reinforced-hull` and `upg-storm-sails` (or Merry reverse-current upgrade). Found boats cannot climb. |
+| Story | Hard | Loguetown / East Blue finale complete. |
 
-Canon note: the Straw Hats enter on the Going Merry ([Reverse Mountain Arc](https://onepiece.fandom.com/wiki/Reverse_Mountain_Arc), ch. 101–105 per [Story Arcs](https://onepiece.fandom.com/wiki/Story_Arcs)).
+#### New World crossing (after Fish-Man Island)
 
-#### New World crossing (after Fish-Man Island / Red Line undersea route)
-
-| Layer | Soft / hard | Proposed value |
+| Layer | Soft / hard | Value |
 | --- | --- | --- |
-| Level / strength | **Soft** | Recommended crew average **level 32–38**. Under-level: crushing pressure, high-tier New World threats if the player glitches or debugs past ship gates. |
-| Ship upgrade | **Hard** | **Thousand Sunny** (Post-Enies Lobby) **+ coating** (Sabaody). No coating = no undersea Red Line route. |
-| Main story mission | **Hard** | **Return to Sabaody** complete (ch. 598–602) and coating obtained; Fish-Man Island (ch. 603–653) is the crossing arc itself, then New World opens beyond. |
-
-#### Under-leveled attempt policy (summary)
+| Level / strength | Soft | **TENTATIVE PLACEHOLDER (pending Jah confirmation):** crew average **level 32–38**. |
+| Ship | Hard | **Thousand Sunny** + **coating**. |
+| Story | Hard | Return to Sabaody complete + coating obtained. |
 
 | Gate type | Under-requirement attempt? |
 | --- | --- |
-| Level / strength | **Yes**, with explicit warning UI and extreme difficulty scaling (BotW / Elden Ring). |
-| Ship upgrade (Merry / Sunny / coating) | **No** hard block with a clear shipyard / story objective (Black Flag ship gate). |
-| Main story mission | **No** for identity crossings (Reverse Mountain, New World entry); **yes** for optional side regions. |
+| Level / strength | Yes (warning + extreme difficulty) |
+| Ship (Merry / Sunny / coating) | No |
+| Main story (identity crossings) | No |
 
-**Alternatives**
+### 9.4 Island remap (decided)
 
-1. **All soft.** Maximum freedom; risks sequence breaks that break crew/ship story (Sunny before Merry, New World before coating fantasy).
-2. **All hard.** Cleanest authorship; fights Jah’s “strength is the real cap” line for level-only walls.
-3. **Higher bands** (e.g. Reverse Mountain 18+, New World 45+). Use only if East Blue leveling proves too fast in playtests.
+| Canon place | Existing id | Zones |
+| --- | --- | --- |
+| Foosha Village | `windward-cay` | `wc-harbor-quay`, `wc-tavern-quarter` |
+| Shells Town | `windward-cay` | `wc-beacon-heights`, `wc-amber-divide` |
+| Orange Town | `coralhaven-atoll` | `ch-sun-pier`, `ch-bazaar-ring`, `ch-drydock-basin` |
 
-Exact numbers stay tunable; the soft/hard split is the decision that matters.
+No new island ids for the first slice. Dual-layer Windward must support canon RD beats and Taxman's Tide side story without clobbering each other.
 
-### 9.4 Still open for Jah (after these recommendations)
+### 9.5 New open questions
 
-1. Confirm Q1 demotion (and whether Saga I side stories unlock immediately after Romance Dawn depart, or only after Orange Town).
-2. Confirm Q2 Romance Dawn-only first slice (vs RD+Orange Town package).
-3. Confirm Q3 bands and hard ship gates; any rename of Dawnbreaker → Merry/Sunny progression.
-4. Capt Jahffy vs Luffy naming in canon-facing beats (keep Jahffy; alias; or dual credit).
-5. Whether Shells Town / Foosha are new island ids or remaps of Windward districts for v1 art budget.
+1. **Confirm level bands** 12–14 (Reverse Mountain) and 32–38 (New World), still marked TENTATIVE PLACEHOLDER.
+2. **Found-boat fittings:** transfer banked upgrades into Merry at Syrup Village, or spend fittings only on the active found boat?
+3. **Nami after Orange Town:** temporary partner until Arlong Park, or full navigator recruit at OT depart?
+4. **Buggy parts in TB handoff:** minimum fields the C1-1/C1-5 handoff must preserve for split-body state.
+5. **One vs two arc ids** inside the combined RD+OT slice for `story.json` (`arc-romance-dawn-orange-town` vs chained `arc-romance-dawn` + `arc-orange-town`).
 
 ## 10. Workflow
 

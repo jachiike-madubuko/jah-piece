@@ -50,9 +50,10 @@ Existing Saga I arcs already encode a related shape (`startsOnLanding`, `require
 
 #### Crew join
 
-- Who joins or becomes a full member:
+- Beat copy captain name: **Jahffy** (not Luffy), unless Jah revises:
+- Who joins or becomes a full member / temporary partner:
 - Recruitment arc id / trust gates:
-- Existing `story.json` recruitment reuse:
+- Existing `story.json` recruitment reuse (do not silently remap Kaelen→Zoro or Mira→Nami):
 
 #### Boss
 
@@ -69,14 +70,16 @@ Existing Saga I arcs already encode a related shape (`startsOnLanding`, `require
 
 #### Ship state
 
-- Vessel required or gained (rowboat / caravel Merry / Sunny / other):
-- Upgrades unlocked or required (`hull` / `sails` / `cannons` / `boarding` / future coating):
+- Vessel stage: **found boat** (early East Blue; no fixed flagship name) / **Going Merry** / **Thousand Sunny** / other:
+- Found-boat notes (if early): how acquired, display-name pool, fittings transfer to Merry?
+- Upgrades unlocked or required (`hull` / `sails` / `cannons` / `boarding` / coating):
 
 #### Map regions
 
-- Islands / districts added or remapped:
+- Islands / districts added or **remapped** (prefer existing ids; Foosha/Shells → `windward-cay`, Orange Town → `coralhaven-atoll`):
 - Sea routes added:
 - Relation to existing Suncrest islands (Windward, Saltspire, Coralhaven, Cinderwake, Bastion):
+- Side-story unlocks gated behind this arc? (Saga I mapping):
 
 #### Systems touched
 
