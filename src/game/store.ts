@@ -3508,6 +3508,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         gear: simWorld.gomuGear,
         grounded: simWorld.playerGrounded,
         comboStep: simWorld.gomuComboStep,
+        timeSinceLastHit: simWorld.elapsedTime - simWorld.gomuComboLastHitTime,
       });
       if (!resolved.fired || !resolved.spec) return;
       gomuHeavySpec = resolved.spec;

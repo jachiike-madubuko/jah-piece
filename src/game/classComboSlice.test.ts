@@ -5,6 +5,7 @@ import {
   createDefaultControlSettings,
   evaluateGamepadFrame,
   formatGamepadBinding,
+  sanitizeControlSettings,
 } from './controlBindings';
 import { InputController } from './input';
 import {
@@ -19,6 +20,7 @@ import {
   BLOCK_DAMAGE_MULT,
   PERFECT_PARRY_CHANCE,
   PERFECT_PARRY_WINDOW_SEC,
+  canLandComboKnockUp,
   resolveHoldBlockHit,
   resolveCrossAction,
   routePadUltimateOrInteract,
@@ -234,10 +236,23 @@ test('c-base-02: one Triangle from neutral is one grounded Base Gomu heavy', () 
     gear: 'BASE',
     grounded: true,
     comboStep: 0,
+    timeSinceLastHit: GOMU_COMBO_WINDOW_SEC + 0.2,
   });
   assert.equal(fired.fired, true);
   assert.equal(fired.comboStep, 0, 'Heavy must not advance the Square wrap');
   assert.equal(fired.spec?.catalogId, 'c-base-02');
+});
+
+test('Triangle during the live Square window does not fire c-base-02', () => {
+  const branched = resolveGomuNeutralHeavy({
+    gear: 'BASE',
+    grounded: true,
+    comboStep: 0,
+    timeSinceLastHit: 0.8,
+  });
+  assert.equal(branched.fired, false, 'Square-then-Triangle is out of this slice');
+  assert.equal(branched.spec, null);
+  assert.equal(branched.comboStep, 0);
 });
 
 test('Gomu Square wrap stays four steps after the heavy slice', () => {
@@ -377,8 +392,48 @@ test('Cross during a combo does a knock-up', () => {
       comboLastHitTime: 10,
       now: 10.4,
       comboWindowSec: GOMU_COMBO_WINDOW_SEC,
+      canKnockUp: true,
     }),
     'knockup',
+  );
+});
+
+test('Cross stays jump when combo knock-up cannot land, unless a grab is held', () => {
+  assert.equal(
+    resolveCrossAction({
+      grabbing: false,
+      comboLastHitTime: 10,
+      now: 10.4,
+      comboWindowSec: GOMU_COMBO_WINDOW_SEC,
+      canKnockUp: false,
+    }),
+    'jump',
+  );
+  assert.equal(
+    resolveCrossAction({
+      grabbing: true,
+      comboLastHitTime: 10,
+      now: 10.4,
+      comboWindowSec: GOMU_COMBO_WINDOW_SEC,
+      canKnockUp: false,
+    }),
+    'sling-launch',
+  );
+  assert.equal(
+    canLandComboKnockUp({ inFight: false, isGomu: true, nearestLivingDist: 2 }),
+    false,
+  );
+  assert.equal(
+    canLandComboKnockUp({ inFight: true, isGomu: false, nearestLivingDist: 2 }),
+    false,
+  );
+  assert.equal(
+    canLandComboKnockUp({ inFight: true, isGomu: true, nearestLivingDist: 4.3 }),
+    false,
+  );
+  assert.equal(
+    canLandComboKnockUp({ inFight: true, isGomu: true, nearestLivingDist: 3.1 }),
+    true,
   );
 });
 
@@ -432,4 +487,30 @@ test('Cross with no combo and no grab stays jump', () => {
     }),
     'jump',
   );
+});
+
+test('saved v2 Action-Brawler maps cannot keep Ultimate on lone Triangle', () => {
+  const migrated = sanitizeControlSettings({
+    presetId: 'ps5_action_brawler',
+    promptMode: 'auto',
+    stickDeadzone: 0.16,
+    cameraSensitivity: 1,
+    invertLookY: false,
+    bindings: {
+      ultimateInteract: {
+        keyboard: 'KeyF',
+        gamepad: { button: 3 },
+      },
+    },
+  });
+  assert.notEqual(
+    migrated.bindings.ultimateInteract.gamepad?.button === 3 &&
+      (migrated.bindings.ultimateInteract.gamepad?.modifier ?? null) === null,
+    true,
+    'Ultimate must not stay on lone Triangle after load',
+  );
+  assert.equal(migrated.bindings.heavy.gamepad?.button, 3);
+  assert.equal(migrated.bindings.ultimateInteract.gamepad?.button, 3);
+  assert.equal(migrated.bindings.ultimateInteract.gamepad?.modifier, 4);
+  assert.equal(migrated.bindings.ultimateInteract.gamepad?.modifier2, 5);
 });

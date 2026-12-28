@@ -923,14 +923,46 @@ export function sanitizeControlSettings(raw: unknown): ControlSettings {
     bindings[def.id] = { keyboard, keyboardAlt, gamepad };
   }
 
+  const migrated = migrateLoneTriangleUltimate(presetId, bindings);
+
   return {
     presetId,
     promptMode,
     stickDeadzone,
     cameraSensitivity,
     invertLookY,
-    bindings,
+    bindings: migrated,
   };
+}
+
+function isLoneTriangle(binding: GamepadBinding | null | undefined): boolean {
+  return Boolean(
+    binding &&
+      binding.button === 3 &&
+      (binding.modifier ?? null) === null &&
+      (binding.modifier2 ?? null) === null,
+  );
+}
+
+/** Old Action-Brawler saves keep Ultimate on Triangle after heavy takes that button. */
+function migrateLoneTriangleUltimate(
+  presetId: ControlPresetId,
+  bindings: Record<ControlActionId, ActionBindingEntry>,
+): Record<ControlActionId, ActionBindingEntry> {
+  if (presetId !== 'ps5_action_brawler' && presetId !== 'custom') return bindings;
+  if (!isLoneTriangle(bindings.ultimateInteract.gamepad)) return bindings;
+  const next = { ...bindings };
+  next.ultimateInteract = {
+    ...next.ultimateInteract,
+    gamepad: { button: 3, modifier: 4, modifier2: 5 },
+  };
+  if (!next.heavy.gamepad) {
+    next.heavy = { ...next.heavy, gamepad: { button: 3, modifier: null } };
+  }
+  if (!next.interact.gamepad || isLoneTriangle(next.interact.gamepad)) {
+    next.interact = { ...next.interact, gamepad: { button: 17, modifier: null } };
+  }
+  return next;
 }
 
 export function loadControlSettings(): ControlSettings {

@@ -27,18 +27,30 @@ export function resolveHoldBlockHit(params: {
 }
 
 export const COMBO_KNOCKUP_LIFT = 2.4;
+export const COMBO_KNOCKUP_RANGE_M = 4.2;
+
+export function canLandComboKnockUp(params: {
+  inFight: boolean;
+  isGomu: boolean;
+  nearestLivingDist: number | null;
+}): boolean {
+  if (!params.inFight || !params.isGomu) return false;
+  if (params.nearestLivingDist === null) return false;
+  return params.nearestLivingDist <= COMBO_KNOCKUP_RANGE_M;
+}
 
 export function resolveCrossAction(params: {
   grabbing: boolean;
   comboLastHitTime: number;
   now: number;
   comboWindowSec: number;
+  canKnockUp?: boolean;
 }): 'knockup' | 'sling-launch' | 'jump' {
   if (params.grabbing) return 'sling-launch';
   const inCombo =
     params.comboLastHitTime >= 0 &&
     params.now - params.comboLastHitTime <= params.comboWindowSec;
-  if (inCombo) return 'knockup';
+  if (inCombo && params.canKnockUp) return 'knockup';
   return 'jump';
 }
 
