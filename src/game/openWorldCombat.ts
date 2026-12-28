@@ -933,6 +933,8 @@ export function resolveOpenWorldPlayerAction(params: {
 
   const slotKey = power ? (power.kitSlot === 'burst' ? 'team-combo' : power.id) : 'weapon';
   const secondaryCdKey = power ? power.id : 'weapon';
+  // Square / Triangle basics share the weapon slot. A cooldown there discards the next press.
+  const isBasicStrike = !power;
 
   // Reject if currently charging another skill
   if (fight.activeCharge && !params.skipCharge) {
@@ -946,8 +948,11 @@ export function resolveOpenWorldPlayerAction(params: {
     };
   }
 
-  // Cooldown check
-  if ((fight.cooldowns[slotKey] ?? 0) > 0.02 || (fight.cooldowns[secondaryCdKey] ?? 0) > 0.02) {
+  // Cooldown check for powers, team combo, and other slotted skills only
+  if (
+    !isBasicStrike &&
+    ((fight.cooldowns[slotKey] ?? 0) > 0.02 || (fight.cooldowns[secondaryCdKey] ?? 0) > 0.02)
+  ) {
     return {
       fight,
       executed: false,
@@ -1100,16 +1105,20 @@ export function resolveOpenWorldPlayerAction(params: {
     );
   };
 
-  const nextCooldowns = {
-    ...fight.cooldowns,
-    [slotKey]: cdDuration,
-    ...(power ? { [power.id]: cdDuration } : {}),
-  };
-  const nextMaxCooldowns = {
-    ...fight.maxCooldowns,
-    [slotKey]: cdDuration,
-    ...(power ? { [power.id]: cdDuration } : {}),
-  };
+  const nextCooldowns = isBasicStrike
+    ? { ...fight.cooldowns }
+    : {
+        ...fight.cooldowns,
+        [slotKey]: cdDuration,
+        ...(power ? { [power.id]: cdDuration } : {}),
+      };
+  const nextMaxCooldowns = isBasicStrike
+    ? { ...fight.maxCooldowns }
+    : {
+        ...fight.maxCooldowns,
+        [slotKey]: cdDuration,
+        ...(power ? { [power.id]: cdDuration } : {}),
+      };
 
   // =========================================================================
   // 1. SELF-BUFF / AURA / SUPPORT HEAL / BARRICADE COVER SKILLS

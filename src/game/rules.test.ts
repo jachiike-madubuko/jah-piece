@@ -289,7 +289,7 @@ test('open-world free-roam combat enforces ability cooldowns, executes d20 hit &
   const target = fight.enemies[0];
   const beforeHp = target.hp;
 
-  // 1. Execute weapon strike with deterministic high roll (crit) -> must roll d20 + deal damage + set cooldown
+  // 1. Execute weapon strike with deterministic high roll (crit) -> must roll d20 + deal damage
   const atk1 = resolveOpenWorldPlayerAction({
     fight,
     actor: captain,
@@ -300,13 +300,13 @@ test('open-world free-roam combat enforces ability cooldowns, executes d20 hit &
   });
   assert.equal(atk1.executed, true);
   assert.equal(atk1.hitLanded, true);
-  assert.ok((atk1.fight.cooldowns.weapon ?? 0) > 0, 'Weapon attack should start a cooldown');
+  assert.equal(atk1.fight.cooldowns.weapon ?? 0, 0, 'Basic weapon strike must not start a cooldown');
   assert.ok(atk1.fight.enemies[0].hp < beforeHp, 'Hit roll should reduce enemy HP');
   const lastRoll = atk1.fight.diceFeed[atk1.fight.diceFeed.length - 1];
   assert.equal(lastRoll.d20, 20);
   assert.ok((lastRoll.damage ?? 0) > 0);
 
-  // 2. Immediate repeat attack while on cooldown must be rejected
+  // 2. Immediate repeat basic attack must chain
   const atk2 = resolveOpenWorldPlayerAction({
     fight: atk1.fight,
     actor: captain,
@@ -315,7 +315,7 @@ test('open-world free-roam combat enforces ability cooldowns, executes d20 hit &
     weapon,
     rng: () => 0.96,
   });
-  assert.equal(atk2.executed, false, 'Attack while on cooldown must not execute');
+  assert.equal(atk2.executed, true, 'A second basic attack must execute immediately');
 
   // 3. Trigger Dodge -> consumes 1 charge & activates i-frames that evade enemy strike for 0 damage
   const dodged = triggerOpenWorldDodge(atk1.fight, captain, { x: 0, y: 1, z: 4 });

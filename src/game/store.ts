@@ -3633,7 +3633,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         comboReachMult = gomuHeavySpec.reachMult;
         comboHeavy = true;
         armMode = 'bazooka';
-        simWorld.gomuComboLastHitTime = simWorld.elapsedTime;
+        // Do not stamp the Square combo window. That window is what kept a second Triangle from firing.
         state.pushToast(`${gomuHeavySpec.label}!`, 'gold');
       } else if (isGatling) {
         // Multi-hit flurry: queue remaining rapid rubber-fist hits in OceanWorld useFrame
