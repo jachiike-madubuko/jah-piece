@@ -244,16 +244,16 @@ test('c-base-02: one Triangle from neutral is one grounded Base Gomu heavy', () 
   assert.equal(fired.spec?.catalogId, 'c-base-02');
 });
 
-test('Triangle during the live Square window does not fire c-base-02', () => {
+test('Triangle during the live Square window fires c-base-02', () => {
   const branched = resolveGomuNeutralHeavy({
     gear: 'BASE',
     grounded: true,
     comboStep: 0,
     timeSinceLastHit: 0.8,
   });
-  assert.equal(branched.fired, false, 'Square-then-Triangle is out of this slice');
-  assert.equal(branched.spec, null);
-  assert.equal(branched.comboStep, 0);
+  assert.equal(branched.fired, true, 'Square-then-Triangle must land during the Square window');
+  assert.equal(branched.spec?.catalogId, 'c-base-02');
+  assert.equal(branched.comboStep, 0, 'Heavy must not advance the Square wrap');
 });
 
 test('Gomu Square wrap stays four steps after the heavy slice', () => {

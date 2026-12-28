@@ -76,16 +76,26 @@ test('a second Triangle fires immediately from neutral so heavy can chain', () =
   );
 });
 
-test('Square then Triangle still keeps c-base-02 as a neutral heavy', () => {
+test('Square then Triangle fires c-base-02 during the live Square window', () => {
   const dummy = enterArenaOnDummy();
   useGameStore.getState().openWorldAttack();
   const hpAfterSquare = dummyHp(dummy.id);
+  const stepAfterSquare = simWorld.gomuComboStep;
 
   useGameStore.getState().openWorldAttack(undefined, { heavy: true });
+  assert.ok(
+    dummyHp(dummy.id) < hpAfterSquare,
+    'Square-then-Triangle must land the Base Gomu heavy during the Square window',
+  );
   assert.equal(
-    dummyHp(dummy.id),
-    hpAfterSquare,
-    'Square-then-Triangle stays out of this slice',
+    simWorld.gomuComboStep,
+    stepAfterSquare,
+    'Triangle must not advance or replace the four-step Square wrap',
+  );
+  assert.equal(
+    useGameStore.getState().openWorldFight!.cooldowns.weapon ?? 0,
+    0,
+    'Square-then-Triangle must keep the basic cooldown removed',
   );
 });
 

@@ -554,17 +554,14 @@ export const GOMU_BASE_HEAVY = {
 
 export const GOMU_COMBO_WINDOW_SEC = 1.45;
 
-/** Catalog c-base-02: one grounded Base heavy from neutral. Does not advance the Square wrap. */
+/** Catalog c-base-02: grounded Base heavy. Fires from neutral or during the Square window. Does not advance the Square wrap. */
 export function resolveGomuNeutralHeavy(params: {
   gear: GearState;
   grounded: boolean;
   comboStep: number;
   timeSinceLastHit?: number;
 }): { fired: boolean; spec: typeof GOMU_BASE_HEAVY | null; comboStep: number } {
-  const inSquareWindow =
-    typeof params.timeSinceLastHit === 'number' &&
-    params.timeSinceLastHit <= GOMU_COMBO_WINDOW_SEC;
-  if (params.gear !== 'BASE' || !params.grounded || inSquareWindow) {
+  if (params.gear !== 'BASE' || !params.grounded) {
     return { fired: false, spec: null, comboStep: params.comboStep };
   }
   return { fired: true, spec: GOMU_BASE_HEAVY, comboStep: params.comboStep };
