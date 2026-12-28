@@ -7,8 +7,14 @@
 **Checklist basis:** `docs/product/arcs/checklist-template.md`  
 **Contracts:** `mode-transition-contract.md` (C1-1), `boss-encounter-mode.md` (C1-5), `crew-swap-control.md` (C1-3), `crew-class-fighting-styles.md` (C1-2)  
 **Depends on:** `arlong-park.md` complete  
-**Research:** `docs/product/arcs/research/pirate-warriors-arc-adaptation.md` (PW3 `"The Legend Begins"`; PW4 skips East Blue Dramatic Log; PW1 skips Loguetown)  
-**Decided:** Beat copy captain = **Jahffy**. **Smoker is unwinnable / escape.** Buggy + Alvida return. Light Reverse Mountain / Laboon **teaser only** as gate exit; full Reverse Mountain arc is **out of scope**. Completing Loguetown unlocks **Shatter the Iron Sea-Gate** and satisfies the **story hard layer** of the Reverse Mountain gate.
+**Research:** `docs/product/arcs/research/pirate-warriors-arc-adaptation.md` (PW3 Ch.1 EP 5 **Loguetown**; guide/video subtitle “The Legend Begins” **unverified** as official in-game title; PW4 skips EB Dramatic Log; PW1 skips Loguetown)  
+**Decided:** Beat copy captain = **Jahffy**. **Smoker is unwinnable / escape** (unlike PW3, where Smoker is a beatable stage boss). Buggy + Alvida return. Light Reverse Mountain / Laboon **teaser only** via **`beat-lt-rm-teaser`**; full Reverse Mountain arc is **out of scope**. Completing Loguetown unlocks **Shatter the Iron Sea-Gate** and satisfies the **story hard layer** of the Reverse Mountain gate.
+
+### Decisions (Dec 28, 2026) — Jah
+
+- Level band: **11–14 TENTATIVE** (late East Blue / RM approach window).
+- Post-depart RM entry: **`beat-lt-rm-teaser`** gate modal on the north sea route (`route-east-blue-rm`) — decided, not optional framing.
+- Smoker stays unwinnable escape even though PW3 lets the player defeat him (Logia teaching + departure fantasy).
 
 ---
 
@@ -104,7 +110,7 @@ Route: `route-east-blue-rm` (reuse/extend sea route table; log if new).
 | Shatter side story | story | hard unlock | Loguetown complete | Dual-layer Bastion |
 | Reverse Mountain climb | level soft / ship hard / story hard | 12–14 TENTATIVE; Merry+hull+sails; Loguetown done | Teaser beat enforces |
 
-Suggested band: **levels 11–14** (TENTATIVE), ramping into RM soft gate.
+Suggested band: **levels 11–14** (TENTATIVE, Jah), ramping into RM soft gate **12–14**.
 
 ---
 
@@ -231,7 +237,7 @@ interface SmokerLogiaEscapeRuntime {
 
 ## 15. Rewards / levels (TENTATIVE)
 
-- Band **11–14**.
+- Band **11–14** (Jah, Dec 28, 2026).
 - Resupply discounts; Kitetsu luck weapon roll.
 - Wanted poster update.
 - RM gate UI unlocked.

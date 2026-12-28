@@ -7,8 +7,13 @@
 **Checklist basis:** `docs/product/arcs/checklist-template.md`  
 **Contracts:** `mode-transition-contract.md` (C1-1), `boss-encounter-mode.md` (C1-5), `crew-swap-control.md` (C1-3), `crew-class-fighting-styles.md` (C1-2)  
 **Depends on:** `romance-dawn-orange-town.md` complete (Jahffy + Zoro + Nami on found boats)  
-**Research:** `docs/product/arcs/research/pirate-warriors-arc-adaptation.md` (PW3 stage `"Captain Kuro of the Thousand Plans"`)  
+**Research:** `docs/product/arcs/research/pirate-warriors-arc-adaptation.md` (PW3 Ch.1 EP 2 **Syrup Village**; guide/video subtitle “Captain Kuro of the Thousand Plans” **unverified** as official in-game title)  
 **Decided:** Beat copy captain = **Jahffy**. Going Merry acquired here from **Kaya** (commissioned via butler **Merry**). Found-boat fittings do **not** bank into Merry.
+
+### Decisions (Dec 28, 2026) — Jah
+
+- Level band for this arc: **7–10 TENTATIVE** (ladder shape decided; numbers still placeholders).
+- Other East Blue defaults that affect this file’s neighbors (Coralhaven AP, `venue-baratie`, Mihawk scripted loss, `beat-lt-rm-teaser`) are recorded in `story-arc-integration.md` §3.5 / `arc-tracker.md`.
 
 ---
 
@@ -104,7 +109,7 @@ Recruitment: `rec-usopp` completes on `beat-sv-usopp-join`. Do not remap `orrin-
 | Ashes of the Crimson Wake | story | hard unlock | Syrup arc complete | Same `saltspire-outpost` dual layer |
 | Reverse Mountain (later) | level / ship / story | see living doc | Still locked; Merry now obtainable | Hull/sails still required later |
 
-Suggested player band: **levels 5–8** (TENTATIVE). Kuro = third full East Blue C1-5 after Morgan/Buggy.
+Suggested player band: **levels 7–10** (TENTATIVE, Jah). Kuro = third full East Blue C1-5 after Morgan/Buggy.
 
 ---
 
@@ -240,7 +245,7 @@ Handoff: preserve entire object on OW↔TB; map sec↔turns with `MODE_HANDOFF_S
 
 ## 15. Rewards / levels (TENTATIVE)
 
-- Band **5–8**.
+- Band **7–10** (Jah, Dec 28, 2026).
 - XP: Nyaban mid; Kuro boss payout > Buggy.
 - Gold / materials toward first Merry-fit hull/sail crafts.
 - Sniper kit tutorial rewards on Usopp join.

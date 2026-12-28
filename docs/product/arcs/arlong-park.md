@@ -7,8 +7,14 @@
 **Checklist basis:** `docs/product/arcs/checklist-template.md`  
 **Contracts:** `mode-transition-contract.md` (C1-1), `boss-encounter-mode.md` (C1-5), `crew-swap-control.md` (C1-3), `crew-class-fighting-styles.md` (C1-2)  
 **Depends on:** `baratie.md` (Sanji joined; Nami absconded with Merry)  
-**Research:** `docs/product/arcs/research/pirate-warriors-arc-adaptation.md` (PW3 `"Arlong Park"`; PW1 Cocoyashi/Arlong stages)  
+**Research:** `docs/product/arcs/research/pirate-warriors-arc-adaptation.md` (PW3 Ch.1 EP 4 **Arlong Park**; PW1 Ep.3 “The Monster from the Grand Line”)  
 **Decided:** Beat copy captain = **Jahffy**. **Nami already fully joined at Orange Town.** This arc is her **backstory / plea / liberation**, not her join. Crew-split duel climax maps to **C1-3 swap + C1-5 boss**.
+
+### Decisions (Dec 28, 2026) — Jah
+
+- Level band: **11–14 TENTATIVE**.
+- Island remap: **`coralhaven-atoll` dual-layer** after Orange Town (**not** Cinderwake). Cinderwake stays Baratie naval theater.
+- Contrast with PW3: PW may “officially” join Nami here and delay her Free Log playability until Alabasta; jah-piece keeps OT full join + AP personal arc.
 
 ---
 
@@ -36,7 +42,7 @@ Prefer dual-layering an existing island after Orange Town, matching Windward’s
 
 **Presentation rule:** After OT complete, Coralhaven can show either “rebuilt Orange Town memory” free-roam dressing or Arlong tyranny dressing based on `arc-arlong-park` active flags. Flags must not clobber OT completion.
 
-**Alternative considered (not default):** `cinderwake-reef` for Arlong. Rejected as default because Baratie already uses Cinderwake as naval theater; Coralhaven dual-layer keeps island count stable and matches “Nami’s map home” fantasy after OT partnership.
+**Decided (Jah):** Coralhaven dual-layer. Cinderwake alternative closed.
 
 ---
 
@@ -92,9 +98,9 @@ Do **not** complete `rec-nami` here (already complete at OT). Use `flag: nami_wo
 | --- | --- | --- | --- | --- |
 | Enter AP spine | story | hard | `ba_nami_absconded` + Baratie complete (or equivalent) | |
 | Merry recovery | story | hard beat | Clears temp vessel | |
-| Depart East Blue north | soft level | band 9–12 | Prep Loguetown | |
+| Depart East Blue north | soft level | band 11–14 | Prep Loguetown | |
 
-Suggested band: **levels 9–12** (TENTATIVE).
+Suggested band: **levels 11–14** (TENTATIVE, Jah).
 
 ---
 
@@ -218,7 +224,7 @@ None new. Taxman's Tide already unlocked at OT; Ashes at Syrup. Shatter waits fo
 
 ## 15. Rewards / levels (TENTATIVE)
 
-- Band **9–12**.
+- Band **11–14** (Jah, Dec 28, 2026).
 - Navigator combat toys / climate tools upgrade.
 - Relationship loyalty spike for Nami.
 - First East Blue “wanted” poster beat seed.

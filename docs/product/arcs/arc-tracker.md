@@ -8,7 +8,21 @@ Chapter ranges verified against [One Piece Wiki — Story Arcs](https://onepiece
 
 **Decisions locked 2026-12-28:** first slice = RD + Orange Town (`arc-romance-dawn-orange-town`); Nami **full join** at OT (Jah); Arlong Park = Nami personal arc later; found-boat fittings **spend-only** (Jah); Buggy chop-chop handoff fields + one arc id (PM); Foosha/Shells → `windward-cay`; found boats → Merry → Sunny; Jahffy beat copy; level bands **TENTATIVE PLACEHOLDERS**.
 
-**East Blue spine specs locked 2026-12-28 (docs):** Syrup Village, Baratie, Arlong Park, Loguetown (+ PW research). Remaps: Syrup → `saltspire-outpost`; Baratie floating venue + `cinderwake-reef` naval theater; Arlong → `coralhaven-atoll` dual-layer; Loguetown → `bastion-shoal`. Research: [`research/pirate-warriors-arc-adaptation.md`](./research/pirate-warriors-arc-adaptation.md) (PW4 Dramatic Log skips East Blue; use PW3 Legend Log).
+**East Blue spine specs locked 2026-12-28 (docs):** Syrup Village, Baratie, Arlong Park, Loguetown (+ PW research). Remaps: Syrup → `saltspire-outpost`; Baratie floating venue + `cinderwake-reef` naval theater; Arlong → `coralhaven-atoll` dual-layer; Loguetown → `bastion-shoal`. Research: [`research/pirate-warriors-arc-adaptation.md`](./research/pirate-warriors-arc-adaptation.md) (PW4 Dramatic Log skips East Blue; use PW3 Legend Log; NotebookLM `40fd4dbb-c1b7-4a29-be73-22106142eaa9`).
+
+### Decisions (Dec 28, 2026) — Jah
+
+Accepted East Blue SV→LT defaults (also recorded in `story-arc-integration.md` §3.5):
+
+| # | Decision | Tag |
+| --- | --- | --- |
+| 1 | Level bands stay **TENTATIVE** with decided shape: RD **1–6** / OT **5–8** / SV **7–10** / Baratie **9–12** / AP **11–14** / Loguetown **11–14** / RM soft **12–14** | Jah |
+| 2 | Arlong Park on **Coralhaven dual-layer** (not Cinderwake) | Jah |
+| 3 | Baratie = floating **`venue-baratie`** POI, no island id | Jah |
+| 4 | Mihawk = **pure scripted loss**; patterns only pace the cutscene | Jah |
+| 5 | Post-Loguetown RM entry = **`beat-lt-rm-teaser`** gate modal on north sea route | Jah |
+
+These five are **closed** (not open questions).
 
 ---
 
@@ -30,11 +44,11 @@ Matching rationale (refined): Taxman's Tide ≈ Shells Town tyranny + Orange Tow
 
 | # | Canon arc | Saga | Chapters (manga) | Status | Gates / ships | Spec | Child issue |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1–2 | Romance Dawn + Orange Town (**one slice**, `arc-romance-dawn-orange-town`) | East Blue | 1–7 + 8–21 | **spec** | Found boats (spend-only); Zoro + **Nami full join**; unlocks Taxman's Tide; band **1–6** TENTATIVE | [`romance-dawn-orange-town.md`](./romance-dawn-orange-town.md) | |
-| 3 | Syrup Village (`arc-syrup-village`) | East Blue | 22–41 | **spec** | **Going Merry** gained (clean); Usopp join; unlocks Ashes; band **5–8** TENTATIVE | [`syrup-village.md`](./syrup-village.md) | |
-| 4 | Baratie (`arc-baratie`) | East Blue | 42–68 | **spec** | Merry; Sanji join; Mihawk **scripted loss**; Krieg naval; Nami absconds; band **7–10** TENTATIVE | [`baratie.md`](./baratie.md) | |
-| 5 | Arlong Park (`arc-arlong-park`) | East Blue | 69–95 | **spec** | Merry recovered; **Nami personal arc** (not join); Hatchan/Kuroobi/Chew + Arlong C1-5; band **9–12** TENTATIVE | [`arlong-park.md`](./arlong-park.md) | |
-| 6 | Loguetown (`arc-loguetown`) | East Blue | 96–100 | **spec** | Merry; Smoker **escape**; unlocks Shatter; **RM story hard gate**; band **11–14** TENTATIVE; RM/Laboon **teaser only** | [`loguetown.md`](./loguetown.md) | |
+| 1–2 | Romance Dawn + Orange Town (**one slice**, `arc-romance-dawn-orange-town`) | East Blue | 1–7 + 8–21 | **spec** | Found boats (spend-only); Zoro + **Nami full join**; unlocks Taxman's Tide; bands RD **1–6** / OT **5–8** TENTATIVE | [`romance-dawn-orange-town.md`](./romance-dawn-orange-town.md) | |
+| 3 | Syrup Village (`arc-syrup-village`) | East Blue | 22–41 | **spec** | **Going Merry** gained (clean); Usopp join; unlocks Ashes; band **7–10** TENTATIVE | [`syrup-village.md`](./syrup-village.md) | |
+| 4 | Baratie (`arc-baratie`) | East Blue | 42–68 | **spec** | Merry; Sanji join; Mihawk **pure scripted loss**; Krieg naval; `venue-baratie`; band **9–12** TENTATIVE | [`baratie.md`](./baratie.md) | |
+| 5 | Arlong Park (`arc-arlong-park`) | East Blue | 69–95 | **spec** | Merry recovered; **Nami personal arc** (not join); Coralhaven dual-layer; band **11–14** TENTATIVE | [`arlong-park.md`](./arlong-park.md) | |
+| 6 | Loguetown (`arc-loguetown`) | East Blue | 96–100 | **spec** | Merry; Smoker **escape**; unlocks Shatter; **`beat-lt-rm-teaser`**; band **11–14** TENTATIVE | [`loguetown.md`](./loguetown.md) | |
 | 7 | Reverse Mountain | Arabasta (Grand Line entry) | 101–105 | not started | **Reverse Mountain gate** (full arc later; teaser in Loguetown) | | |
 | 8 | Whisky Peak | Arabasta | 106–114 | not started | | | |
 | 9 | Little Garden | Arabasta | 115–129 | not started | | | |
@@ -61,14 +75,14 @@ Short filler and cover arcs omitted unless Jah asks.
 
 ## East Blue gating ladder (spine)
 
-| Step | Arc | Crew join / ship | In-gate | Out-gate / unlock |
-| --- | --- | --- | --- | --- |
-| 1–2 | RD + Orange Town | Zoro; **Nami full join**; found boats | Voyage start | Taxman's Tide; sail toward Syrup |
-| 3 | Syrup Village | **Usopp**; **Going Merry** (clean) | RD+OT complete | Ashes; Merry coastal band |
-| 4 | Baratie | **Sanji**; Merry (then absconded) | Syrup + Merry | Nami/Merry missing → Arlong |
-| 5 | Arlong Park | Nami **wound resolved** (not join); Merry recovered | Baratie abscond | Full East Blue party; Loguetown |
-| 6 | Loguetown | No new join | Arlong complete | Shatter; **RM story hard** true |
-| 7 | RM gate | — | Soft 12–14; hard Merry+`upg-reinforced-hull`+`upg-storm-sails`; hard Loguetown | Grand Line (full RM arc later) |
+| Step | Arc | Band (TENTATIVE) | Crew join / ship | In-gate | Out-gate / unlock |
+| --- | --- | --- | --- | --- | --- |
+| 1–2 | RD + Orange Town | RD 1–6 / OT 5–8 | Zoro; **Nami full join**; found boats | Voyage start | Taxman's Tide; sail toward Syrup |
+| 3 | Syrup Village | 7–10 | **Usopp**; **Going Merry** (clean) | RD+OT complete | Ashes; Merry coastal band |
+| 4 | Baratie | 9–12 | **Sanji**; Merry (then absconded); `venue-baratie` | Syrup + Merry | Nami/Merry missing → Arlong |
+| 5 | Arlong Park | 11–14 | Nami **wound resolved** (not join); Merry recovered; Coralhaven dual-layer | Baratie abscond | Full East Blue party; Loguetown |
+| 6 | Loguetown | 11–14 | No new join | Arlong complete | Shatter; **RM story hard** true; `beat-lt-rm-teaser` |
+| 7 | RM gate | Soft 12–14 | — | Soft 12–14; hard Merry+`upg-reinforced-hull`+`upg-storm-sails`; hard Loguetown | Grand Line (full RM arc later) |
 
 **Ship timeline:** found boats (spend-only) → Going Merry @ Syrup → (temp boat if Merry stolen at Baratie) → Merry recovered @ Arlong → Thousand Sunny @ Post-Enies Lobby (later).
 
@@ -78,7 +92,7 @@ Short filler and cover arcs omitted unless Jah asks.
 
 ## Gate snapshot
 
-**Level bands are TENTATIVE PLACEHOLDERS pending Jah’s confirmation.** Soft/hard ship and story policy is decided.
+**Level band numbers are TENTATIVE PLACEHOLDERS; ladder shape decided (Jah, Dec 28, 2026).** Soft/hard ship and story policy is decided.
 
 | Gate | When | Level (soft) | Ship (hard) | Story (hard) |
 | --- | --- | --- | --- | --- |

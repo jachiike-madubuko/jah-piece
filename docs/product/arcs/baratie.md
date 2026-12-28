@@ -7,8 +7,14 @@
 **Checklist basis:** `docs/product/arcs/checklist-template.md`  
 **Contracts:** `mode-transition-contract.md` (C1-1), `boss-encounter-mode.md` (C1-5), `crew-swap-control.md` (C1-3), `crew-class-fighting-styles.md` (C1-2)  
 **Depends on:** `syrup-village.md` (Going Merry + Usopp)  
-**Research:** `docs/product/arcs/research/pirate-warriors-arc-adaptation.md` (PW3 stage `"The Don's Offer"`; PW1 Baratie episode)  
-**Decided:** Beat copy captain = **Jahffy**. Sanji full join here. **Zoro vs Mihawk is a scripted loss** (do not copy PW3 “defeat Mihawk” Treasure Event win).
+**Research:** `docs/product/arcs/research/pirate-warriors-arc-adaptation.md` (PW3 Ch.1 EP 3 **Baratie**; guide/video subtitle “The Don's Offer” **unverified** as official in-game title; PW1 Ep.2 Don Krieg)  
+**Decided:** Beat copy captain = **Jahffy**. Sanji full join here. **Zoro vs Mihawk is a pure scripted loss** (do not copy PW3 “defeat Mihawk” TE / unclear-mandatory duel).
+
+### Decisions (Dec 28, 2026) — Jah
+
+- Level band: **9–12 TENTATIVE**.
+- Baratie = floating **`venue-baratie`** POI, **no new island id** (Cinderwake = naval theater only).
+- Mihawk = **pure scripted loss**; pattern count only paces the scar cutscene (no kill, no graded win). Whether PW3’s Mihawk duel is mandatory main-story remains **unverified**; jah-piece does not follow a win framing either way.
 
 ---
 
@@ -53,7 +59,7 @@ If implementation needs a shore “resupply strip” for Baratie customers, use 
 | Topic | Canon | Game choice | Why |
 | --- | --- | --- | --- |
 | Protagonist | Luffy | **Jahffy** | Locked |
-| Mihawk fight | Zoro loses | **HYBRID scripted loss** — cannot “win” the duel | PW3 TE lets player defeat Mihawk; we refuse that |
+| Mihawk fight | Zoro loses | **HYBRID pure scripted loss** — cannot “win”; patterns pace cutscene only | Jah Dec 28; PW3 TE / unclear-mandatory duel refused |
 | Fullbody / Gin | Full arcs | Compressed mid-beats | Budget |
 | Baratie geography | Unique floating ship | Floating venue + Cinderwake naval theater | No new island id |
 | Nami abscond | Steals Merry | Same; sets Arlong Park entry | Oda pattern crew split |
@@ -75,7 +81,7 @@ Tag legend: **PLAYABLE** / **CUTSCENE** / **HYBRID**.
 | 6 | Crew split / setbacks | Defend Baratie wharfs | `beat-ba-wharf-defense` — hold decks vs Krieg pirates (PW3 wharf TE lesson) | PLAYABLE | Naval + OW defense | Baratie decks / near Cinderwake | OW + naval | waves |
 | 7 | Crew split / setbacks | Gin mercy / Krieg cruelty | `beat-ba-gin` — Gin refusal to poison; player witnesses | HYBRID | Moral beat; optional protect Gin | decks | story ± skirmish | |
 | 8 | Backstory + plea | Sanji / Zeff backstory | `beat-ba-zeff-flashback` — rock / limb / All Blue seed | CUTSCENE | Cook dream lock | story modal | | |
-| 9 | Parallel duel | Zoro vs Mihawk | `beat-ba-mihawk` — **scripted loss**; scar; Zoro stands | HYBRID | QTE/defend patterns; HP reaches staged floor → cutscene win for Mihawk | isolated deck / reef spit | boss overlay special | **Unwinnable fair fight** |
+| 9 | Parallel duel | Zoro vs Mihawk | `beat-ba-mihawk` — **pure scripted loss**; scar; Zoro stands | HYBRID | Survive authored patterns only to arm scar cutscene; no kill reward | isolated deck / reef spit | boss overlay special | **Unwinnable** |
 | 10 | Duel climax | Jahffy vs Don Krieg | `beat-ba-krieg-boss` — C1-5; armor break; MH5 arena hazard | PLAYABLE | Full boss + galleon artillery telegraphs | Baratie outer deck / boarded galleon | boss ± naval handoff rules | Escape off |
 | 11 | Party + departure | Sanji joins; chase Nami | `beat-ba-sanji-join` — Zeff blessing; set course for Arlong waters | PLAYABLE | Cook recruit; temporary vessel if Merry stolen (story dinghy/allied boat until Merry recovered) | Baratie → sea | story → sailing | |
 
@@ -97,7 +103,7 @@ Flags: `ba_nami_absconded`, `ba_mihawk_loss_complete`, `ba_krieg_defeated`.
 | Merry abscond | story | hard beat | Sets split for Arlong | Not a player “fail” |
 | Leave for Arlong | story | hard | Krieg defeated + Sanji recruited (or staged ally) | |
 
-Suggested band: **levels 7–10** (TENTATIVE).
+Suggested band: **levels 9–12** (TENTATIVE, Jah).
 
 ---
 
@@ -130,10 +136,11 @@ Comedy Marine. Flee OK.
 | Win condition | **None for player.** Reach staged HP floor / survive pattern count → forced loss cutscene |
 | Player “success” | Trigger scar cutscene without soft-locking (dying early retries phase patterns) |
 | UI | Explicit “Survive / Prove your will” not “Defeat Mihawk” |
+| Patterns | `patternsRequired` only paces cutscene arming; surplus damage cannot kill |
 | Ultimate Meter | Optional cinematic clash; still ends in Zoro loss |
 | Flee | Disabled |
 | Escape | Off |
-| PW3 | Do **not** award a victory TE for killing Mihawk |
+| PW3 / PW1 | PW3 may treat Mihawk as TE/side duel (**mandatory? unverified**); PW1 ends ~50% HP + QTE. jah-piece: pure loss either way |
 
 #### 8.2.1 `MihawkScriptedLossRuntime`
 
@@ -244,7 +251,7 @@ None new at Baratie clear. Ashes already unlocked at Syrup. Shatter waits for Lo
 
 ## 15. Rewards / levels (TENTATIVE)
 
-- Band **7–10**.
+- Band **9–12** (Jah, Dec 28, 2026).
 - Cook kit unlock; cannon/boarding craft unlocks.
 - Zoro scar cosmetic / passive “will” flag (no stat break).
 

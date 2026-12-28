@@ -8,6 +8,10 @@
 **Contracts:** `mode-transition-contract.md` (C1-1), `boss-encounter-mode.md` (C1-5), `crew-swap-control.md` (C1-3), `crew-class-fighting-styles.md` (C1-2)  
 **Decided:** 2026-12-28 (Jah). First build slice = Romance Dawn **and** Orange Town together. Player captain name in beat copy = **Jahffy**.
 
+### Decisions (Dec 28, 2026) — Jah (level ladder)
+
+East Blue SV→LT defaults accepted the same day. Within this combined slice, TENTATIVE bands are **Romance Dawn 1–6** and **Orange Town 5–8** (overlap intentional). Full ladder: `story-arc-integration.md` §3.5 / `arc-tracker.md`.
+
 ---
 
 ## 1. Canon summary
@@ -124,7 +128,7 @@ Recruitment: `rec-zoro` on RD beats; `rec-nami` completes on `beat-ot-depart`. D
 | Reverse Mountain (later) | level / ship / story | see living doc | Level **12–14 TENTATIVE PLACEHOLDER**; Merry + hull/sails hard; Loguetown story hard | Out of slice; foreshadow only |
 | Side story Taxman's Tide | story | hard unlock | Unlocks when `beat-ot-depart` completes | Same `windward-cay` map layer |
 
-Suggested player band for this slice: **levels 1–6**. Morgan ~ first C1-5. Buggy ~ second C1-5, slightly harder, fruit gimmick.
+Suggested player band for this slice: **RD levels 1–6** and **OT levels 5–8** (TENTATIVE, Jah). Morgan ~ first C1-5. Buggy ~ second C1-5, slightly harder, fruit gimmick.
 
 ---
 
