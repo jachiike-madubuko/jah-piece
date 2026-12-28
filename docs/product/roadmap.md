@@ -219,17 +219,22 @@ _Verified on `main` at commit `fc4481c` ("fix(gomu): tone down slingshot, shrink
 
 _Planned December 27, 2026 from Jah's Cycle 2 pillars: a polished campaign mode based on the manga and a separate free-roam mode; higher-fidelity (higher poly count) characters and world; custom play styles and controls for different classes such as fighter, swordsman, and mage; and D&D depth._
 
+_Updated December 27, 2026: Jah dropped the separate campaign and free-roam modes. The game stays one open world where the player progresses freely, limited by strength and level, with some areas gated by extreme difficulty unless the crew reaches a required level or the ship has required upgrades earned through main story missions (for example Reverse Mountain and the crossing into the New World). C2-1 is now an ongoing story arc integration track. See the C2-1 section below and `docs/product/specs/story-arc-integration.md`._
+
 As in Cycle 1, these are candidates, and only one should enter the cycle workflow at a time. Each issue follows the workflow in section 3. The ongoing lore-to-mechanics R&D track continues in parallel.
 
-**Backlog carried forward:** C1-4, the canonical naval system decision, remains in the backlog. It should be settled before Phase 4 naval depth work, and it may matter to C2-1 if campaign and free roam treat naval play differently.
+**Backlog carried forward:** C1-4, the canonical naval system decision, remains in the backlog. It should be settled before Phase 4 naval depth work, and it may matter to C2-1 because story arcs that add sea crossings or naval story beats depend on which naval system is canonical.
 
-### C2-1: Campaign mode and free-roam mode split
+### C2-1: Story arc integration track (ongoing)
 
-- **Goal:** Define two top-level play modes in the same world. Campaign mode is an authored, polished story flow through the manga-style arcs of Saga I ("Saga I: The Suncrest Horizon": The Taxman's Tide, Ashes of the Crimson Wake, and Shatter the Iron Sea-Gate). Free-roam mode is a separate sandbox where the player lives in the world, builds a crew, explores, and pursues side activities without the authored story sequence.
-- **Scope boundary:** Mode definition, entry points, save and state separation, and the list of systems each mode unlocks. It covers how the existing `src/data/story.json` content and `src/game/storyEngine.ts` are reused, and how each mode enters and leaves gameplay modes through the `src/game/modeTransition.ts` coordinator. It does not write new story content, change combat or naval rules, or redesign the world.
-- **Researcher:** Yes. Focus on auditing the current title screen (`src/components/TitleOverlay.tsx`, which today offers Set Sail, Battle Arena, and Continue Voyage), story progression and story save state, local and three-slot cloud saves (`/api/saves`), and the transition coordinator. Then specify main-menu entry points, separate save slots or save namespaces for campaign and free roam, which systems each mode unlocks (story beats, boss arenas, escape sequences, naval play, crew recruitment, treasure and gear activities), how free roam handles story-gated content, and reference patterns from games that separate story and sandbox play.
-- **Proto:** No, unless the spec finds that the menu flow or mode entry needs a feel test. This is primarily a structure and state-design question.
-- **Dependencies:** None blocking. Should come first because C2-3 and C2-4 need to know which modes and contexts their controls and tactical rules apply to. C1-3 crew swap and C1-4 naval are related but not blocking.
+- **Issue:** [#19](https://github.com/jachiike-madubuko/jah-piece/issues/19). **Living document:** `docs/product/specs/story-arc-integration.md`.
+- **History:** C2-1 was first scoped as "Campaign mode and free-roam mode split", and the Researcher wrote a split spec in PR #24. On December 27, 2026, Jah dropped the separate modes, and PR #24 was closed without merging. Its branch is kept for reference.
+- **Goal:** Keep an ongoing track that adds the arcs of One Piece to the game, one arc at a time, in ways that stay close to the canon story. Each integration will change the structure of the game, so the track records how every arc affects other systems: combat, crew and recruiting, naval and ship upgrades, boss mode, mode transitions, save data, UI and menus, difficulty and leveling, and the map and world.
+- **World model:** One open world and one voyage. The player progresses freely, and the real limit is strength and level. Some areas are gated by extreme difficulty unless the crew reaches a required level, the ship has required upgrades, or the related main story missions are complete. Reverse Mountain (into the Grand Line) and the crossing into the New World are the canonical examples.
+- **Scope boundary:** The track defines the gating model, a per-arc integration checklist, an arc tracker that starts with the East Blue arcs, and a structural impact log. Each arc is delivered as its own scoped child issue, spec, and Google AI Studio prompt. The track does not add a separate free-roam mode, split the title screen, or separate saves by mode.
+- **Researcher:** Yes, per arc. For each arc, research the canon beats, propose how to integrate them, and fill in the integration checklist, including gates and system impacts.
+- **Proto:** Only if a specific arc introduces a mechanic or control that needs a runnable test.
+- **Dependencies:** None blocking. Related to C1-4 naval, because sea crossings and naval story beats depend on the canonical naval system, and to C2-3 and C2-4, because new arcs add enemies, bosses, and encounters that use class and tactical combat.
 
 ### C2-2: Visual fidelity upgrade for characters and world
 
@@ -237,7 +242,7 @@ As in Cycle 1, these are candidates, and only one should enter the cycle workflo
 - **Scope boundary:** Audit, art direction, asset pipeline decision, and performance budgets. The first implementation slice, if approved, should upgrade a limited set of assets (for example the player crew character and one island) rather than the whole world. It does not change gameplay rules.
 - **Researcher:** Yes. Focus on auditing the current procedural models (`src/scene/ProceduralModels.tsx`, `src/scene/OceanWorld.tsx`, `src/scene/IslandChunk.tsx`, `src/scene/textures.ts`), which are built from primitive geometries and canvas-generated textures, with instancing already used for island trees, rocks, and cliffs. Compare asset pipeline options: glTF/GLB models, Draco or meshopt compression, level of detail, instancing, texture budgets and compression, and hosting on S3-compatible Neon Object Storage. Propose performance budgets for desktop and mobile web (frame rate, draw calls, triangles, texture memory, download size) and an art direction consistent with the One Piece-inspired style.
 - **Proto:** Yes. A runnable slice is needed to compare the current look against a higher-fidelity version and to measure performance on desktop and mobile before committing to a pipeline.
-- **Dependencies:** None blocking. Best scheduled after C2-1, C2-3, and C2-4 so the fidelity targets reflect the camera distances and readability needs of campaign, free roam, class combat, and turn-based play. Open PRs #16, #17, and #18 touch `src/scene/` files, so the audit baseline should be re-checked.
+- **Dependencies:** None blocking. Best scheduled after C2-1, C2-3, and C2-4 so the fidelity targets reflect the camera distances and readability needs of story arcs, open-world exploration, class combat, and turn-based play. Open PRs #16, #17, and #18 touch `src/scene/` files, so the audit baseline should be re-checked.
 
 ### C2-3: Class play styles and controls
 
@@ -245,7 +250,7 @@ As in Cycle 1, these are candidates, and only one should enter the cycle workflo
 - **Scope boundary:** Per-class move sets, control mappings, and the relationship between class and Devil Fruit powers. It builds on the C1-2 spec (`docs/product/specs/crew-class-fighting-styles.md`) and uses the Gomu kit (`src/game/gomuCombat.ts`) as the reference for a deeply customized kit. It folds in the C1-3 crew swap outcome, including manual tag-in with `K` or `L` within 0.45 seconds after a swap. It does not add new crew members or change story content.
 - **Researcher:** Yes. Focus on reconciling the C1-2 role-to-style mapping now that Capt Jahffy is a Gomu user instead of Gale Oathblade, and deciding whether Devil Fruit powers are a layer on top of a class or a class of their own. Define per-class control schemes across keyboard, PS5 DualSense, and touch through the existing bindings system (`src/game/controlBindings.ts`, `src/game/dualSenseHid.ts`, `src/components/ControlsRemapperModal.tsx`), including class-specific gestures such as the Gomu R2 tap, hold, and double-tap. Map each class to Jah's categories (fighter, swordsman, mage, marksman, and others).
 - **Proto:** Yes. Control schemes and class feel need a runnable test with keyboard, controller, and touch before Google AI Studio implementation.
-- **Dependencies:** Benefits from C2-1 defining the play contexts. Depends on the C1-3 prototype outcome in PR #15 and Jah's feel tweaks, because crew swap decides how the player moves between class control schemes. Open PRs #16 and #18 change Gomu slingshot aim and R2/X mapping, so the Gomu reference controls should be re-checked if they merge.
+- **Dependencies:** Related to C2-1, because new story arcs can add crew members, enemies, and play contexts that class controls must support. Depends on the C1-3 prototype outcome in PR #15 and Jah's feel tweaks, because crew swap decides how the player moves between class control schemes. Open PRs #16 and #18 change Gomu slingshot aim and R2/X mapping, so the Gomu reference controls should be re-checked if they merge.
 
 ### C2-4: D&D tactical depth
 
@@ -257,7 +262,7 @@ As in Cycle 1, these are candidates, and only one should enter the cycle workflo
 
 ### Recommended order
 
-1. **C2-1 Campaign mode and free-roam mode split.** It defines the top-level structure and play contexts that the other Cycle 2 work plugs into, and it is mainly a design and state question that does not depend on the open prototype or pull requests.
+1. **C2-1 Story arc integration track (ongoing).** It sets the one-world and gating model and the structure for adding canon arcs, which shapes the world and story content the other Cycle 2 work plugs into. Because it is ongoing, it does not block the other Cycle 2 issues, and the first arc can be chosen while C2-3 proceeds.
 2. **C2-3 Class play styles and controls.** It builds directly on shipped C1-2 work and the new Gomu kit, and it can start once Jah's C1-3 crew swap feel tweaks are settled.
 3. **C2-4 D&D tactical depth.** Turn-based class abilities depend on the class list and Devil Fruit decision from C2-3.
-4. **C2-2 Visual fidelity upgrade.** It is independent of the rules work, but scheduling it last lets its art direction and camera and readability budgets reflect the final campaign, free-roam, class, and tactical designs.
+4. **C2-2 Visual fidelity upgrade.** It is independent of the rules work, but scheduling it last lets its art direction and camera and readability budgets reflect the final story arc, open-world, class, and tactical designs.
