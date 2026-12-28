@@ -6,7 +6,7 @@ Isolated Three.js slice for **cut-immunity + split-parts readability**, now **fu
 
 ## Playable hosted URL
 
-- **Pinned commit:** https://rawcdn.githack.com/jachiike-madubuko/jah-piece/FINAL_COMMIT_SHA/prototypes/c2-1-buggy-chop-chop-boss/index.html
+- **Pinned commit:** https://rawcdn.githack.com/jachiike-madubuko/jah-piece/3485ca08246459453954dd0c9b38677e5e0b1520/prototypes/c2-1-buggy-chop-chop-boss/index.html
 - **Branch tip:** https://raw.githack.com/jachiike-madubuko/jah-piece/cursor/c2-1-buggy-dualsense-be04/prototypes/c2-1-buggy-chop-chop-boss/index.html
 
 Relative assets + CDN Three.js import map.
