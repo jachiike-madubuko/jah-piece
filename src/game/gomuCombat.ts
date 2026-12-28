@@ -711,6 +711,73 @@ export function gomuAimSceneryPullTarget(arms: {
   };
 }
 
+/** Hold stretch stays on walking. Two opposite arms keep the taut grab, not the slack midpoint. */
+export function gomuSceneryHoldAnchor(
+  playerPos: Vec3Like,
+  arms: {
+    right: GomuArmHold;
+    left: GomuArmHold;
+  },
+): { x: number; y: number; z: number } | null {
+  const points = [arms.right, arms.left]
+    .filter((arm) => arm.grabbed && arm.kind === 'scenery' && arm.target)
+    .map((arm) => arm.target!);
+  if (points.length === 0) return null;
+  if (points.length === 1) return { ...points[0] };
+  let best = points[0];
+  let bestDist = Math.hypot(best.x - playerPos.x, best.y - playerPos.y, best.z - playerPos.z);
+  for (let i = 1; i < points.length; i += 1) {
+    const point = points[i];
+    const dist = Math.hypot(point.x - playerPos.x, point.y - playerPos.y, point.z - playerPos.z);
+    if (dist > bestDist) {
+      best = point;
+      bestDist = dist;
+    }
+  }
+  return { ...best };
+}
+
+/** While a scenery hold is active, only walk moves the captain. Spring pull stays off the body. */
+export function gomuHoldWalkDelta(params: {
+  walkDx: number;
+  walkDz: number;
+  springVx: number;
+  springVz: number;
+  dt: number;
+  grappleActive: boolean;
+}): { dx: number; dz: number } {
+  if (params.grappleActive) {
+    return { dx: params.walkDx, dz: params.walkDz };
+  }
+  return {
+    dx: params.walkDx + params.springVx * params.dt,
+    dz: params.walkDz + params.springVz * params.dt,
+  };
+}
+
+export const GOMU_LAUNCH_RELEASE_SEC = 0.14;
+
+/** Short release toward the facing launch numbers. Carry and gravity take over after this window. */
+export function stepGomuLaunchRelease(params: {
+  vel: { x: number; y: number; z: number };
+  target: { vx: number; vy: number; vz: number };
+  left: number;
+  dt: number;
+}): { vel: { x: number; y: number; z: number }; left: number; done: boolean } {
+  const left = Math.max(0, params.left);
+  const alpha = left <= 1e-6 ? 1 : Math.min(1, params.dt / left);
+  const nextLeft = Math.max(0, left - params.dt);
+  return {
+    vel: {
+      x: params.vel.x + (params.target.vx - params.vel.x) * alpha,
+      y: params.vel.y + (params.target.vy - params.vel.y) * alpha,
+      z: params.vel.z + (params.target.vz - params.vel.z) * alpha,
+    },
+    left: nextLeft,
+    done: nextLeft <= 0,
+  };
+}
+
 export function launchGrabbedEnemy(params: {
   enemy: { x: number; z: number };
   aimX: number;

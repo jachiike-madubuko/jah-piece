@@ -12,7 +12,10 @@ import {
   gomuArmShoulderOffset,
   gomuDrawnArms,
   gomuHeldGrabHeight,
+  gomuHoldWalkDelta,
   gomuLaunchHitsEnemy,
+  gomuSceneryHoldAnchor,
+  stepGomuLaunchRelease,
   gomuPointInCameraFov,
   gomuRockGrabKeepsWorldPose,
   gomuShouldDropArms,
@@ -239,6 +242,92 @@ test('the right arm starts on the captain right shoulder at spawn facing', () =>
   const left = gomuArmShoulderOffset('left', Math.PI, 0.225);
   assert.ok(right.x > 0.1, 'facing north, the right shoulder sits on +X');
   assert.ok(left.x < -0.1, 'facing north, the left shoulder sits on -X');
+});
+
+test('a scenery hold does not move the captain by spring pull', () => {
+  const held = gomuHoldWalkDelta({
+    walkDx: 0.12,
+    walkDz: -0.4,
+    springVx: 18,
+    springVz: 22,
+    dt: 0.05,
+    grappleActive: true,
+  });
+  assert.equal(held.dx, 0.12);
+  assert.equal(held.dz, -0.4);
+});
+
+test('opposite two-arm scenery holds keep a taut anchor instead of the midpoint', () => {
+  const player = { x: 0, y: 2, z: 0 };
+  const anchor = gomuSceneryHoldAnchor(player, {
+    left: { grabbed: true, kind: 'scenery', target: { x: -8, y: 6, z: 0 } },
+    right: { grabbed: true, kind: 'scenery', target: { x: 8, y: 6, z: 0 } },
+  });
+  assert.ok(anchor, 'two scenery holds must keep a live anchor');
+  assert.ok(Math.hypot(anchor!.x - player.x, anchor!.z - player.z) > 6, 'the hold point must stay on an arm, not the slack midpoint');
+});
+
+test('X release spends a short window reaching the launch numbers', () => {
+  const launch = computeGomuForwardLaunch({
+    yaw: 0,
+    tension: 8,
+    charge: 0.4,
+    bothArms: true,
+    grabHeight: 3.4,
+  });
+  const first = stepGomuLaunchRelease({
+    vel: { x: 0, y: 0, z: 0 },
+    target: launch,
+    left: 0.14,
+    dt: 1 / 60,
+  });
+  const firstSpeed = Math.hypot(first.vel.x, first.vel.y, first.vel.z);
+  const launchSpeed = Math.hypot(launch.vx, launch.vy, launch.vz);
+  assert.ok(firstSpeed < launchSpeed * 0.55, 'the first release frame must not jump to full launch speed');
+  let vel = first.vel;
+  let left = first.left;
+  for (let i = 0; i < 20 && left > 0; i += 1) {
+    const next = stepGomuLaunchRelease({ vel, target: launch, left, dt: 1 / 60 });
+    vel = next.vel;
+    left = next.left;
+  }
+  assert.ok(Math.abs(vel.z - launch.vz) < 0.05, 'release must finish on the facing launch numbers');
+  assert.ok(Math.abs(vel.y - launch.vy) < 0.05, 'release must finish on the grab-height lift');
+});
+
+test('launch still scales with tension, both arms, and grab height', () => {
+  const slack = computeGomuForwardLaunch({
+    yaw: 0,
+    tension: 2,
+    charge: 0,
+    bothArms: false,
+    grabHeight: 0.55,
+  });
+  const taut = computeGomuForwardLaunch({
+    yaw: 0,
+    tension: 10,
+    charge: 0,
+    bothArms: false,
+    grabHeight: 0.55,
+  });
+  const both = computeGomuForwardLaunch({
+    yaw: 0,
+    tension: 10,
+    charge: 0,
+    bothArms: true,
+    grabHeight: 0.55,
+  });
+  const high = computeGomuForwardLaunch({
+    yaw: 0,
+    tension: 10,
+    charge: 0,
+    bothArms: true,
+    grabHeight: 4.2,
+  });
+  assert.ok(Math.hypot(taut.vx, taut.vy, taut.vz) > Math.hypot(slack.vx, slack.vy, slack.vz) + 4);
+  assert.ok(Math.hypot(both.vx, both.vy, both.vz) > Math.hypot(taut.vx, taut.vy, taut.vz) + 3);
+  assert.ok(high.vy > both.vy + 4);
+  assert.ok(high.vz > 6);
 });
 
 test('launch grows with wind-back tension', () => {

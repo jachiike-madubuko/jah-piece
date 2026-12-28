@@ -128,6 +128,7 @@ export interface SimWorldState {
   gomuSightNdc: { x: number; y: number } | null;
   gomuTension: number;
   gomuLaunchCharge: number;
+  gomuLaunchRelease: { vx: number; vy: number; vz: number; left: number } | null;
   gomuLaunchStruck: string[];
   gomuHeldRock: {
     id: string;
@@ -257,6 +258,7 @@ export function createInitialSimState(): SimWorldState {
     gomuSightNdc: null,
     gomuTension: 0,
     gomuLaunchCharge: 0,
+    gomuLaunchRelease: null,
     gomuLaunchStruck: [],
     gomuHeldRock: null,
     gomuAim: {
@@ -337,6 +339,7 @@ export function resetTransientCombatSim(sim: SimWorldState = simWorld): void {
   sim.gomuSightNdc = null;
   sim.gomuTension = 0;
   sim.gomuLaunchCharge = 0;
+  sim.gomuLaunchRelease = null;
   sim.gomuLaunchStruck = [];
   sim.gomuHeldRock = null;
   sim.gomuAim = {

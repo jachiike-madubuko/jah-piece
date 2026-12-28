@@ -100,11 +100,13 @@ import {
   stepGearStamina,
   stepGomuArmTrigger,
   gomuGrabEffect,
-  gomuAimSceneryPullTarget,
+  gomuSceneryHoldAnchor,
   gomuDrawnArms,
   gomuShouldDropArms,
   gomuRockGrabKeepsWorldPose,
   stepGomuLaunchCharge,
+  stepGomuLaunchRelease,
+  GOMU_LAUNCH_RELEASE_SEC,
   gomuLaunchHitsEnemy,
   computeGomuForwardLaunch,
   gomuHeldGrabHeight,
@@ -2526,27 +2528,18 @@ function WorldSimulationController() {
           }
         }
 
-        const sceneryPull = gomuAimSceneryPullTarget(simWorld.gomuArms);
+        const sceneryHold = gomuSceneryHoldAnchor(simWorld.playerPos, simWorld.gomuArms);
         const drawnArm = simWorld.gomuArms.left.grabbed
           ? simWorld.gomuArms.left
           : simWorld.gomuArms.right.grabbed
             ? simWorld.gomuArms.right
             : null;
-        if (sceneryPull) {
-          simWorld.gomuGrappleAnchor = sceneryPull;
+        if (sceneryHold) {
+          simWorld.gomuGrappleAnchor = sceneryHold;
           simWorld.gomuGrappleActive = true;
-          simWorld.gomuArmEndPos = { ...sceneryPull };
+          simWorld.gomuArmEndPos = { ...sceneryHold };
           simWorld.gomuArmMode = 'rocket';
-          simWorld.gomuTension = gomuTetherTension(simWorld.playerPos, sceneryPull);
-          const pulled = stepElasticSpringPull({
-            playerPos: simWorld.playerPos,
-            playerVel: simWorld.playerVel,
-            anchorPos: sceneryPull,
-            profile: { ...gomuProfile, springK: gomuProfile.springK * 0.28 },
-            dt,
-          });
-          simWorld.playerVel.x = pulled.vx * 0.22;
-          simWorld.playerVel.z = pulled.vz * 0.22;
+          simWorld.gomuTension = gomuTetherTension(simWorld.playerPos, sceneryHold);
         } else if (simWorld.gomuHeldRock?.held) {
           for (const arm of [simWorld.gomuArms.right, simWorld.gomuArms.left]) {
             if (arm.grabbed && arm.kind === 'rock') {
@@ -2627,9 +2620,12 @@ function WorldSimulationController() {
             grabHeight: gomuHeldGrabHeight(simWorld.playerPos.y, simWorld.gomuArms),
             tuning: loadGomuSlingTuning(),
           });
-          simWorld.playerVel.x = launch.vx;
-          simWorld.playerVel.y = launch.vy;
-          simWorld.playerVel.z = launch.vz;
+          simWorld.gomuLaunchRelease = {
+            vx: launch.vx,
+            vy: launch.vy,
+            vz: launch.vz,
+            left: GOMU_LAUNCH_RELEASE_SEC,
+          };
           simWorld.playerGrounded = false;
           simWorld.gomuGrappleActive = false;
           simWorld.gomuGrappleAnchor = null;
@@ -2642,6 +2638,20 @@ function WorldSimulationController() {
           simWorld.gomuLaunchCharge = 0;
           simWorld.jumpBufferTimer = 0;
           soundFx.playJump();
+        }
+        if (simWorld.gomuLaunchRelease) {
+          const released = stepGomuLaunchRelease({
+            vel: simWorld.playerVel,
+            target: simWorld.gomuLaunchRelease,
+            left: simWorld.gomuLaunchRelease.left,
+            dt,
+          });
+          simWorld.playerVel.x = released.vel.x;
+          simWorld.playerVel.y = released.vel.y;
+          simWorld.playerVel.z = released.vel.z;
+          simWorld.gomuLaunchRelease = released.done
+            ? null
+            : { ...simWorld.gomuLaunchRelease, left: released.left };
         }
         if (
           gomuShouldDropArms({
@@ -2839,13 +2849,16 @@ function WorldSimulationController() {
 
         if (!simWorld.gomuGrappleActive) {
           const airborne = !simWorld.playerGrounded || simWorld.playerPos.y > terrainHere + 0.45;
-          const carried = stepGomuCarryMomentum({
-            vx: simWorld.playerVel.x,
-            vz: simWorld.playerVel.z,
-            dt,
-            grounded: !airborne,
-            attached: false,
-          });
+          const releasing = Boolean(simWorld.gomuLaunchRelease);
+          const carried = releasing
+            ? { vx: simWorld.playerVel.x, vz: simWorld.playerVel.z }
+            : stepGomuCarryMomentum({
+                vx: simWorld.playerVel.x,
+                vz: simWorld.playerVel.z,
+                dt,
+                grounded: !airborne,
+                attached: false,
+              });
           simWorld.playerVel.x = carried.vx;
           simWorld.playerVel.z = carried.vz;
           if (airborne) {
@@ -3051,7 +3064,7 @@ function WorldSimulationController() {
         }
 
         // Gravity / Glide descent (with boss mid-air dash hover damping)
-        if (!simWorld.playerGrounded) {
+        if (!simWorld.playerGrounded && !simWorld.gomuLaunchRelease) {
           if (simWorld.playerMode === 'glide' && simWorld.staminaLive > 2) {
             simWorld.playerVel.y = Math.max(-2.1, simWorld.playerVel.y - 6.5 * dt);
             simWorld.staminaLive = Math.max(0, simWorld.staminaLive - 10 * dt);
