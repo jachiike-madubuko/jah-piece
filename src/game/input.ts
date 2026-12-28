@@ -31,9 +31,13 @@ export interface InputSnapshot {
   jumpJustPressed: boolean;
   jumpHeld: boolean;
   interactJustPressed: boolean;
+  ultimateJustPressed: boolean;
   combatJustPressed: boolean;
   dodgeJustPressed: boolean;
   attackJustPressed: boolean; // J / PS5 Attack
+  heavyJustPressed: boolean; // H / PS5 Triangle heavy
+  blockHeld: boolean;
+  blockJustPressed: boolean;
   power1JustPressed: boolean; // K / PS5 Power 1
   power2JustPressed: boolean; // L / PS5 Power 2
   teamComboJustPressed: boolean; // I / PS5 Team Combo
@@ -798,8 +802,7 @@ export class InputController {
 
         const pressed = ctrl.buttons;
         const touchpadJustPressed =
-          (Boolean(pressed[17]) && !Boolean(this.prevGamepadButtons[17])) ||
-          (Boolean(pressed[8]) && !Boolean(this.prevGamepadButtons[8]));
+          Boolean(pressed[8]) && !Boolean(this.prevGamepadButtons[8]);
         gpEval = evaluateGamepadFrame({
           pressed,
           prevPressed: this.prevGamepadButtons,
@@ -893,10 +896,17 @@ export class InputController {
       jumpHeld,
       jumpJustReleased,
       interactJustPressed:
+        this.isKeyboardActionJustPressed('interact') ||
+        this.isKeyboardActionJustPressed('ultimateInteract') ||
+        Boolean(gpJust?.interact),
+      ultimateJustPressed:
         this.isKeyboardActionJustPressed('ultimateInteract') || Boolean(gpJust?.ultimateInteract),
       combatJustPressed: this.justPressed.has('KeyB'),
       dodgeJustPressed: this.isKeyboardActionJustPressed('dodge') || Boolean(gpJust?.dodge),
       attackJustPressed: this.isKeyboardActionJustPressed('attack') || Boolean(gpJust?.attack),
+      heavyJustPressed: this.isKeyboardActionJustPressed('heavy') || Boolean(gpJust?.heavy),
+      blockHeld: this.isKeyboardActionHeld('block') || Boolean(gpHeld?.block),
+      blockJustPressed: this.isKeyboardActionJustPressed('block') || Boolean(gpJust?.block),
       power1JustPressed: this.isKeyboardActionJustPressed('power1') || Boolean(gpJust?.power1),
       power2JustPressed:
         !this.gomuOnFootArms &&

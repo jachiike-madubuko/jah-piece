@@ -5,7 +5,9 @@ import {
   GOMU_GATLING_TOTAL_HITS,
   advanceGomuComboStep,
   isGomuUser,
+  resolveGomuNeutralHeavy,
 } from './gomuCombat';
+import { COMBO_KNOCKUP_LIFT } from './padCombat';
 import {
   BuildableBlueprint,
   BountyTierData,
@@ -601,7 +603,8 @@ export interface GameStoreState {
   tickIslandGruntAggro: () => void;
   tryStrikeIdleGrunt: () => boolean;
   openBossEncounterDialogue: (encounterId: string) => void;
-  openWorldAttack: (powerId?: string) => void;
+  openWorldAttack: (powerId?: string, opts?: { heavy?: boolean }) => void;
+  openWorldComboKnockUp: () => void;
   openWorldTeamCombo: () => void;
   openWorldDodge: (
     dirX?: number,
@@ -3488,7 +3491,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     get().openStoryBeatModal(beatId);
   },
 
-  openWorldAttack: (powerId) => {
+  openWorldAttack: (powerId, opts) => {
     const state = get();
     if (!state.openWorldFight || state.phase !== 'playing') {
       if (state.phase === 'playing' && !state.openWorldFight) get().tryStrikeIdleGrunt();
@@ -3497,6 +3500,18 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const actor = getActiveCrewMember(state.db, state.activeCrewId);
     const weapon = state.db.weapons.find((w) => w.id === actor.weaponId) ?? state.db.weapons[0];
     const power = powerId ? state.db.powers.find((p) => p.id === powerId) : undefined;
+    const heavy = Boolean(opts?.heavy);
+    let gomuHeavySpec: ReturnType<typeof resolveGomuNeutralHeavy>['spec'] = null;
+    if (heavy) {
+      if (!isGomuUser(actor)) return;
+      const resolved = resolveGomuNeutralHeavy({
+        gear: simWorld.gomuGear,
+        grounded: simWorld.playerGrounded,
+        comboStep: simWorld.gomuComboStep,
+      });
+      if (!resolved.fired || !resolved.spec) return;
+      gomuHeavySpec = resolved.spec;
+    }
 
     if (power && simWorld.staminaLive < power.staminaCost) {
       state.pushToast(`Not enough Stamina for ${power.name} (need ${power.staminaCost})!`, 'crimson');
@@ -3568,7 +3583,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const locked = state.lockOnEnabled
         ? res.fight.enemies.find((e) => e.id === state.lockedTargetId && e.hp > 0)
         : res.fight.enemies.find((e) => e.hp > 0);
-      const isBasic = !power || power.id === 'pwr-cutlass-gale-cut';
+      const isBasic = !heavy && (!power || power.id === 'pwr-cutlass-gale-cut');
       const isGatling = power?.id === 'pwr-gale-palm';
       const isBazooka = power?.id === 'pwr-twin-tide-volley';
 
@@ -3593,6 +3608,13 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         if (step >= 2) {
           state.pushToast(`${spec.label}! (Combo x${step + 1})`, step === 3 ? 'gold' : 'teal');
         }
+      } else if (gomuHeavySpec) {
+        comboDamageMult = gomuHeavySpec.damageMult;
+        comboReachMult = gomuHeavySpec.reachMult;
+        comboHeavy = true;
+        armMode = 'bazooka';
+        simWorld.gomuComboLastHitTime = simWorld.elapsedTime;
+        state.pushToast(`${gomuHeavySpec.label}!`, 'gold');
       } else if (isGatling) {
         // Multi-hit flurry: queue remaining rapid rubber-fist hits in OceanWorld useFrame
         simWorld.gomuGatlingHitsLeft = GOMU_GATLING_TOTAL_HITS - 1;
@@ -3685,6 +3707,36 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       lockedTargetId: nextLockId,
       lockedTargetLabel: nextLockLabel,
     });
+  },
+
+  openWorldComboKnockUp: () => {
+    const state = get();
+    if (!state.openWorldFight || state.phase !== 'playing') return;
+    const actor = getActiveCrewMember(state.db, state.activeCrewId);
+    if (!isGomuUser(actor)) return;
+    const living = state.openWorldFight.enemies.filter((e) => e.hp > 0);
+    if (living.length === 0) return;
+    const locked = state.lockOnEnabled
+      ? living.find((e) => e.id === state.lockedTargetId)
+      : undefined;
+    const target =
+      locked ??
+      living.reduce((best, cur) => {
+        const dbest = Math.hypot(best.x - simWorld.playerPos.x, best.z - simWorld.playerPos.z);
+        const dcur = Math.hypot(cur.x - simWorld.playerPos.x, cur.z - simWorld.playerPos.z);
+        return dcur < dbest ? cur : best;
+      }, living[0]);
+    const dist = Math.hypot(target.x - simWorld.playerPos.x, target.z - simWorld.playerPos.z);
+    if (dist > 4.2) return;
+    set({
+      openWorldFight: {
+        ...state.openWorldFight,
+        enemies: state.openWorldFight.enemies.map((e) =>
+          e.id === target.id ? { ...e, kbLift: Math.max(e.kbLift ?? 0, COMBO_KNOCKUP_LIFT) } : e,
+        ),
+      },
+    });
+    state.pushToast('Knock-up!', 'gold');
   },
 
   openWorldTeamCombo: () => {
@@ -4055,9 +4107,16 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         playerPos: targetPos,
         isActivePlayerTarget: isPlayerTarget,
         classKitsDb: state.db.classKits,
+        blockHeld: isPlayerTarget && simWorld.blockHeld,
+        blockHeldSeconds: isPlayerTarget
+          ? Math.max(0, simWorld.elapsedTime - simWorld.blockPressedAt)
+          : 0,
       });
       fight = atk.fight;
       if (atk.perfectDodged) dodgedAny = true;
+      if (atk.perfectParried) {
+        state.pushToast('PERFECT PARRY!', 'gold');
+      }
 
       if (atk.damageToPlayer > 0) {
         crewMutated = true;

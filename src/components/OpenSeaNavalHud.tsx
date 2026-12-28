@@ -98,7 +98,7 @@ export function OpenSeaNavalHud() {
   const kSpyglass = getActionPromptBadge(controlSettings, 'navalSpyglass', activeDevice);
   const kSailUp = getActionPromptBadge(controlSettings, 'sailUp', activeDevice);
   const kSailDown = getActionPromptBadge(controlSettings, 'sailDown', activeDevice);
-  const kBoard = getActionPromptBadge(controlSettings, 'ultimateInteract', activeDevice);
+  const kBoard = getActionPromptBadge(controlSettings, 'interact', activeDevice);
 
   useEffect(() => {
     if (phase !== 'playing' || !isSailing || activePanel) return;

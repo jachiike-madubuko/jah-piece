@@ -544,6 +544,26 @@ export const GOMU_BASIC_COMBO: readonly GomuComboStepSpec[] = [
   { step: 3, label: 'Jet Bazooka Finisher', damageMult: 1.65, reachMult: 1.35, armMode: 'bazooka', heavyKnockback: true },
 ];
 
+export const GOMU_BASE_HEAVY = {
+  catalogId: 'c-base-02',
+  label: 'Gomu Heavy',
+  damageMult: 1.55,
+  reachMult: 1.28,
+  heavyKnockback: true,
+};
+
+/** Catalog c-base-02: one grounded Base heavy. Does not advance the Square wrap. */
+export function resolveGomuNeutralHeavy(params: {
+  gear: GearState;
+  grounded: boolean;
+  comboStep: number;
+}): { fired: boolean; spec: typeof GOMU_BASE_HEAVY | null; comboStep: number } {
+  if (params.gear !== 'BASE' || !params.grounded) {
+    return { fired: false, spec: null, comboStep: params.comboStep };
+  }
+  return { fired: true, spec: GOMU_BASE_HEAVY, comboStep: params.comboStep };
+}
+
 export const GOMU_COMBO_WINDOW_SEC = 1.45;
 export const GOMU_GATLING_TOTAL_HITS = 5;
 export const GOMU_GATLING_TICK_SEC = 0.085;

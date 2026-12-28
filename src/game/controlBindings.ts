@@ -16,11 +16,14 @@ export type ControlContext = 'on-foot' | 'naval' | 'global';
 export type ControlActionId =
   // Combat
   | 'attack'
+  | 'heavy'
   | 'power1'
   | 'power2'
   | 'teamCombo'
   | 'dodge'
+  | 'block'
   | 'ultimateInteract'
+  | 'interact'
   | 'aimToggle'
   | 'targetPrev'
   | 'targetNext'
@@ -67,6 +70,8 @@ export interface GamepadBinding {
   button: GamepadButtonIndex;
   /** Optional modifier button held while pressing `button` (e.g. L1 + Triangle). */
   modifier?: GamepadButtonIndex | null;
+  /** Optional second modifier for three-button chords (e.g. L1 + R1 + Triangle). */
+  modifier2?: GamepadButtonIndex | null;
 }
 
 export interface ActionBindingEntry {
@@ -105,7 +110,7 @@ export interface ControlActionDef {
   supportsHold?: boolean;
 }
 
-export const CONTROLS_STORAGE_KEY = 'jahpiece_controls_v1';
+export const CONTROLS_STORAGE_KEY = 'jahpiece_controls_v2';
 
 export const DUALSENSE_BUTTON_META: Record<
   GamepadButtonIndex,
@@ -142,6 +147,13 @@ export const CONTROL_ACTION_DEFS: ControlActionDef[] = [
     context: 'on-foot',
   },
   {
+    id: 'heavy',
+    label: 'Heavy Attack',
+    description: 'Grounded heavy strike',
+    category: 'combat',
+    context: 'on-foot',
+  },
+  {
     id: 'power1',
     label: 'Power Slot 1',
     description: 'First signature skill (hold to preview range)',
@@ -173,9 +185,24 @@ export const CONTROL_ACTION_DEFS: ControlActionDef[] = [
     context: 'on-foot',
   },
   {
+    id: 'block',
+    label: 'Block',
+    description: 'Hold to block. A timed press can perfect-parry.',
+    category: 'combat',
+    context: 'on-foot',
+    supportsHold: true,
+  },
+  {
     id: 'ultimateInteract',
-    label: 'Boss Ultimate / Interact',
-    description: 'Fire Boss Ultimate at 100% meter or interact with world prompts',
+    label: 'Boss Ultimate',
+    description: 'Fire Boss Ultimate at 100% meter',
+    category: 'combat',
+    context: 'on-foot',
+  },
+  {
+    id: 'interact',
+    label: 'Interact',
+    description: 'Interact with world prompts, crates, crew, and the ship',
     category: 'combat',
     context: 'on-foot',
   },
@@ -316,11 +343,14 @@ export const CONTROL_ACTION_DEFS: ControlActionDef[] = [
 
 const BASE_KEYBOARD_BINDINGS: Record<ControlActionId, { keyboard: string; keyboardAlt?: string[] }> = {
   attack: { keyboard: 'KeyJ' },
+  heavy: { keyboard: 'KeyH' },
   power1: { keyboard: 'KeyK' },
   power2: { keyboard: 'KeyL' },
   teamCombo: { keyboard: 'KeyI' },
   dodge: { keyboard: 'KeyU', keyboardAlt: ['ControlLeft'] },
+  block: { keyboard: 'KeyC' },
   ultimateInteract: { keyboard: 'KeyF' },
+  interact: { keyboard: 'KeyF' },
   aimToggle: { keyboard: 'KeyR' },
   targetPrev: { keyboard: 'KeyQ' },
   targetNext: { keyboard: 'KeyE' },
@@ -367,14 +397,17 @@ export const CONTROL_PRESETS: Record<Exclude<ControlPresetId, 'custom'>, Control
   ps5_action_brawler: {
     id: 'ps5_action_brawler',
     name: 'PS5 Action-Brawler',
-    summary: '□ Attack · R1/R2 Powers · ○ Dodge · ✕ Jump · △ Ultimate/Interact · D-Pad Crew',
+    summary: '□ Light · △ Heavy · ○ Dodge · L1 Block · R1/R2 Skills · L1+R1+△ Ultimate · Pad Interact · ✕ Jump',
     bindings: makeBindings({
       attack: { button: 2 }, // Square
+      heavy: { button: 3 }, // Triangle
       power1: { button: 5 }, // R1
       power2: { button: 7 }, // R2
       teamCombo: { button: 5, modifier: 4 }, // L1 + R1
       dodge: { button: 1 }, // Circle
-      ultimateInteract: { button: 3 }, // Triangle
+      block: { button: 4 }, // L1
+      ultimateInteract: { button: 3, modifier: 4, modifier2: 5 }, // L1 + R1 + Triangle
+      interact: { button: 17 }, // Touchpad
       aimToggle: { button: 11 }, // R3
       targetPrev: { button: 14, modifier: 4 }, // L1 + D-Left
       targetNext: { button: 6 }, // L2
@@ -402,11 +435,14 @@ export const CONTROL_PRESETS: Record<Exclude<ControlPresetId, 'custom'>, Control
     summary: 'R1 Attack · R2/L2 Powers · ○ Dodge · L1 Sprint · □ Ultimate/Interact · R3 Lock',
     bindings: makeBindings({
       attack: { button: 5 }, // R1
+      heavy: null,
       power1: { button: 7 }, // R2
       power2: { button: 6 }, // L2
       teamCombo: { button: 7, modifier: 4 }, // L1 + R2
       dodge: { button: 1 }, // Circle
+      block: null,
       ultimateInteract: { button: 2 }, // Square
+      interact: { button: 17 }, // Touchpad
       aimToggle: { button: 11 }, // R3
       targetPrev: { button: 3, modifier: 4 }, // L1 + Triangle
       targetNext: { button: 3 }, // Triangle
@@ -434,11 +470,14 @@ export const CONTROL_PRESETS: Record<Exclude<ControlPresetId, 'custom'>, Control
     summary: '□ Attack · △ Power 1 · L1+□ Power 2 · L1+△ Combo · R1 Ultimate · R2 Sprint',
     bindings: makeBindings({
       attack: { button: 2 }, // Square
+      heavy: null,
       power1: { button: 3 }, // Triangle
       power2: { button: 2, modifier: 4 }, // L1 + Square
       teamCombo: { button: 3, modifier: 4 }, // L1 + Triangle
       dodge: { button: 1 }, // Circle
+      block: null,
       ultimateInteract: { button: 5 }, // R1
+      interact: { button: 17 }, // Touchpad
       aimToggle: { button: 11 }, // R3
       targetPrev: { button: 8 }, // Create
       targetNext: { button: 6 }, // L2
@@ -498,16 +537,33 @@ export function applyControlPreset(
   };
 }
 
+function gamepadModifierList(binding: GamepadBinding): GamepadButtonIndex[] {
+  const mods: GamepadButtonIndex[] = [];
+  if (binding.modifier !== undefined && binding.modifier !== null) mods.push(binding.modifier);
+  if (
+    binding.modifier2 !== undefined &&
+    binding.modifier2 !== null &&
+    binding.modifier2 !== binding.modifier &&
+    binding.modifier2 !== binding.button
+  ) {
+    mods.push(binding.modifier2);
+  }
+  return mods;
+}
+
 export function formatGamepadBinding(binding: GamepadBinding | null, compact = false): string {
   if (!binding) return 'Unbound';
   const primary = DUALSENSE_BUTTON_META[binding.button];
   const btnText = compact ? primary?.short ?? `B${binding.button}` : primary?.glyph ?? `B${binding.button}`;
-  if (binding.modifier !== undefined && binding.modifier !== null) {
-    const mod = DUALSENSE_BUTTON_META[binding.modifier];
-    const modText = compact ? mod?.short ?? `B${binding.modifier}` : mod?.glyph ?? `B${binding.modifier}`;
-    return `${modText}+${btnText}`;
-  }
-  return btnText;
+  const mods = gamepadModifierList(binding);
+  if (mods.length === 0) return btnText;
+  const modText = mods
+    .map((idx) => {
+      const mod = DUALSENSE_BUTTON_META[idx];
+      return compact ? mod?.short ?? `B${idx}` : mod?.glyph ?? `B${idx}`;
+    })
+    .join('+');
+  return `${modText}+${btnText}`;
 }
 
 export function formatKeyboardCode(code: string): string {
@@ -561,7 +617,11 @@ export function gamepadBindingsEqual(
 ): boolean {
   if (!a && !b) return true;
   if (!a || !b) return false;
-  return a.button === b.button && (a.modifier ?? null) === (b.modifier ?? null);
+  return (
+    a.button === b.button &&
+    (a.modifier ?? null) === (b.modifier ?? null) &&
+    (a.modifier2 ?? null) === (b.modifier2 ?? null)
+  );
 }
 
 /**
@@ -595,7 +655,11 @@ export function rebindGamepadAction(
   nextBindings[actionId] = {
     ...nextBindings[actionId],
     gamepad: newBinding
-      ? { button: newBinding.button, modifier: newBinding.modifier ?? null }
+      ? {
+          button: newBinding.button,
+          modifier: newBinding.modifier ?? null,
+          modifier2: newBinding.modifier2 ?? null,
+        }
       : null,
   };
 
@@ -667,35 +731,60 @@ export function evaluateGamepadFrame(params: {
   const justPressed = {} as Record<ControlActionId, boolean>;
   const held = {} as Record<ControlActionId, boolean>;
 
-  // Track which (context, button) pairs were consumed by a chord on this frame
+  // Track buttons consumed by a chord so shorter chords and singles do not also fire.
   const chordConsumed = new Set<string>();
   const chordHeldConsumed = new Set<string>();
 
-  // Pass 1: evaluate chord bindings first so they take priority over single-button bindings
-  for (const def of CONTROL_ACTION_DEFS) {
+  const chordDefs = CONTROL_ACTION_DEFS.filter((def) => {
     const gp = settings.bindings[def.id]?.gamepad;
-    if (!gp || gp.modifier === undefined || gp.modifier === null) continue;
-    const modDown = Boolean(pressed[gp.modifier]);
-    const btnDown = Boolean(pressed[gp.button]);
-    const wasComboDown = Boolean(prevPressed[gp.modifier]) && Boolean(prevPressed[gp.button]);
-    const isDown = modDown && btnDown;
-    const isEdge = isDown && !wasComboDown;
-    held[def.id] = isDown;
+    return Boolean(gp && gamepadModifierList(gp).length > 0);
+  }).sort((a, b) => {
+    const aMods = gamepadModifierList(settings.bindings[a.id]!.gamepad!).length;
+    const bMods = gamepadModifierList(settings.bindings[b.id]!.gamepad!).length;
+    return bMods - aMods;
+  });
+
+  const chordButtons = (gp: GamepadBinding): GamepadButtonIndex[] => [
+    gp.button,
+    ...gamepadModifierList(gp),
+  ];
+
+  const markConsumed = (set: Set<string>, context: string, buttons: GamepadButtonIndex[]) => {
+    for (const btn of buttons) {
+      set.add(`${context}:${btn}`);
+      set.add(`global:${btn}`);
+    }
+  };
+
+  const isConsumed = (set: Set<string>, context: string, buttons: GamepadButtonIndex[]) =>
+    buttons.some(
+      (btn) => set.has(`${context}:${btn}`) || (context === 'global' && set.has(`global:${btn}`)),
+    );
+
+  // Pass 1: longer chords first so L1+R1+Triangle wins over L1+R1 and Triangle.
+  for (const def of chordDefs) {
+    const gp = settings.bindings[def.id]!.gamepad!;
+    const mods = gamepadModifierList(gp);
+    const buttons = chordButtons(gp);
+    const isDown = Boolean(pressed[gp.button]) && mods.every((mod) => Boolean(pressed[mod]));
+    const wasComboDown =
+      Boolean(prevPressed[gp.button]) && mods.every((mod) => Boolean(prevPressed[mod]));
+    const blockedByLonger = isConsumed(chordHeldConsumed, def.context, buttons);
+    const isEdge = isDown && !wasComboDown && !blockedByLonger;
+    held[def.id] = isDown && !blockedByLonger;
     justPressed[def.id] = isEdge;
-    if (isDown) {
-      chordHeldConsumed.add(`${def.context}:${gp.button}`);
-      chordHeldConsumed.add(`global:${gp.button}`);
+    if (held[def.id]) {
+      markConsumed(chordHeldConsumed, def.context, buttons);
     }
     if (isEdge) {
-      chordConsumed.add(`${def.context}:${gp.button}`);
-      chordConsumed.add(`global:${gp.button}`);
+      markConsumed(chordConsumed, def.context, buttons);
     }
   }
 
   // Pass 2: evaluate single-button bindings (skipping if consumed by a chord in same context)
   for (const def of CONTROL_ACTION_DEFS) {
     const gp = settings.bindings[def.id]?.gamepad;
-    if (gp && gp.modifier !== undefined && gp.modifier !== null) continue;
+    if (gp && gamepadModifierList(gp).length > 0) continue;
     if (!gp) {
       held[def.id] = false;
       justPressed[def.id] = false;
@@ -737,17 +826,17 @@ export function captureGamepadRebindInput(
 
   // Check if a shoulder/trigger modifier (L1=4, R1=5, L2=6, R2=7) was ALREADY held before this press
   const modifierCandidates: GamepadButtonIndex[] = [4, 6, 5, 7];
-  let heldModifier: GamepadButtonIndex | null = null;
+  const heldModifiers: GamepadButtonIndex[] = [];
   for (const modIdx of modifierCandidates) {
     if (modIdx !== newlyPressed && pressed[modIdx] && prevPressed[modIdx]) {
-      heldModifier = modIdx;
-      break;
+      heldModifiers.push(modIdx);
     }
   }
 
   return {
     button: newlyPressed,
-    modifier: heldModifier,
+    modifier: heldModifiers[0] ?? null,
+    ...(heldModifiers[1] !== undefined ? { modifier2: heldModifiers[1] } : {}),
   };
 }
 
@@ -818,7 +907,16 @@ export function sanitizeControlSettings(raw: unknown): ControlSettings {
           gObj.modifier !== gObj.button
             ? (gObj.modifier as GamepadButtonIndex)
             : null;
-        gamepad = { button: gObj.button as GamepadButtonIndex, modifier: mod };
+        const mod2 =
+          typeof gObj.modifier2 === 'number' &&
+          Number.isInteger(gObj.modifier2) &&
+          gObj.modifier2 >= 0 &&
+          gObj.modifier2 <= 17 &&
+          gObj.modifier2 !== gObj.button &&
+          gObj.modifier2 !== mod
+            ? (gObj.modifier2 as GamepadButtonIndex)
+            : null;
+        gamepad = { button: gObj.button as GamepadButtonIndex, modifier: mod, modifier2: mod2 };
       }
     }
 

@@ -102,10 +102,10 @@ test('resolvePromptForDevice adapts primary glyph to active input device and cus
   const settings = createDefaultControlSettings('ps5_action_brawler');
   const kbPrompt = resolvePromptForDevice('ultimateInteract', settings, 'keyboard');
   assert.equal(kbPrompt.primary, 'F');
-  assert.equal(kbPrompt.secondary, '△');
+  assert.equal(kbPrompt.secondary, 'L1+R1+△');
 
   const ps5Prompt = resolvePromptForDevice('ultimateInteract', settings, 'gamepad');
-  assert.equal(ps5Prompt.primary, '△');
+  assert.equal(ps5Prompt.primary, 'L1+R1+△');
   assert.equal(ps5Prompt.secondary, 'F');
 
   settings.bindings.ultimateInteract.keyboard = 'KeyG';

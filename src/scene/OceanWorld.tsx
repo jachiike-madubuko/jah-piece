@@ -77,6 +77,7 @@ import {
   isPositionInsideBossTelegraph,
   normalizeAngle,
 } from '../game/openWorldCombat';
+import { resolveCrossAction, routePadUltimateOrInteract } from '../game/padCombat';
 import { resolveMeleeStrikeProfile } from '../game/meleeStrike';
 import {
   KNOCKBACK_DAMPING_RATE,
@@ -104,6 +105,7 @@ import {
   gomuDrawnArms,
   gomuShouldDropArms,
   gomuRockGrabKeepsWorldPose,
+  GOMU_COMBO_WINDOW_SEC,
   stepGomuLaunchCharge,
   stepGomuLaunchRelease,
   GOMU_LAUNCH_RELEASE_SEC,
@@ -1835,17 +1837,24 @@ function WorldSimulationController() {
       state.toggleTargetLock();
     }
 
-    if (inp.interactJustPressed && !state.activePanel) {
-      // Context-gated Boss Ultimate [F] on foot when 100/100 ready: suppresses triggerNearbyInteraction()
+    if ((inp.ultimateJustPressed || inp.interactJustPressed) && !state.activePanel) {
+      const keyboardCombined = inp.ultimateJustPressed && inp.interactJustPressed;
       const activeBossRt = state.openWorldFight?.bossEncounter;
-      if (!state.isSailing && activeBossRt) {
-        if (activeBossRt.ultimateCutsceneActive) {
-          return;
-        }
-        if (activeBossRt.ultimateReady) {
-          state.triggerBossUltimate();
-          return;
-        }
+      const routed = routePadUltimateOrInteract({
+        ultimatePressed: inp.ultimateJustPressed,
+        interactPressed: inp.interactJustPressed,
+        ultimateReady: Boolean(activeBossRt?.ultimateReady),
+        keyboardCombined,
+      });
+      if (!state.isSailing && activeBossRt?.ultimateCutsceneActive && routed.fireUltimate) {
+        return;
+      }
+      if (!state.isSailing && routed.fireUltimate) {
+        state.triggerBossUltimate();
+        return;
+      }
+      if (!routed.fireInteract) {
+        return;
       }
       if (state.isSailing) {
         const bonusesNow = computeCrewShipBonuses(state.db);
@@ -2180,7 +2189,26 @@ function WorldSimulationController() {
     } else {
       // ON-FOOT THIRD-PERSON MOVEMENT (Walk, Run, Jump, Climb, Glide, Swim + Dodge Dash)
       if (inp.jumpJustPressed) {
-        simWorld.jumpBufferTimer = 0.14;
+        const grabbing = Boolean(
+          simWorld.gomuGrappleActive ||
+            simWorld.gomuHeldRock?.held ||
+            simWorld.gomuArms.right.grabbed ||
+            simWorld.gomuArms.left.grabbed,
+        );
+        const cross = resolveCrossAction({
+          grabbing,
+          comboLastHitTime: simWorld.gomuComboLastHitTime,
+          now: simWorld.elapsedTime,
+          comboWindowSec: GOMU_COMBO_WINDOW_SEC,
+        });
+        if (cross === 'jump') {
+          simWorld.jumpBufferTimer = 0.14;
+        } else if (cross === 'knockup') {
+          simWorld.jumpBufferTimer = 0;
+          state.openWorldComboKnockUp();
+        } else {
+          simWorld.jumpBufferTimer = 0;
+        }
       } else {
         simWorld.jumpBufferTimer = Math.max(0, simWorld.jumpBufferTimer - dt);
       }
@@ -2695,6 +2723,10 @@ function WorldSimulationController() {
 
       // Open-World Free-Roam Team Combat Hotkeys (J Strike, K Power 1, L Power 2, I Burst, U/Ctrl Dodge, Q/E Lock Cycle; R handled in App.tsx)
       if (state.openWorldFight && !state.activePanel && !inBossCutscene) {
+        if (inp.blockJustPressed) {
+          simWorld.blockPressedAt = simWorld.elapsedTime;
+        }
+        simWorld.blockHeld = inp.blockHeld;
         if (state.lockOnEnabled) {
           if (inp.targetCyclePrevJustPressed) state.cycleLockOnTarget(-1);
           if (inp.targetCycleNextJustPressed) state.cycleLockOnTarget(1);
@@ -2746,6 +2778,9 @@ function WorldSimulationController() {
           if (inp.attackJustPressed) {
             state.openWorldAttack();
           }
+          if (inp.heavyJustPressed) {
+            state.openWorldAttack(undefined, { heavy: true });
+          }
           if (inp.power1JustPressed && slots.kPower) {
             state.openWorldAttack(slots.kPower.id);
           }
@@ -2756,6 +2791,8 @@ function WorldSimulationController() {
             state.openWorldTeamCombo();
           }
         }
+      } else {
+        simWorld.blockHeld = false;
       }
 
       const slope = getWorldTerrainSlope(islands, simWorld.playerPos.x, simWorld.playerPos.z);

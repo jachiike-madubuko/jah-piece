@@ -128,10 +128,10 @@ export const TUTORIAL_MISSIONS: TutorialMissionSpec[] = [
     rewardGold: 50,
     controlHints: [
       {
-        actionId: 'ultimateInteract',
+        actionId: 'interact',
         label: 'Interact / Gather',
         keyboardFallback: 'F',
-        ps5Fallback: '△ Triangle',
+        ps5Fallback: 'Touchpad',
         note: 'Collect crates, open chests, talk & board ship',
       },
       {
@@ -203,10 +203,10 @@ export const TUTORIAL_MISSIONS: TutorialMissionSpec[] = [
     rewardGold: 100,
     controlHints: [
       {
-        actionId: 'ultimateInteract',
+        actionId: 'interact',
         label: 'Board / Disembark Ship',
         keyboardFallback: 'F',
-        ps5Fallback: '△ Triangle',
+        ps5Fallback: 'Touchpad',
         note: 'Step aboard the Dawnbreaker at the north pier',
       },
       {
