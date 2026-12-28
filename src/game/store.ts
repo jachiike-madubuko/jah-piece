@@ -245,6 +245,7 @@ import {
   randomizePvpMatchup,
   resizeTeamSelection,
 } from './pvpArena';
+import { buildPracticeOpenWorldFight, stepPracticeDummies } from './practiceArena';
 import {
   TUTORIAL_ENCOUNTER_ID,
   TUTORIAL_ISLAND_ID,
@@ -494,6 +495,11 @@ export interface GameStoreState {
   pvpReturnPhase: 'title' | 'playing';
   pvpMatchResult: PvpMatchResult | null;
   pvpCampaignSnapshot: PvpCampaignSnapshot | null;
+
+  // Standalone practice arena (passive dummies, live pad)
+  practiceArenaActive: boolean;
+  practiceReturnPhase: 'title' | 'playing';
+  practiceCampaignSnapshot: PvpCampaignSnapshot | null;
 
   // Notifications & Centralized Activity Logbook
   toasts: ToastMessage[];
@@ -758,6 +764,10 @@ export interface GameStoreState {
   startPvpMatch: (overrideConfig?: PvpMatchConfig) => void;
   rematchPvp: () => void;
   exitPvpArena: (reopenLobby?: boolean) => void;
+
+  // Practice Arena Actions
+  startPracticeArena: () => void;
+  exitPracticeArena: () => void;
 
   // Tutorial Island Actions
   startTutorial: () => void;
@@ -1227,6 +1237,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         pvpLobbyOpen: false,
         pvpMatchResult: null,
         pvpCampaignSnapshot: null,
+        practiceArenaActive: false,
+        practiceReturnPhase: 'title',
+        practiceCampaignSnapshot: null,
         phase: 'playing',
         activePanel: null,
         pendingPostBossEscapeIslandId: null,
@@ -1493,6 +1506,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     pvpReturnPhase: 'title',
     pvpMatchResult: null,
     pvpCampaignSnapshot: null,
+    practiceArenaActive: false,
+    practiceReturnPhase: 'title',
+    practiceCampaignSnapshot: null,
     toasts: [],
     activityLog: [],
     tutorial: createInitialTutorialState(false, loadTutorialCompleted()),
@@ -1854,6 +1870,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
             pvpLobbyOpen: false,
             pvpMatchResult: null,
             pvpCampaignSnapshot: null,
+            practiceArenaActive: false,
+            practiceReturnPhase: 'title',
+            practiceCampaignSnapshot: null,
           });
         },
         { silentOnBlock: true },
@@ -3937,6 +3956,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       classKitsDb: state.db.classKits,
       getGroundHeight: (x, z) => getWorldTerrainHeight(state.db.islands, x, z).height,
     });
+    if (fight.isPracticeArena || state.practiceArenaActive) {
+      fight = { ...fight, enemies: stepPracticeDummies(fight.enemies, dt) };
+      triggeredAttacks = [];
+    }
 
     let nextCrew = [...state.db.crew];
     let crewMutated = false;
@@ -4313,6 +4336,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     // flushes input, resets combat sim transients, and leaves the encounter re-triggerable
     // (no story writeback and no encounter clearing).
     const state = get();
+    if (state.practiceArenaActive) {
+      get().exitPracticeArena();
+      return;
+    }
     if (state.openWorldFight?.bossEncounter?.ultimateCutsceneActive) {
       return;
     }
@@ -6049,6 +6076,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         pvpLobbyOpen: false,
         pvpMatchResult: null,
         pvpCampaignSnapshot: null,
+        practiceArenaActive: false,
+        practiceReturnPhase: 'title',
+        practiceCampaignSnapshot: null,
         crewAiFeed: [],
         unreadCrewAiCount: 0,
         activityLog: [],
@@ -8336,6 +8366,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
   },
 
   startPvpMatch: (overrideConfig) => {
+    if (get().practiceArenaActive) {
+      get().exitPracticeArena();
+    }
     const state = get();
     const snapshot: PvpCampaignSnapshot =
       state.pvpCampaignSnapshot ?? {
@@ -8590,6 +8623,121 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         activePanel: null,
       });
     }
+  },
+
+  startPracticeArena: () => {
+    const state = get();
+    if (state.pvpActive || state.pvpLobbyOpen) return;
+    if (state.practiceArenaActive) {
+      get().exitPracticeArena();
+    }
+    const live = get();
+    const snapshot: PvpCampaignSnapshot =
+      live.practiceCampaignSnapshot ?? {
+        phase: live.phase === 'paused' ? 'playing' : live.phase,
+        crew: live.db.crew.map((c) => ({
+          ...c,
+          stats: { ...c.stats },
+          appearance: { ...c.appearance },
+          skills: [...c.skills],
+        })),
+        activeCrewId: live.activeCrewId,
+        playerPos: { ...simWorld.playerPos },
+        playerYaw: simWorld.playerYaw,
+        cameraYaw: simWorld.cameraYaw,
+        currentIslandId: live.currentIslandId,
+        combatMode: live.combatMode,
+        combatFeelPreset: live.combatFeelPreset,
+        isSailing: live.isSailing,
+        lockedTargetId: live.lockedTargetId,
+        lockedTargetLabel: live.lockedTargetLabel,
+        lockOnEnabled: live.lockOnEnabled,
+      };
+    const returnPhase: 'title' | 'playing' = live.phase === 'title' ? 'title' : 'playing';
+    const activeFighter =
+      snapshot.crew.find((c) => c.id === snapshot.activeCrewId) ??
+      snapshot.crew.find((c) => c.recruited) ??
+      snapshot.crew[0];
+    const built = buildPracticeOpenWorldFight({
+      activeFighter,
+      squad: snapshot.crew.filter((c) => c.recruited),
+      classKitsDb: live.db.classKits,
+      islands: live.db.islands,
+      getGroundHeight: (x, z) => getWorldTerrainHeight(live.db.islands, x, z).height,
+      feelPreset: live.combatFeelPreset,
+    });
+
+    simWorld.playerPos = { ...built.playerPos };
+    simWorld.playerVel = { x: 0, y: 0, z: 0 };
+    simWorld.playerKnockbackVel = { x: 0, z: 0 };
+    simWorld.playerYaw = built.playerYaw;
+    simWorld.cameraYaw = built.playerYaw;
+    simWorld.playerMode = 'walk';
+    simWorld.staminaLive = activeFighter.stats.maxStamina;
+    simWorld.maxStaminaLive = activeFighter.stats.maxStamina;
+    placeCompanionsNearPlayer(live.db, activeFighter.id);
+
+    const firstDummy = built.fight.enemies[0];
+    set({
+      phase: 'playing',
+      activePanel: null,
+      isSailing: false,
+      practiceArenaActive: true,
+      practiceReturnPhase: returnPhase,
+      practiceCampaignSnapshot: snapshot,
+      combatMode: 'open-world',
+      currentIslandId: built.fight.islandId,
+      activeCrewId: activeFighter.id,
+      openWorldFight: built.fight,
+      combat: null,
+      lockOnEnabled: true,
+      lockedTargetId: firstDummy?.id ?? null,
+      lockedTargetLabel: firstDummy?.name ?? null,
+    });
+    get().pushToast('Practice Arena · Hit the dummies with the live pad. They do not fight back.', 'gold');
+  },
+
+  exitPracticeArena: () => {
+    const state = get();
+    if (!state.practiceArenaActive && !state.practiceCampaignSnapshot) return;
+    const snap = state.practiceCampaignSnapshot;
+    const nextPhase: AppPhase = snap?.phase ?? state.practiceReturnPhase;
+    if (snap) {
+      simWorld.playerPos = { ...snap.playerPos };
+      simWorld.playerVel = { x: 0, y: 0, z: 0 };
+      simWorld.playerYaw = snap.playerYaw;
+      simWorld.cameraYaw = snap.cameraYaw;
+      simWorld.playerMode = snap.isSailing ? 'sail' : 'walk';
+      const restoredDb = { ...state.db, crew: snap.crew };
+      placeCompanionsNearPlayer(restoredDb, snap.activeCrewId);
+      set({
+        phase: nextPhase,
+        practiceArenaActive: false,
+        practiceReturnPhase: 'title',
+        practiceCampaignSnapshot: null,
+        openWorldFight: null,
+        combat: null,
+        activePanel: null,
+        db: restoredDb,
+        activeCrewId: snap.activeCrewId,
+        currentIslandId: snap.currentIslandId,
+        combatMode: snap.combatMode,
+        combatFeelPreset: snap.combatFeelPreset,
+        isSailing: snap.isSailing,
+        lockedTargetId: snap.lockedTargetId,
+        lockedTargetLabel: snap.lockedTargetLabel,
+        lockOnEnabled: snap.lockOnEnabled,
+      });
+      return;
+    }
+    set({
+      phase: state.practiceReturnPhase,
+      practiceArenaActive: false,
+      practiceCampaignSnapshot: null,
+      openWorldFight: null,
+      combat: null,
+      activePanel: null,
+    });
   },
 
   exportDatabaseJson: () => exportGameDatabaseJson(get().db),

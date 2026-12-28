@@ -114,6 +114,7 @@ export function ZeldaSlateMenu() {
   const saveGame = useGameStore((s) => s.saveGame);
   const resetNewVoyage = useGameStore((s) => s.resetNewVoyage);
   const openPvpLobby = useGameStore((s) => s.openPvpLobby);
+  const startPracticeArena = useGameStore((s) => s.startPracticeArena);
 
   const db = useGameStore((s) => s.db);
   const gold = useGameStore((s) => s.gold);
@@ -1540,6 +1541,19 @@ export function ZeldaSlateMenu() {
                       className="w-full py-2.5 px-4 rounded bg-[#12263a] hover:bg-[#1c3854] text-[#fff9eb] border border-white/20 font-semibold text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer"
                     >
                       <Swords className="w-4 h-4 text-[#f4c96b]" /> Battle Arena (PvP)
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="pause-practice-arena-btn"
+                      onClick={() => {
+                        soundFx.playUiConfirm();
+                        closeMenu();
+                        startPracticeArena();
+                      }}
+                      className="w-full py-2.5 px-4 rounded bg-[#12263a] hover:bg-[#1c3854] text-[#fff9eb] border border-[#e7be5d]/45 font-semibold text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer"
+                    >
+                      Practice Arena
                     </button>
 
                     <button

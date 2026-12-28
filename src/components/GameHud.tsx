@@ -363,6 +363,8 @@ export function GameHud() {
   const pvpConfig = useGameStore((s) => s.pvpConfig);
   const rematchPvp = useGameStore((s) => s.rematchPvp);
   const exitPvpArena = useGameStore((s) => s.exitPvpArena);
+  const practiceArenaActive = useGameStore((s) => s.practiceArenaActive);
+  const exitPracticeArena = useGameStore((s) => s.exitPracticeArena);
   const uiPrefs = useGameStore((s) => s.uiPrefs);
 
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
@@ -635,7 +637,33 @@ export function GameHud() {
         </div>
 
         {/* TOP-RIGHT: PvP Arena Control Strip OR Campaign Island Location Badge & Circular Minimap */}
-        {pvpActive ? (
+        {practiceArenaActive ? (
+          <div
+            data-testid="practice-hud-bar"
+            className="flex flex-col items-end gap-1.5 pointer-events-auto"
+          >
+            <div className="nautical-panel rounded-lg px-3 py-1.5 flex flex-wrap items-center justify-end gap-2 border-[#e7be5d]/70">
+              <div className="flex items-center gap-1.5 text-[11px] font-display font-bold uppercase tracking-wider text-[#f4c96b]">
+                <Swords className="w-3.5 h-3.5 text-[#e7be5d]" />
+                <span>Practice Arena</span>
+                <span className="text-[#5e7488]">·</span>
+                <span className="text-[#4fd1c5]">Passive dummies</span>
+              </div>
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="practice-hud-exit-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  exitPracticeArena();
+                }}
+                className="h-8 px-2.5 rounded-md nautical-panel text-[11px] font-bold uppercase tracking-wider text-[#ff8a80] border-[#c84236]/60 hover:border-[#ff8a80] cursor-pointer whitespace-nowrap"
+              >
+                Exit
+              </button>
+            </div>
+          </div>
+        ) : pvpActive ? (
           <div
             data-testid="pvp-hud-bar"
             className="flex flex-col items-end gap-1.5 pointer-events-auto"

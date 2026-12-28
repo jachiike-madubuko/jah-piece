@@ -267,6 +267,12 @@ export interface OpenWorldEnemy {
   kbVz?: number;
   kbLift?: number;
   activeBuffs?: ActiveArenaBuff[];
+
+  /** Practice arena dummy: stands still, never attacks, recovers after KO. */
+  isPracticeDummy?: boolean;
+  homeX?: number;
+  homeZ?: number;
+  recoverTimer?: number;
 }
 
 export interface OpenWorldVfxPulse {
@@ -406,6 +412,8 @@ export interface OpenWorldFightState {
   bloodSplatters?: BloodSplatterMark[];
   /** Ephemeral damage-type-colored floating numbers & pooled hit bursts */
   hitPopups?: CombatHitPopup[];
+  /** Practice arena overlay: passive dummies, campaign stays intact. */
+  isPracticeArena?: boolean;
   /** Battle Arena Super Smash Bros.-style pickups & active buffs */
   isPvpArena?: boolean;
   arenaCenter?: { x: number; y: number; z: number };
