@@ -247,6 +247,15 @@ import {
 } from './pvpArena';
 import { buildPracticeOpenWorldFight, stepPracticeDummies } from './practiceArena';
 import {
+  applyComboLearnerPress,
+  createComboLearnerSession,
+  nextComboLearnerSession,
+  retryComboLearnerSession,
+  tickComboLearner,
+  type ComboLearnerPress,
+  type ComboLearnerSession,
+} from './comboLearner';
+import {
   TUTORIAL_ENCOUNTER_ID,
   TUTORIAL_ISLAND_ID,
   TutorialSignalEvent,
@@ -500,6 +509,8 @@ export interface GameStoreState {
   practiceArenaActive: boolean;
   practiceReturnPhase: 'title' | 'playing';
   practiceCampaignSnapshot: PvpCampaignSnapshot | null;
+  comboLearnerActive: boolean;
+  comboLearnerSession: ComboLearnerSession | null;
 
   // Notifications & Centralized Activity Logbook
   toasts: ToastMessage[];
@@ -768,6 +779,11 @@ export interface GameStoreState {
   // Practice Arena Actions
   startPracticeArena: () => void;
   exitPracticeArena: () => void;
+  startComboLearner: () => void;
+  stopComboLearner: () => void;
+  nextComboLearner: () => void;
+  retryComboLearner: () => void;
+  noteComboLearnerPress: (press: ComboLearnerPress) => void;
 
   // Tutorial Island Actions
   startTutorial: () => void;
@@ -1240,6 +1256,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         practiceArenaActive: false,
         practiceReturnPhase: 'title',
         practiceCampaignSnapshot: null,
+        comboLearnerActive: false,
+        comboLearnerSession: null,
         phase: 'playing',
         activePanel: null,
         pendingPostBossEscapeIslandId: null,
@@ -1509,6 +1527,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     practiceArenaActive: false,
     practiceReturnPhase: 'title',
     practiceCampaignSnapshot: null,
+    comboLearnerActive: false,
+    comboLearnerSession: null,
     toasts: [],
     activityLog: [],
     tutorial: createInitialTutorialState(false, loadTutorialCompleted()),
@@ -1873,6 +1893,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
             practiceArenaActive: false,
             practiceReturnPhase: 'title',
             practiceCampaignSnapshot: null,
+            comboLearnerActive: false,
+            comboLearnerSession: null,
           });
         },
         { silentOnBlock: true },
@@ -3520,6 +3542,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const weapon = state.db.weapons.find((w) => w.id === actor.weaponId) ?? state.db.weapons[0];
     const power = powerId ? state.db.powers.find((p) => p.id === powerId) : undefined;
     const heavy = Boolean(opts?.heavy);
+    if (!powerId && state.practiceArenaActive && state.comboLearnerActive) {
+      get().noteComboLearnerPress(heavy ? 'Triangle' : 'Square');
+    }
     let gomuHeavySpec: ReturnType<typeof resolveGomuNeutralHeavy>['spec'] = null;
     if (heavy) {
       if (!isGomuUser(actor)) return;
@@ -3959,6 +3984,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     if (fight.isPracticeArena || state.practiceArenaActive) {
       fight = { ...fight, enemies: stepPracticeDummies(fight.enemies, dt) };
       triggeredAttacks = [];
+    }
+    if (state.comboLearnerActive && state.comboLearnerSession) {
+      const ticked = tickComboLearner(state.comboLearnerSession, simWorld.elapsedTime);
+      if (ticked !== state.comboLearnerSession) {
+        set({ comboLearnerSession: ticked });
+      }
     }
 
     let nextCrew = [...state.db.crew];
@@ -6079,6 +6110,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         practiceArenaActive: false,
         practiceReturnPhase: 'title',
         practiceCampaignSnapshot: null,
+        comboLearnerActive: false,
+        comboLearnerSession: null,
         crewAiFeed: [],
         unreadCrewAiCount: 0,
         activityLog: [],
@@ -8685,6 +8718,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       practiceArenaActive: true,
       practiceReturnPhase: returnPhase,
       practiceCampaignSnapshot: snapshot,
+      comboLearnerActive: false,
+      comboLearnerSession: null,
       combatMode: 'open-world',
       currentIslandId: built.fight.islandId,
       activeCrewId: activeFighter.id,
@@ -8715,6 +8750,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         practiceArenaActive: false,
         practiceReturnPhase: 'title',
         practiceCampaignSnapshot: null,
+        comboLearnerActive: false,
+        comboLearnerSession: null,
         openWorldFight: null,
         combat: null,
         activePanel: null,
@@ -8734,9 +8771,53 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       phase: state.practiceReturnPhase,
       practiceArenaActive: false,
       practiceCampaignSnapshot: null,
+      comboLearnerActive: false,
+      comboLearnerSession: null,
       openWorldFight: null,
       combat: null,
       activePanel: null,
+    });
+  },
+
+  startComboLearner: () => {
+    const state = get();
+    if (!state.practiceArenaActive) return;
+    set({
+      comboLearnerActive: true,
+      comboLearnerSession: createComboLearnerSession(0),
+    });
+  },
+
+  stopComboLearner: () => {
+    set({
+      comboLearnerActive: false,
+      comboLearnerSession: null,
+    });
+  },
+
+  nextComboLearner: () => {
+    const session = get().comboLearnerSession;
+    if (!get().comboLearnerActive || !session) return;
+    set({ comboLearnerSession: nextComboLearnerSession(session) });
+  },
+
+  retryComboLearner: () => {
+    const session = get().comboLearnerSession;
+    if (!get().comboLearnerActive || !session) return;
+    set({ comboLearnerSession: retryComboLearnerSession(session) });
+  },
+
+  noteComboLearnerPress: (press) => {
+    const state = get();
+    if (!state.practiceArenaActive || !state.comboLearnerActive || !state.comboLearnerSession) {
+      return;
+    }
+    set({
+      comboLearnerSession: applyComboLearnerPress(
+        state.comboLearnerSession,
+        press,
+        simWorld.elapsedTime,
+      ),
     });
   },
 

@@ -45,6 +45,7 @@ import { computeDynamicHudVisibility, getStealthReadout } from '../game/uiPrefer
 import { soundFx } from '../game/audio';
 import { ControlsRemapperModal } from './ControlsRemapperModal';
 import { TutorialMissionTrackerCard } from './TutorialOverlay';
+import { ComboLearnerPanel } from './ComboLearnerPanel';
 import {
   ControllerKeyGlyph,
   ZeldaContextPrompt,
@@ -365,6 +366,8 @@ export function GameHud() {
   const exitPvpArena = useGameStore((s) => s.exitPvpArena);
   const practiceArenaActive = useGameStore((s) => s.practiceArenaActive);
   const exitPracticeArena = useGameStore((s) => s.exitPracticeArena);
+  const comboLearnerActive = useGameStore((s) => s.comboLearnerActive);
+  const startComboLearner = useGameStore((s) => s.startComboLearner);
   const uiPrefs = useGameStore((s) => s.uiPrefs);
 
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
@@ -634,6 +637,7 @@ export function GameHud() {
 
           {/* Condensed Tutorial Mission Ribbon */}
           <TutorialMissionTrackerCard />
+          {practiceArenaActive ? <ComboLearnerPanel /> : null}
         </div>
 
         {/* TOP-RIGHT: PvP Arena Control Strip OR Campaign Island Location Badge & Circular Minimap */}
@@ -649,6 +653,20 @@ export function GameHud() {
                 <span className="text-[#5e7488]">·</span>
                 <span className="text-[#4fd1c5]">Passive dummies</span>
               </div>
+              {!comboLearnerActive ? (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="practice-hud-learner-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    startComboLearner();
+                  }}
+                  className="h-8 px-2.5 rounded-md nautical-panel text-[11px] font-bold uppercase tracking-wider text-[#4fd1c5] border-[#4fd1c5]/60 hover:border-[#4fd1c5] cursor-pointer whitespace-nowrap"
+                >
+                  Combo Learner
+                </button>
+              ) : null}
               <button
                 type="button"
                 tabIndex={-1}
