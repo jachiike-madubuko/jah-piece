@@ -11,6 +11,7 @@ import { StoryBeatModal } from './components/StoryBeatModal';
 import { PauseModal } from './components/PauseModal';
 import { PvpArenaModal } from './components/PvpArenaModal';
 import { TutorialOverlay } from './components/TutorialOverlay';
+import { QaTestLog } from './components/QaTestLog';
 import { useGameStore } from './game/store';
 import { inputController } from './game/input';
 
@@ -32,6 +33,7 @@ export default function App() {
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (inputController.isQaLogOpen()) return;
       if (
         e.target instanceof HTMLElement &&
         (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')
@@ -178,6 +180,7 @@ export default function App() {
       <TutorialOverlay />
       <PauseModal />
       <PvpArenaModal />
+      <QaTestLog />
     </main>
   );
 }
