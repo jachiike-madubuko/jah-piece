@@ -4,7 +4,7 @@ Isolated HTML / Three.js slice for **enc-ap-arlong-boss** + split-duel swap prom
 
 ## Playable hosted URL
 
-- **Pinned commit:** _(filled after push)_
+- **Pinned commit:** https://rawcdn.githack.com/jachiike-madubuko/jah-piece/468867b301bc86c1578167ee131f997ae134fcd0/prototypes/c2-1-arlong-boss/index.html
 - **Branch tip:** https://raw.githack.com/jachiike-madubuko/jah-piece/cursor/c2-1-arlong-boss-84d9/prototypes/c2-1-arlong-boss/index.html
 
 ## Proves
