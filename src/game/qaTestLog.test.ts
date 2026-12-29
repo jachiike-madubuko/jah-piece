@@ -7,14 +7,19 @@ import {
 import { InputController } from './input';
 import { createDefaultControlSettings } from './controlBindings';
 import {
+  QA_CONSOLE_LINE_CAP,
   QA_TEST_LOG_STORAGE_KEY,
   QA_TEST_LOG_TOGGLE_CODE,
   addQaNote,
+  buildQaAppSnapshot,
   describeQaScreen,
   formatQaNotes,
   isQaTestLogToggleCode,
   loadQaNotes,
   qaToggleStealsCombatControl,
+  recordQaConsoleLine,
+  redactQaSecrets,
+  resetQaConsoleCapture,
 } from './qaTestLog';
 
 function withMemoryStorage(fn: (mem: Map<string, string>) => void) {
@@ -149,4 +154,128 @@ test('opening the QA log blocks combat so typing a note cannot fire Square or Tr
   ctrl.setQaLogOpen(false);
   ctrl.handleKeyDownCode('KeyJ');
   assert.equal(ctrl.sampleAndConsume(0.016).attackJustPressed, true, 'closing the log restores combat keys');
+});
+
+test('saving a note stores recent console lines and a small app snapshot, then survives a reload', () => {
+  withMemoryStorage(() => {
+    resetQaConsoleCapture();
+    recordQaConsoleLine('log', 'dummy 2 took a late Square');
+    const snapshot = buildQaAppSnapshot({
+      phase: 'playing',
+      practiceArenaActive: true,
+      isSailing: false,
+      gold: 180,
+      bounty: 0,
+      currentIslandId: 'windward',
+      currentZoneName: 'Practice Arena',
+      hudMode: 'foot',
+      activeCrewId: 'luffy',
+      combatMode: 'action',
+      pausedFromPhase: null,
+      openWorldFight: {
+        encounterId: 'practice',
+        enemies: [{ id: 'dummy-1', hp: 230, maxHp: 240 }],
+      },
+    });
+    const notes = addQaNote('Square felt late', 'practice-arena', new Date('2026-12-29T03:40:00.000Z'), {
+      consoleLines: undefined,
+      snapshot,
+    });
+    assert.equal(notes.length, 1);
+    assert.ok(notes[0]?.consoleLines?.some((line) => line.includes('dummy 2 took a late Square')));
+    assert.equal(notes[0]?.snapshot?.phase, 'playing');
+    assert.equal(notes[0]?.snapshot?.practiceArenaActive, true);
+    assert.equal(notes[0]?.snapshot?.gold, 180);
+    assert.equal(notes[0]?.snapshot?.fightEnemyCount, 1);
+
+    const reloaded = loadQaNotes();
+    assert.ok(reloaded[0]?.consoleLines?.some((line) => line.includes('dummy 2 took a late Square')));
+    assert.equal(reloaded[0]?.snapshot?.currentIslandId, 'windward');
+  });
+});
+
+test('copy text includes console capture and the app snapshot', () => {
+  const text = formatQaNotes([
+    {
+      id: 'n1',
+      at: '2026-12-29T03:40:00.000Z',
+      screen: 'practice-arena',
+      text: 'Square felt late',
+      consoleLines: ['[log] dummy 2 took a late Square'],
+      snapshot: {
+        phase: 'playing',
+        practiceArenaActive: true,
+        isSailing: false,
+        gold: 180,
+        bounty: 0,
+        currentIslandId: 'windward',
+        currentZoneName: 'Practice Arena',
+        hudMode: 'foot',
+        activeCrewId: 'luffy',
+        combatMode: 'action',
+        pausedFromPhase: null,
+        fightEnemyCount: 1,
+      },
+    },
+  ]);
+  assert.match(text, /Square felt late/);
+  assert.match(text, /dummy 2 took a late Square/);
+  assert.match(text, /practiceArenaActive/);
+  assert.match(text, /windward/);
+});
+
+test('console capture is capped and secret-looking values are redacted', () => {
+  resetQaConsoleCapture();
+  for (let i = 0; i < QA_CONSOLE_LINE_CAP + 12; i += 1) {
+    recordQaConsoleLine('log', `line-${i}`);
+  }
+  recordQaConsoleLine('warn', 'DATABASE_URL=postgres://user:hunter2@host/db');
+  recordQaConsoleLine('error', 'apiKey=sk-live-secret-token');
+
+  withMemoryStorage(() => {
+    const notes = addQaNote('cap check', 'title', new Date('2026-12-29T03:41:00.000Z'));
+    const lines = notes[0]?.consoleLines ?? [];
+    assert.ok(lines.length <= QA_CONSOLE_LINE_CAP, 'one note cannot keep unbounded console lines');
+    assert.equal(lines.some((line) => line.includes('line-0')), false, 'oldest lines drop first');
+    assert.equal(lines.some((line) => line.includes('hunter2')), false);
+    assert.equal(lines.some((line) => line.includes('sk-live-secret-token')), false);
+    assert.ok(lines.some((line) => /redacted/i.test(line)));
+  });
+
+  assert.equal(redactQaSecrets('password=letmein'), 'password=[redacted]');
+  const snap = buildQaAppSnapshot({
+    phase: 'title',
+    practiceArenaActive: false,
+    isSailing: false,
+    gold: 0,
+    bounty: 0,
+    currentIslandId: 'cove',
+    currentZoneName: 'Cove',
+    hudMode: 'foot',
+    activeCrewId: 'luffy',
+    combatMode: 'action',
+    pausedFromPhase: null,
+    openWorldFight: null,
+    crewAgentError: 'Bearer abc.def.ghi',
+  });
+  assert.equal(JSON.stringify(snap).includes('abc.def.ghi'), false);
+});
+
+test('notes saved before capture still load', () => {
+  withMemoryStorage((mem) => {
+    mem.set(
+      QA_TEST_LOG_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: 'old-1',
+          at: '2026-12-29T03:20:00.000Z',
+          screen: 'title',
+          text: 'old note',
+        },
+      ]),
+    );
+    const notes = loadQaNotes();
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0]?.text, 'old note');
+  });
 });

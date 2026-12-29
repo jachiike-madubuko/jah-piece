@@ -4,8 +4,10 @@ import { inputController } from '../game/input';
 import {
   QaTestNote,
   addQaNote,
+  buildQaAppSnapshot,
   describeQaScreen,
   formatQaNotes,
+  installQaConsoleCapture,
   isQaTestLogToggleCode,
   loadQaNotes,
 } from '../game/qaTestLog';
@@ -27,6 +29,10 @@ export function QaTestLog() {
   const [notes, setNotes] = useState<QaTestNote[]>(() => loadQaNotes());
   const [status, setStatus] = useState('');
   const draftRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    installQaConsoleCapture();
+  }, []);
 
   useEffect(() => {
     inputController.setQaLogOpen(open);
@@ -59,9 +65,27 @@ export function QaTestLog() {
   }, [open]);
 
   const saveNote = () => {
-    const next = addQaNote(draft, currentScreen());
+    const st = useGameStore.getState();
+    const screen = currentScreen();
+    const snapshot = buildQaAppSnapshot({
+      phase: st.phase,
+      practiceArenaActive: st.practiceArenaActive,
+      isSailing: st.isSailing,
+      gold: st.gold,
+      bounty: st.bounty,
+      currentIslandId: st.currentIslandId,
+      currentZoneName: st.currentZoneName,
+      hudMode: st.hudMode,
+      activeCrewId: st.activeCrewId,
+      combatMode: st.combatMode,
+      pausedFromPhase: st.pausedFromPhase,
+      openWorldFight: st.openWorldFight,
+      crewAgentError: st.crewAgentError,
+    });
+    const next = addQaNote(draft, screen, new Date(), { snapshot });
     setNotes(next);
     if (draft.trim()) {
+      console.info('[qa-test-log] saved', screen, draft.trim());
       setDraft('');
       setStatus('Saved');
     }
@@ -165,6 +189,9 @@ export function QaTestLog() {
                     {note.at} · {note.screen}
                   </div>
                   <div>{note.text}</div>
+                  <div className="text-[#9eb4c7]" data-testid="qa-test-log-capture">
+                    console {note.consoleLines?.length ?? 0} · snapshot {note.snapshot ? 'yes' : 'no'}
+                  </div>
                 </li>
               ))}
           </ul>
