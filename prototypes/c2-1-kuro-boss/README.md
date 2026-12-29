@@ -6,7 +6,7 @@ Isolated, zero-build HTML / Three.js slice for **enc-sv-kuro-boss** (Syrup Villa
 
 ## Playable hosted URL
 
-- **Pinned commit (preferred):** _(filled after push)_
+- **Pinned commit (preferred):** https://rawcdn.githack.com/jachiike-madubuko/jah-piece/dcd7102e802ed7aaa590ae083bdd07590e57a3a6/prototypes/c2-1-kuro-boss/index.html
 - **Branch tip:** https://raw.githack.com/jachiike-madubuko/jah-piece/cursor/c2-1-kuro-boss-84d9/prototypes/c2-1-kuro-boss/index.html
 
 All asset paths are relative (`./css/...`, `./js/...`). Three.js loads from CDN via import map.
