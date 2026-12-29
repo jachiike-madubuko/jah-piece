@@ -6,7 +6,7 @@ Isolated HTML / Three.js slice for **enc-ba-mihawk-loss** → **enc-ba-krieg-bos
 
 ## Playable hosted URL
 
-- **Pinned commit:** _(filled after push)_
+- **Pinned commit:** https://rawcdn.githack.com/jachiike-madubuko/jah-piece/61daab670fcfb6f3fcc7e61d16f239c545930746/prototypes/c2-1-baratie-mihawk-krieg/index.html
 - **Branch tip:** https://raw.githack.com/jachiike-madubuko/jah-piece/cursor/c2-1-baratie-mihawk-krieg-84d9/prototypes/c2-1-baratie-mihawk-krieg/index.html
 
 ## What it proves
