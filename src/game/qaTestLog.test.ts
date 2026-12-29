@@ -229,20 +229,27 @@ test('console capture is capped and secret-looking values are redacted', () => {
   for (let i = 0; i < QA_CONSOLE_LINE_CAP + 12; i += 1) {
     recordQaConsoleLine('log', `line-${i}`);
   }
-  recordQaConsoleLine('warn', 'DATABASE_URL=postgres://user:hunter2@host/db');
-  recordQaConsoleLine('error', 'apiKey=sk-live-secret-token');
+  const fakeDbPassword = 'PLACEHOLDER_NOT_A_PASSWORD';
+  const fakeApiKey = 'PLACEHOLDER_NOT_AN_API_KEY';
+  recordQaConsoleLine(
+    'warn',
+    `DATABASE_URL=postgres://placeholder-user:${fakeDbPassword}@example.invalid/placeholder-db`,
+  );
+  recordQaConsoleLine('error', `apiKey=${fakeApiKey}`);
 
   withMemoryStorage(() => {
     const notes = addQaNote('cap check', 'title', new Date('2026-12-29T03:41:00.000Z'));
     const lines = notes[0]?.consoleLines ?? [];
     assert.ok(lines.length <= QA_CONSOLE_LINE_CAP, 'one note cannot keep unbounded console lines');
     assert.equal(lines.some((line) => line.includes('line-0')), false, 'oldest lines drop first');
-    assert.equal(lines.some((line) => line.includes('hunter2')), false);
-    assert.equal(lines.some((line) => line.includes('sk-live-secret-token')), false);
+    assert.equal(lines.some((line) => line.includes(fakeDbPassword)), false);
+    assert.equal(lines.some((line) => line.includes(fakeApiKey)), false);
     assert.ok(lines.some((line) => /redacted/i.test(line)));
   });
 
-  assert.equal(redactQaSecrets('password=letmein'), 'password=[redacted]');
+  const fakePassword = 'PLACEHOLDER_NOT_A_PASSWORD';
+  assert.equal(redactQaSecrets(`password=${fakePassword}`), 'password=[redacted]');
+  const fakeBearer = 'PLACEHOLDER_NOT_A_BEARER';
   const snap = buildQaAppSnapshot({
     phase: 'title',
     practiceArenaActive: false,
@@ -256,9 +263,9 @@ test('console capture is capped and secret-looking values are redacted', () => {
     combatMode: 'action',
     pausedFromPhase: null,
     openWorldFight: null,
-    crewAgentError: 'Bearer abc.def.ghi',
+    crewAgentError: `Bearer ${fakeBearer}`,
   });
-  assert.equal(JSON.stringify(snap).includes('abc.def.ghi'), false);
+  assert.equal(JSON.stringify(snap).includes(fakeBearer), false);
 });
 
 test('notes saved before capture still load', () => {
