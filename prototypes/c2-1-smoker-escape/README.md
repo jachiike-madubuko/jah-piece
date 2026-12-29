@@ -4,7 +4,7 @@ Isolated HTML / Three.js slice for **enc-lt-smoker-escape** and a stub of **beat
 
 ## Playable hosted URL
 
-- **Pinned commit:** _(filled after push)_
+- **Pinned commit:** https://rawcdn.githack.com/jachiike-madubuko/jah-piece/9e0ceeefc003f06d46c707fe33d94cbe4609da68/prototypes/c2-1-smoker-escape/index.html
 - **Branch tip:** https://raw.githack.com/jachiike-madubuko/jah-piece/cursor/c2-1-smoker-escape-84d9/prototypes/c2-1-smoker-escape/index.html
 
 ## Proves
