@@ -51,6 +51,7 @@ export function TitleOverlay() {
   useEffect(() => {
     if (!navActive) return;
     const onKey = (e: KeyboardEvent) => {
+      if (inputController.isQaLogOpen()) return;
       if (e.code === 'Enter' || e.code === 'Space') {
         const activeEl = document.activeElement as HTMLElement | null;
         if (activeEl && menuRef.current?.contains(activeEl) && activeEl.tagName === 'BUTTON') {

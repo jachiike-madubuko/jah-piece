@@ -156,6 +156,7 @@ export class InputController {
   private gamepadApiError: string | null = null;
   private controlsScreenOpen = false;
   private rebindCaptureActive = false;
+  private qaLogOpen = false;
   private hidBridge = new DualSenseHidBridge();
   private listeners = new Set<InputListener>();
   private sprintMode: 'hold' | 'toggle' = 'hold';
@@ -265,8 +266,18 @@ export class InputController {
     this.syncGameInputBlock();
   }
 
+  /** QA log is showing: typing a note must not fire combat. */
+  public setQaLogOpen(open: boolean) {
+    this.qaLogOpen = open;
+    this.syncGameInputBlock();
+  }
+
+  public isQaLogOpen(): boolean {
+    return this.qaLogOpen;
+  }
+
   private isGameInputBlocked(): boolean {
-    return this.controlsScreenOpen || this.rebindCaptureActive;
+    return this.controlsScreenOpen || this.rebindCaptureActive || this.qaLogOpen;
   }
 
   private syncGameInputBlock() {
