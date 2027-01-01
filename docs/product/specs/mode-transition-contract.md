@@ -5,7 +5,7 @@
 **Owner:** Jah-Piece Researcher  
 **Scope:** Audit, documentation, and specification only. This document contains no production `src/` changes. Implementation happens in a later cycle from a finalized Google AI Studio prompt.  
 **Audit baseline:** `main` at commit `0616025` (`docs(c1-2): sync spec with prototype learnings and add Google AI Studio prompt`). Combat handoff source of truth includes `0fc331a` (`feat(combat): add distinct crew class fighting styles and kits`) and the live `src/game/modeHandoff.ts` module.  
-**Status:** Depth spec for Jah review. Next handoff: Jah-Piece PM finalizes `docs/product/prompts/mode-transition-contract-aistudio.md`.  
+**Status:** Spec merged (PR #7). Final implementation prompt: `docs/product/prompts/mode-transition-contract-aistudio.md`.  
 **Proto recommendation:** **No** dedicated `Jah-Piece Proto` slice. Existing control schemes already ship (walk/sail, open-world/turn-based handoff, naval/boarding). Remaining work is coordinator, cleanup, and invariant enforcement, not a new control feel that needs isolation. See §5.4.
 
 ---
@@ -631,48 +631,9 @@ Rules:
 
 ---
 
-## 7. Google AI Studio Prompt Draft
+## 7. Google AI Studio Prompt
 
-> Self-contained draft for Jah-Piece PM to refine into `docs/product/prompts/mode-transition-contract-aistudio.md`. Do not treat this draft as the final prompt file.
-
----
-
-**Prompt title:** Jah-Piece C1-1 — Implement Mode-Transition Coordinator & Contract
-
-**Role:** You are implementing the mode-transition contract for Azure Horizon: Grand Sea Chronicles (`jah-piece`), a React 19 + React Three Fiber + Zustand browser game.
-
-**Read first:**
-
-1. `docs/product/specs/mode-transition-contract.md` (this spec) — full audit + target contract.
-2. `docs/product/roadmap.md` Pillar 4 and C1-1.
-3. `docs/product/specs/crew-class-fighting-styles.md` §3.4–3.5 — combat handoff parity must not regress.
-4. Live code: `src/game/store.ts`, `src/game/simState.ts`, `src/game/modeHandoff.ts`, `src/game/input.ts`, `src/App.tsx`, `src/scene/OceanWorld.tsx`.
-
-**Goal:** Unify mode transitions so story arcs move cleanly between exploration, sailing, open-sea naval, dedicated naval, open-world combat, turn-based combat, boarding, escape, and boss fights without dropping party/ship/story state or leaking input/sim transients.
-
-**Non-goals:**
-
-- Do not redesign class kits, naval balance, or escape puzzles.
-- Do not add mid-fight save serialization unless explicitly extending `PersistedSaveData` with optional lite sea fields.
-- Do not add a new `phase: 'boss'`.
-- Do not enable boarding → open-world handoff.
-
-**Implement:**
-
-1. Add `src/game/modeTransition.ts` with `GameMode`, guard matrix, `TransitionPayload` builders, `ModeExitCleanup`, and `assertModeInvariants`.
-2. Add `transitionToMode` to the Zustand store; route existing transition actions through it.
-3. Fix cleanup: input flush on scheme change; exclusive blob clearing; `resetNewVoyage` sea reset; loadGame/cloud load full teardown.
-4. Keep `modeHandoff.ts` as OW↔TB converter; call it from the coordinator when toggling combat modes mid-fight.
-5. Preserve C1-2 behavior: HP, positions, fightingStyle resources, statuses, cooldowns across OW↔TB.
-
-**Acceptance checks:**
-
-- Run through verification matrix V1–V10 in the spec.
-- Manual smoke: island explore → open-world skirmish → toggle turn-based → toggle back → win → (if triggered) escape → sail → open-sea engage → board → settle → dock.
-- Confirm saves from before this change still load into clean exploration/sailing.
-- `tsc --noEmit` clean.
-
-**Out of scope for this prompt:** C1-4 naval canonicalization decision; new Proto slice; World Government content.
+The final, ready-to-paste implementation prompt lives at [`docs/product/prompts/mode-transition-contract-aistudio.md`](../prompts/mode-transition-contract-aistudio.md). It is self-contained and encodes the unified transition coordinator in `src/game/modeTransition.ts` plus `store.ts`, fixes for audit findings F1-F12 (including the S0/S1 items: safe `setPhase` cleanup, full load teardown, escape/naval/sailing mutual exclusion, input flush on transitions, and the `resetNewVoyage` open-sea reset), the preserved state payload, and the verification checklist. It also records the PM calls made for the handoff: Option A for sea state on load (reset `openSeaNaval`), explicit nesting exceptions for boarding and escape arenas, and keeping the current behavior where an encounter started while sailing repositions the player on foot. If this spec and the prompt ever disagree, update both in the same PR.
 
 ---
 
