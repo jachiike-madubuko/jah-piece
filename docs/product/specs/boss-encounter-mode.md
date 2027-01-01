@@ -5,7 +5,7 @@
 **Owner:** Jah-Piece Researcher  
 **Scope:** Depth specification only for one representative boss blueprint, plus a reusable contract for the other two archetypes. This document contains no production `src/` changes.  
 **Audit baseline:** `main` at commit `b0985c2` (`docs(spec): C1-1 mode-transition audit and contract`). Boss content and combat truth include `0fc331a` (crew-class fighting styles) and live modules under `src/game/` and `src/scene/`.  
-**Status:** Depth spec for Jah review (includes Jah addendum: Souls-like cadence, default boss auto-lock, aerial mobility, Ultimate Meter cutscenes). Next handoffs: `Jah-Piece Proto` slice (recommended), then Jah-Piece PM finalizes `docs/product/prompts/boss-encounter-mode-aistudio.md`.  
+**Status:** Locked for Google AI Studio handoff. Depth spec merged (PR #10), boss encounter prototype merged (PR #11), prototype learnings recorded in §6.4. Final implementation prompt: [`docs/product/prompts/boss-encounter-mode-aistudio.md`](../prompts/boss-encounter-mode-aistudio.md).  
 **Proto recommendation:** **Yes.** See §6.1 for the re-evaluated tight slice (dodge cadence + aerial mobility + auto-lock/toggle camera + ring/cone/wave readability + Ultimate cutscene return).  
 **AppPhase decision:** **Do not add `phase: 'boss'`.** Boss encounters are a logical subtype / encounter overlay on open-world and turn-based combat, consistent with `docs/product/specs/mode-transition-contract.md` §2.3.5 and Appendix B.
 
@@ -743,57 +743,41 @@ If the Proto fails criteria 1–3 or 7, fix those specs before AI Studio product
 
 **Dependency order:** P0 → P1 → P2 → P3 → P4 → P5 → P6 → P7. P5 may start in parallel with P6 only after P4 is green.
 
-### 6.3 Google AI Studio prompt draft
+### 6.3 Google AI Studio prompt
 
-> Self-contained draft for Jah-Piece PM to refine into `docs/product/prompts/boss-encounter-mode-aistudio.md`. Do not treat this draft as the final prompt file.
+The final, ready-to-paste implementation prompt lives at [`docs/product/prompts/boss-encounter-mode-aistudio.md`](../prompts/boss-encounter-mode-aistudio.md). It is self-contained and encodes the Vane Titan blueprint and the reusable contract for Redwake Duelist and Marrow Bulwark, the Dark Souls cadence and dodge economy, boss auto-lock with Free Aim snap-back, the aerial kit, matched ring/cone/annular-wave telegraph geometry, the fight-local Ultimate Meter on `F` with eight character-custom cutscene attacks and clean exit, dual-mode handoff parity, post-fight handoffs, invariant-first tests, and the manual checklist gated on prototype feel criteria 1-3 and 7. It also explains how to integrate with the C1-1 coordinator `src/game/modeTransition.ts`, which is now present on `main` (commit `25d1668`), or without it. If this spec and the prompt ever disagree, update both in the same PR.
 
----
+### 6.4 Prototype learnings (PR #11)
 
-**Prompt title:** Jah-Piece C1-5 — Implement Boss Encounter Mode (Vane Titan Blueprint)
+The `Jah-Piece Proto` slice shipped in [PR #11](https://github.com/jachiike-madubuko/jah-piece/pull/11) (merged into `main` as `3ee1849`) under `prototypes/c1-5-boss-encounter-mode/`. Its `verify.mjs` passes 80/80. Jah playtested it and called it "a good v0".
 
-**Role:** You are implementing the boss encounter mode for Azure Horizon: Grand Sea Chronicles (`jah-piece`), a React 19 + React Three Fiber + Zustand browser game.
+- **Playable (pinned commit):** https://rawcdn.githack.com/jachiike-madubuko/jah-piece/53c5f0d1358980a25e9c3937496fa8e476f05e38/prototypes/c1-5-boss-encounter-mode/index.html
+- **Tuned values confirmed by the prototype:** arena soft tether 22 m / hard ring 28 m / boss leash 14 m; dodge i-frame core 0.28 s (max 0.42 s), recovery 0.22 s, stamina cost 12, mid-air dash stamina 8, mid-air dash i-frames 0.20 s, flip i-frames 0.32 s, flip landing recovery 0.28 s; clear heights ring 1.35 (above boss), wave 1.15 (above ground), cone 2.4 (above boss); stagger max 100, break 3.5 s, damage x1.75; Ultimate 0-100 on `F`; cadence idle 0.35 s, max chain 2, forced idle 0.9 s, recovery turn rate x0.4; phases at 100% / 70% / 35%; phase 2-3 telegraph radius x1.2; phase 3 damage x1.25.
+- **Cone angle clarification:** `Math.PI * 0.34` radians is about 61 degrees, so the cone is about 122 degrees full. The "~39° half → ~78° full" wording in §3.3 is an arithmetic slip; the prototype and the production hit test both use `Math.PI * 0.34`. The production fix is to set the `BossTelegraphMesh` cone arc to `2 * halfAngle` from the same constant.
 
-**Read first:**
+**What worked**
 
-1. `docs/product/specs/boss-encounter-mode.md` (this spec) — full audit, lifecycle, Vane blueprint, stagger, crew parity, post-fight hooks.  
-2. `docs/product/specs/mode-transition-contract.md` — no new `AppPhase`; coordinator invariants; Escape after boss.  
-3. `docs/product/specs/crew-class-fighting-styles.md` — eight styles, primer/detonator, Free Aim / Target Lock, melee geometry, handoff.  
-4. Live code: `src/game/variations.ts`, `openWorldCombat.ts`, `combatEngine.ts`, `modeHandoff.ts`, `store.ts`, `storyEngine.ts`, `escapeEngine.ts`, `src/scene/OceanWorld.tsx`, `src/scene/ProceduralModels.tsx` (`BossCharacterMesh`, `BossTelegraphMesh`).
+- Ring, cone, and wave read as three distinct ground languages once windup fill and active flash are separated.
+- The recovery turn-rate slowdown makes the punish window obvious without a modal.
+- Auto-lock framing keeps the Titan torso and the player readable; Free Aim snap-back removes "lost the boss" friction.
+- Vertical clears on ring and wave give the aerial kit a real job.
+- Ultimate exit cleanup (meter to 0, lock restore, input flush, timers unpaused, no stuck invulnerability) is the load-bearing C1-1 invariant; the pipeline works for all eight style cutscenes.
 
-**Goal:** Turn the existing boss prototype into a proper encounter overlay on open-world and turn-based combat: Souls-like dodge cadence, aerial mobility, default boss auto-lock, arena containment, three-phase Vane Titan script, readable ring/cone/wave telegraphs, stagger/break, Ultimate Meter cutscenes with C1-1-clean return, dual-mode handoff that preserves boss state (including ultimate meter), and clean post-fight story/Escape/rival-deferred exits.
+**What felt rough**
 
-**Non-goals:**
+- The cone half-angle (about 61 degrees) is narrower than the old 120-degree mesh habit; players may over-dodge early until mesh/hit parity lands in production.
+- Stamina plus recovery together can feel harsh if trash-fight dodge habits carry over; teach "one clean dodge" with an onboarding toast.
+- Mid-air dash i-frames (0.20 s) are tight versus ground (0.28 s); the flip (0.32 s) is the intentional air answer for rim clears.
+- Phase 2/3 attack density still needs authored weights, not only speed multipliers, before production.
 
-- Do not add `phase: 'boss'`.  
-- Do not author full new Redwake/Marrow attack content (map them onto `BossEncounterSpec` only).  
-- Do not build the full destroy/recruit rival UI (emit `deferred` only).  
-- Do not redesign naval, escape puzzles, or class kits beyond boss-facing hooks and Ultimate cutscene clips.  
-- Do not serialize mid-boss fights into saves.  
-- Do not let Ultimate replace style Burst (I); keep meters separate.
+**Carried into the AI Studio prompt**
 
-**Implement:**
-
-1. Add `BossEncounterSpec` / phase / telegraph / stagger / cadence / aerial / ultimate types and a Vane data module seeded from `BOSS_ARCHETYPES.vane_titan`.  
-2. Attach `BossEncounterRuntime` to `openWorldFight` / `combat`; derive logical `boss_fight` for the transition coordinator.  
-3. Fix telegraph mesh/hit parity; implement annular wave; split windup/active/recovery; enforce Souls cadence idle/punish rules.  
-4. Implement arena soft tether + hard ring + boss leash.  
-5. Implement boss dodge i-frame/recovery/stamina cadence; double jump, mid-air dash, acrobatic flip with ring/wave/cone aerial clears.  
-6. Auto-lock boss on encounter entry; support toggle-off Free Aim and snap-back; Titan framing.  
-7. Implement stagger gauge + break window (OW seconds + TB turns).  
-8. Implement Ultimate Meter build/spend, style-specific cutscenes (§4.6), guaranteed hit, and leak-free exit cleanup (restore lock/camera/input; flush held keys).  
-9. Extend `modeHandoff.ts` so OW↔TB preserves boss HP, phase index, stagger, ultimate meter, lock preference, arena, and boss identity fields; refuse handoff during cutscenes.  
-10. Wire victory → story outcome → (optional) Escape via existing `evaluateEscapeTrigger({ afterBossVictory: true })`, skipping Escape for lab entry.  
-11. Add tests for telegraph geometry, stagger thresholds, ultimate cleanup, and handoff preservation.
-
-**Acceptance checks:**
-
-- Proto feel criteria 1–8 (if Proto artifacts exist, match them).  
-- Manual smoke: lab spawn Vane (auto-locked) → perfect-dodge ring/cone/wave → aerial clear a ring → fill Ultimate → cutscene → return with lock restored → break → kill → no Escape from lab.  
-- Story smoke: Bastion commander victory on non-allied island → rewards → Escape pursuit.  
-- OW→TB→OW mid-Phase-2 preserves phase index, HP band, stagger, and ultimate meter within conversion tolerance.  
-- `tsc --noEmit` clean; extend `rules.test.ts` boss cases.
-
-**Out of scope for this prompt:** C1-4 naval canonicalization; full rival recruit fantasy; World Government content; new AppPhase values.
+1. Keep the cone mesh arc locked to `2 * halfAngle` (G4).
+2. Ship the annular wave hit test (safe hollow) exactly as the prototype; the current production wave behaving like a disk would be a feel regression.
+3. Bind the Ultimate to `F` so Burst (`I`) does not collide.
+4. Gate production acceptance on prototype feel criteria 1-3 and 7.
+5. Lab entry skips Escape; story entry sequences modal, then Escape (§5).
+6. Write invariant unit tests first: lock restore, meter clear, telegraph cancel on phase change, cone parity, and cutscene exit.
 
 ---
 
